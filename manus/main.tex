@@ -1,0 +1,139 @@
+% !LW recipe = PdfLaTeX
+%% manus/main.tex — STAGE manuscript entry point (one paper = one repo).
+%%
+%% Build: bash execs/run.sh          latexmk, out-of-tree; the PDF lands in
+%%                                   wkdrs/builds/, never next to the sources.
+%% Lint:  bash execs/scpts/lint.sh   deterministic checks; any todo marker in
+%%                                   manus/ fails it — that is the point.
+%%
+%% Three files in stys/, the two loaded here first:
+%%
+%%   stys/stage.cls   the look — page geometry, the title panel, headings,
+%%                    captions, floats, and the citation package. This is the
+%%                    layer a venue's format replaces, in the copy
+%%                    /stage-subm-packer convert generates from the kit under
+%%                    cycls/<cycle>/template/ (conventions §10.4); the line
+%%                    below stays \documentclass{stys/stage}. run.sh compiles
+%%                    with manus/ as the working directory and puts manus/stys/
+%%                    on TEXINPUTS.
+%%
+%%   stys/stage.sty   the authoring layer — \todo plus the macros the writing
+%%                    skills emit into secs/ and tabs/. It survives every venue
+%%                    swap; keep this line whatever the class becomes.
+%%
+%%   stys/stage.bst   the reference list — named by \bibliographystyle near the
+%%                    end of this file rather than loaded here, and replaced by
+%%                    a venue kit's own .bst the same way the class is.
+%%
+%% Class options: onecolumn | twocolumn, plus anon and anything article takes.
+%% `anon` prints the title panel as "Anonymous Authors" and drops affiliations,
+%% contribution notes, and the links row. That is the PDF half of double-blind;
+%% the source half is ANON=true in .env, which makes lint.sh fail on identity in
+%% typeset text anywhere under manus/, and on the \documentclass line below
+%% until it carries anon. Comments are not scanned: a commented-out block stays
+%% out of the PDF but ships with a source upload, so delete a real name from one
+%% yourself. Keep the placeholders below anonymous until the camera-ready.
+\documentclass[twocolumn]{stys/stage}
+\usepackage{stys/stage}
+
+%% ── Title panel ────────────────────────────────────────────────────────────
+%% Panel style: fancy (framed, shadowed) | simple (flat).
+\paperstyle{fancy}
+%% Theme: green | blue | black.
+\papercolor{green}
+
+\title{Untitled STAGE Manuscript}
+
+%% One line per author, in order. The optional argument keys the superscripts to
+%% the affiliations and contribution notes; the placeholder names stay anonymous
+%% so that lint.sh passes while ANON=true, and so there is nothing to leak in a
+%% source upload:
+%%   \author[1,\ast]{Anonymous Author One}
+%%   \author[2,\dagger]{Anonymous Author Two}
+\author{Anonymous Authors}
+% \affiliation[1]{Anonymous Institution}
+% \affiliation[2]{Anonymous Institution}
+% \contribution[\ast]{Equal contribution}
+% \contribution[\dagger]{Corresponding author}
+
+%% The links row under the abstract. Every URL here is public the moment the PDF
+%% is — a real code or project link during a double-blind cycle is an identity
+%% leak, and lint.sh fails on a links-row line that does not say anonymous and
+%% warns on each github.com URL under manus/ for you to check.
+% \paperdate{\today}
+% \code{https://anonymous.example.com/code}
+% \project{https://anonymous.example.com/project}
+% \dataset{https://anonymous.example.com/data}
+% \correspondence{\email{anonymous@example.com}}
+% \keywords{first keyword; second keyword}
+
+%% ── Abstract ───────────────────────────────────────────────────────────────
+%% This class takes the abstract as a preamble command, not a body environment,
+%% so secs/00_abstract is \input here rather than between \begin{document} and
+%% \end{document}. The later \abstract{} wins: /stage-outl-planner uncomments
+%% the input line below and moves this placeholder text into the skeleton.
+\abstract{
+This manuscript was scaffolded by STAGE, the academic-writing companion to STAR.
+Every number it will ever state either traces to fingerprinted evidence under \texttt{mates/} or stays a visible todo marker; the placeholder below demonstrates the second state, and the skeleton is expected to fail lint until it is gone.
+}
+% \input{secs/00_abstract}
+
+%% ── Paper-wide macros ──────────────────────────────────────────────────────
+%% Project-specific commands belong here, never in stys/ — the class and the
+%% package are template layers, and the venue copy replaces the class. Symbols
+%% and abbreviations defined here are also rows in notes/notation.md.
+% \newcommand{\method}{MethodName\xspace}
+
+\begin{document}
+\maketitle
+
+%% Teaser slot — key 00 (conventions §10.6): the one figure this file places
+%% itself, so its figure file is figs/00_teaser.tex, its graphic
+%% figs/srcs/00_teaser.pdf and its source figs/srcs/00_teaser.pptx (or .tex,
+%% .py, .drawio), and its notes/outline.md Figures row, F1, has Section
+%% main.tex (conventions §8.5). /stage-figs-designer teaser writes the figure
+%% file — the float, \label{fig:teaser}, and a visible todo caption the author
+%% replaces there — and renders its graphic; /stage-outl-planner uncomments
+%% this line once that row is planned and the figure file exists: commented, it
+%% asks nothing of the build or lint.
+% \input{figs/00_teaser}
+
+%% Placeholder body — /stage-outl-planner deletes it once a secs/ input is live.
+\section{Introduction}
+\todo{No content yet: run /stage-stry-coach, then /stage-outl-planner.}
+
+%% Section files — /stage-outl-planner creates manus/secs/<nn>_<slug>.tex
+%% skeletons and uncomments or adds one \input per created file, in the order
+%% notes/outline.md fixes. The <nn>_ key is load-bearing (conventions §5.5):
+%% outline rows, the ledger's "Stated in" column, and this input order share it,
+%% and every figure and table a section includes takes its key (secs/03_method
+%% inputs figs/03_<slug>.tex); 00 is kept for an asset this file includes
+%% directly, as the teaser slot above does (conventions §10.6).
+%% Example shape:
+% \input{secs/01_intro}
+% \input{secs/02_related}
+% \input{secs/03_method}
+% \input{secs/04_experiments}
+% \input{secs/05_conclusion}
+
+%% Bibliography — these lines build with or without manus/bibs/reference.bib
+%% (latexmk skips BibTeX while it is absent); /stage-refs-curator creates it.
+%% The class loads natbib, so
+%% \citep / \citet work; stys/stage.bst sorts entries by author and numbers them
+%% [3], and prints no DOI, URL, ISBN, or ISSN — those fields stay in
+%% reference.bib as provenance and are simply not typeset, which is how a
+%% conference reference list reads. run.sh puts stys/ on BSTINPUTS, so the bare
+%% name resolves. A venue's own style replaces it in the copy
+%% /stage-subm-packer generates; this line is the preprint's.
+\bibliographystyle{stage}
+\bibliography{bibs/reference}
+
+%% Appendix — \beginappendix breaks the page, prints the divider, and relabels
+%% sections A, B, C. Appendix sections take the appendix digit in the same
+%% secs/<nn>_<slug>.tex naming: 10_, 11_, … (conventions §10.6). Venues differ on
+%% whether the appendix precedes or follows the references: move this block
+%% above the bibliography when the venue's template does.
+% \beginappendix
+% \input{secs/10_appx-details}
+
+\end{document}

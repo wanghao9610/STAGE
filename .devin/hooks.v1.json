@@ -1,0 +1,46 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "^exec$",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "\"$DEVIN_PROJECT_DIR\"/.devin/hooks/stage_commit_guard.sh",
+          "timeout": 60
+        },
+        {
+          "type": "command",
+          "command": "\"$DEVIN_PROJECT_DIR\"/.devin/hooks/stage_bash_gate.sh",
+          "timeout": 10
+        }
+      ]
+    },
+    {
+      "matcher": "^(edit|write|notebook_edit)$",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "\"$DEVIN_PROJECT_DIR\"/.devin/hooks/stage_involve_gate.sh",
+          "timeout": 10
+        }
+      ]
+    }
+  ],
+  "SessionStart": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "\"$DEVIN_PROJECT_DIR\"/.devin/hooks/stage_model_id.sh",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "\"$DEVIN_PROJECT_DIR\"/.devin/hooks/stage_memory.sh",
+          "timeout": 10
+        }
+      ]
+    }
+  ]
+}

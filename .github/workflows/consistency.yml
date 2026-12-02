@@ -1,0 +1,66 @@
+name: STAGE consistency
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  consistency:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run consistency checks
+        run: bash .github/scripts/check_consistency.sh
+      - name: Hooks run on the bundled JSON helpers, with no jq or Python
+        run: bash .github/scripts/test_hooks.sh
+      - name: Pi extension tests
+        run: node --test .github/scripts/*.test.mjs
+
+  # The template's flagship claim — a fresh checkout compiles out of the box,
+  # and the first lint fails red on exactly the one demonstration \todo — is
+  # verified here rather than by hand. A regression in stage.cls, stage.sty, or
+  # main.tex would otherwise ship silently: the consistency job never compiles.
+  build:
+    runs-on: ubuntu-latest
+    container: texlive/texlive:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build out of the box
+        run: bash execs/run.sh
+      - name: Editor build remains usable by read-only lint
+        run: python3 .github/scripts/test_runtime.py BuildTests
+      - name: Lint fails on exactly the demonstration todo
+        run: |
+          out="$(bash execs/scpts/lint.sh)" && rc=0 || rc=$?
+          printf '%s\n' "${out}"
+          if [ "${rc}" -ne 1 ]; then
+            echo "lint exited ${rc} on a fresh tree (expected 1 for the demonstration todo in manus/main.tex)"
+            exit 1
+          fi
+          printf '%s\n' "${out}" | grep -qF 'FAIL: 1 todo marker(s)' || {
+            echo "lint failed for a reason other than the one demonstration todo"
+            exit 1
+          }
+          printf '%s\n' "${out}" | grep -qF 'ok: no undefined citations' || {
+            echo "the fresh build has undefined citations or references"
+            exit 1
+          }
+          printf '%s\n' "${out}" | grep -qF '[STAGE lint] 1 hard failure(s), 0 warning(s)' || {
+            echo "the fresh build had extra hard failures or warnings beyond the one demonstration todo"
+            exit 1
+          }

@@ -1,0 +1,44 @@
+{
+  "stage-session-init": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "../.agy/hooks/stage_model_id.sh",
+        "timeout": 10
+      },
+      {
+        "type": "command",
+        "command": "../.agy/hooks/stage_memory.sh",
+        "timeout": 10
+      }
+    ]
+  },
+  "stage-commit-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../.agy/hooks/stage_commit_guard.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  },
+  "stage-involve-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../.agy/hooks/stage_involve_gate.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

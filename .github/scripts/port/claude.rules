@@ -1,0 +1,6 @@
+# Neutral-to-Claude vocabulary, applied in order before claude.overrides. A span
+# these substitutions cannot reach is recorded there as an anchored override.
+your question tool	AskUserQuestion
+\(shell\)	(Bash)
+one shell call	one Bash call
+writing sub-agents	`Agent` subagents (`subagent_type: general-purpose`)

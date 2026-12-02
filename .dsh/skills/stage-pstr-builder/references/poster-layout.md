@@ -1,0 +1,1 @@
+../../../../.agents/skills/stage-pstr-builder/references/poster-layout.md

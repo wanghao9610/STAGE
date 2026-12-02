@@ -1,0 +1,1 @@
+../../../../.agents/skills/stage-refs-curator/references/refs-index-template.md

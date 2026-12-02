@@ -1,0 +1,3 @@
+# Kimi Code: skills are /skill:<name>; writing sub-agents use subagent_type: coder.
+subagent_type: general-purpose	subagent_type: coder
+headless / scripted	non-interactive `kimi -p`, no human to answer

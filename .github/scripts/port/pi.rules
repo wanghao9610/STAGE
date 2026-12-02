@@ -1,0 +1,5 @@
+# Pi: questions use stage_questionnaire, sub-agents use stage_subagent, shell is bash.
+AskUserQuestion	`stage_questionnaire`
+`Agent` subagents \(`subagent_type: general-purpose`\)	`stage_subagent` dispatches (`agent: "stage-implementer"`)
+`Agent`	`stage_subagent`
+\bBash\b	`bash`

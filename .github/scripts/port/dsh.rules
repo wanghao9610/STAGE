@@ -1,0 +1,6 @@
+# DSH: skills are /skill:<name>; tool names are snake_case; sub-agents use subagent.
+AskUserQuestion	ask_user_question
+`Agent` subagents \(`subagent_type: general-purpose`\)	`subagent` calls
+`Agent`	`subagent`
+\bBash\b	bash
+headless / scripted	non-interactive `dsh --profile headless`, no human to answer

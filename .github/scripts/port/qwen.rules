@@ -1,0 +1,4 @@
+# Qwen Code: shell is run_shell_command, sub-agents use agent, questions are ask_user_question.
+AskUserQuestion	`ask_user_question`
+`Agent`	`agent`
+\bBash\b	`run_shell_command`
