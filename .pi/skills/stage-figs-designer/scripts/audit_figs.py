@@ -1,0 +1,1 @@
+../../../../.agents/skills/stage-figs-designer/scripts/audit_figs.py
