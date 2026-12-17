@@ -1,1 +1,0 @@
-../../../../.agents/skills/stage-peer-reviewer/references/rubric-journal_zh.md

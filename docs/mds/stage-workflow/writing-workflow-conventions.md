@@ -1,10 +1,46 @@
 # Writing Workflow Skill Conventions
 
-The rules every STAGE writing workflow skill follows. The sixteen skills — `stage-proj-adopt`, `stage-evid-curator`, `stage-stry-coach`, `stage-outl-planner`, `stage-sect-drafter`, `stage-tabs-builder`, `stage-figs-designer`, `stage-refs-curator`, `stage-copy-editor`, `stage-clms-auditor`, `stage-cite-auditor`, `stage-peer-reviewer`, `stage-resp-writer`, `stage-subm-packer`, `stage-pstr-builder`, `stage-flow-status` — each carry their own workflow, their own limit on what they may write, and their own rubric. What they share lives here, once. There is no section-selective loading: **every skill reads this whole file at the start of every run.** Where the host returns it in parts, the load is every part: it is complete only when §13 is in view, and reusing it in a later run of the same conversation counts only the whole file.
+The rules every STAGE writing workflow skill follows. The sixteen skills — `stage-proj-adopt`, `stage-evid-curator`, `stage-stry-coach`, `stage-outl-planner`, `stage-sect-drafter`, `stage-tabs-builder`, `stage-figs-designer`, `stage-refs-curator`, `stage-copy-editor`, `stage-clms-auditor`, `stage-cite-auditor`, `stage-peer-reviewer`, `stage-resp-writer`, `stage-subm-packer`, `stage-pstr-builder`, `stage-flow-status` — each carry their own workflow, their own limit on what they may write, and their own rubric. What they share lives here, once.
 
 **Precedence.** This file is the **baseline**. A skill's `SKILL.md` may be **stricter** — a narrower set of files it may write, a lower threshold, an extra confirmation point, a rule that it never commits at all — and the stricter rule wins. A skill never loosens what this file sets. Stricter wording alone is not a fresh approval requirement: an explicit approval the user already gave stays valid within its scope, and a confirmation point needs a new answer only when its decision or authority is still missing (§7.2) — except a mandatory confirmation point (§7.7), which only its own answer settles, and the fabrication boundary (§9e), which no approval moves. Where a `SKILL.md` carries a one-line summary of a rule below, that line is the binding reminder and this file is the full rule. Skills cite these sections as "conventions §n"; the numbers are frozen and never renumbered.
 
+**Adapter boundary.** §0–§12 hold for every harness STAGE ships and name none of them. Concrete invocation spellings, hook events, registrations, and model-ID resolution mechanics live in §13 and the harness manifests, which implement these rules without changing scope, authority, or artifact ownership.
+
 This file is a set of conventions for the skills and a description for the reader: it is what the workflow will and will not do to your manuscript.
+
+### Section loading map
+
+Skills load only the sections their manifest names (by line range) rather than reading the entire file on every run, and reuse convention text already verbatim visible in the conversation. Load `§0` only when confirming a term, `§12` only when offering, writing, or retiring a `.stage/memory/` entry, and `§13` only when inspecting harness hooks or model-ID resolution.
+
+| Section | Lines | Covers |
+| --- | --- | --- |
+| `§0` | `L45–67` | Vocabulary and term cross-references |
+| `§1` | `L69–104` | Git: one commit per run, non-committing skills, stages table, universal rules, commit guard |
+| `§2` | `L106–126` | The STOP line (hard refusals no approval unlocks) |
+| `§3` | `L128–157` | `.env` (`RESEARCH_HOME`, `LATEX_ENGINE`, `ANON`, `STAGE_LANG`, `INVOLVE`) and build toolchain |
+| `§4` | `L159–164` | Real dates from the system clock |
+| `§5` | `L166–173` | Manuscript, section (`<nn>_<slug>`), and active cycle resolution |
+| `§6` | `L175–185` | Delegation, fan-out, single-writer boundary, per-host rate division |
+| `§7` | `L187–228` | Dialogue: prior authorization (`§7.2`), exact next command (`§7.5`), `STAGE_LANG` (`§7.6`), `INVOLVE` (`§7.7`), human-writing contract |
+| `§8` | `L230–423` | Output table, artifact provenance (`model_id`/`model_trail`), `MANIFEST.md`, `notes/style.md`, `venue.yml` |
+| `§9` | `L425–479` | Fabrication boundary: fingerprinted evidence, `\todo{...}`, citable facts (`§9b`), venue rules (`§9c`), no approval override (`§9e`) |
+| `§10` | `L481–570` | Project layout, `manus/` preprint vs `cycls/*/template/`, `<nn>_<slug>` naming (`§10.6`) |
+| `§11` | `L572–599` | Skill roster, explicit-only (`†`) guard, and `stage-auto` goal-run grant (`§11.5`) |
+| `§12` | `L601–615` | Project memory (`.stage/memory/`), frontmatter, 180-day `env` aging, retirement |
+| `§13` | `L617–651` | Harness hooks and model provenance (`--resolve` / `--check`) |
+
+| Group | Skills | Sections to load |
+| --- | --- | --- |
+| Status | `stage-flow-status` | `§1, §3, §5, §6, §7, §8, §10, §11` |
+| Adoption | `stage-proj-adopt` | `§1, §2, §3, §4, §5, §6, §7, §8, §9, §10` |
+| Evidence | `stage-evid-curator` | `§1, §2, §3, §4, §6, §7, §8, §9, §10` |
+| Story & outline | `stage-stry-coach`, `stage-outl-planner` | `§1, §2, §4, §5, §6, §7, §8, §9, §10` |
+| Drafting & copy-editing | `stage-sect-drafter`, `stage-copy-editor` | `§1, §2, §3, §4, §5, §6, §7, §8, §9, §10` |
+| Tables & figures | `stage-tabs-builder`, `stage-figs-designer` | `§1, §2, §3, §4, §5, §6, §7, §8, §9, §10` |
+| References | `stage-refs-curator` | `§1, §2, §4, §5, §6, §7, §8, §9, §10` |
+| Audits | `stage-clms-auditor`, `stage-cite-auditor` | `§1, §3, §4, §5, §6, §7, §8, §9, §10` |
+| Peer review & rebuttal | `stage-peer-reviewer`, `stage-resp-writer` | `§1, §2, §3, §4, §5, §6, §7, §8, §9, §10` |
+| Submission & poster | `stage-subm-packer`, `stage-pstr-builder` | `§1, §2, §3, §4, §5, §6, §7, §8, §9, §10, §11` |
 
 ## 0. Vocabulary
 

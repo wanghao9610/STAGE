@@ -1,1 +1,0 @@
-../../../../.agents/skills/stage-figs-designer/references/pptx-pipeline_zh.md

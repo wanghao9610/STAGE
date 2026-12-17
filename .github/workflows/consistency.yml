@@ -24,12 +24,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Run consistency checks
+      - name: Check generated skill trees and derived targets
+        run: bash .github/scripts/port.sh --check
+      - name: Run static consistency checks
         run: bash .github/scripts/check_consistency.sh
-      - name: Hooks run on the bundled JSON helpers, with no jq or Python
-        run: bash .github/scripts/test_hooks.sh
-      - name: Pi extension tests
-        run: node --test .github/scripts/*.test.mjs
+      - name: Run Node test suites
+        run: node --test .github/scripts/tests/*.test.mjs
+      - name: Run offline shell and Perl test suites without jq or Python
+        run: |
+          probe="$(mktemp -d "${TMPDIR:-/tmp}/stage-ci-trap.XXXXXX")"
+          trap 'rm -rf -- "${probe}"' EXIT
+          export STAGE_CI_JQ_LOG="${probe}/jq.invoked"
+          export STAGE_CI_PY_LOG="${probe}/python.invoked"
+          cat > "${probe}/jq" <<'BLOCK'
+          #!/bin/sh
+          printf '%s\n' "$*" >> "${STAGE_CI_JQ_LOG}"
+          exit 97
+          BLOCK
+          chmod +x "${probe}/jq"
+          for py in python python3; do
+            cat > "${probe}/${py}" <<'BLOCK'
+          #!/bin/sh
+          printf '%s\n' "$0 $*" >> "${STAGE_CI_PY_LOG}"
+          exit 97
+          BLOCK
+            chmod +x "${probe}/${py}"
+          done
+          PATH="${probe}:${PATH}" bash .github/scripts/check_all.sh --shell-only
+          test ! -e "${STAGE_CI_JQ_LOG}" || { echo "Unexpected jq invocation:" >&2; cat "${STAGE_CI_JQ_LOG}" >&2; exit 1; }
+          test ! -e "${STAGE_CI_PY_LOG}" || { echo "Unexpected python invocation:" >&2; cat "${STAGE_CI_PY_LOG}" >&2; exit 1; }
 
   # The template's flagship claim — a fresh checkout compiles out of the box,
   # and the first lint fails red on exactly the one demonstration \todo — is
@@ -40,10 +63,20 @@ jobs:
     container: texlive/texlive:latest
     steps:
       - uses: actions/checkout@v4
+      - name: Ensure PDF inspection tools are available
+        run: |
+          if ! command -v pdfinfo >/dev/null 2>&1 || ! command -v pdftotext >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y --no-install-recommends poppler-utils
+          fi
       - name: Build out of the box
         run: bash execs/run.sh
-      - name: Editor build remains usable by read-only lint
+      - name: Run real TeX Live build regressions
         run: bash .github/scripts/tests/test_runtime.sh BuildTests
+      - name: Exercise the formatter with latexindent installed
+        run: |
+          command -v latexindent >/dev/null || { echo "latexindent missing in build job" >&2; exit 1; }
+          bash .github/scripts/tests/test_runtime.sh FmtTests
       - name: Lint fails on exactly the demonstration todo
         run: |
           out="$(bash execs/scpts/lint.sh)" && rc=0 || rc=$?

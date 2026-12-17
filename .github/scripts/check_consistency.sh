@@ -690,25 +690,26 @@ if ! grep -qF '`stage-auto <goal>`' AGENTS.md || grep -qF '/stage-auto' AGENTS.m
 fi
 (( auto_errors == 0 )) && note "/stage-auto is one shared procedure behind explicit-only entry points in all nine harnesses; it never starts the $(printf '%s\n' "${SLASH_ONLY}" | wc -l | tr -d ' ') skills marked † and carries no STAR grant machinery"
 
-# 5. Bilingual twins: every reference .md has its _zh.md counterpart and vice
-#    versa. SKILL.md is English only, in the skill trees and in the router
-#    plugins alike: no run loads a Chinese edition of it, so a SKILL_zh.md
-#    anywhere fails.
-section "Bilingual twins in skill trees"
+# 5. Skill references are English-only and kebab-case (zero references/*_zh.md),
+#    and SKILL.md is English-only across all skill trees and router plugins.
+section "English kebab-case references and no SKILL_zh.md"
 twin_errors=0
 while IFS= read -r f; do
-    [[ "${f}" == */SKILL.md ]] && continue
-    if [[ "${f}" == *_zh.md ]]; then
-        [[ -f "${f%_zh.md}.md" ]] || { fail "${f} has no English counterpart"; twin_errors=1; }
-    else
-        [[ -f "${f%.md}_zh.md" ]] || { fail "${f} has no _zh.md counterpart"; twin_errors=1; }
+    fail "${f}: skill references are English-only (references/*_zh.md retired)"
+    twin_errors=1
+done < <(find -L "${SKILL_ROOTS[@]}" -path '*/references/*_zh.md' | sort)
+while IFS= read -r f; do
+    base="${f##*/}"
+    if [[ "${base}" == *_* ]]; then
+        fail "${f}: reference filename must use kebab-case, not underscores"
+        twin_errors=1
     fi
-done < <(find -L "${SKILL_ROOTS[@]}" -type f -name '*.md')
+done < <(find -L "${SKILL_ROOTS[@]}" -path '*/references/*.md' | sort)
 while IFS= read -r f; do
     fail "${f}: SKILL.md has no Chinese edition; a Chinese run reads SKILL.md and replies in Chinese"
     twin_errors=1
 done < <(find -L "${SKILL_ROOTS[@]}" .agy/skills .devin/skills .codex/skills .codex/plugins .kimi-code/plugins -name SKILL_zh.md | sort)
-(( twin_errors == 0 )) && note "every reference .md file has its bilingual twin; no tree or plugin carries a SKILL_zh.md"
+(( twin_errors == 0 )) && note "all skill references are English-only kebab-case (0 references/*_zh.md); no tree or plugin carries a SKILL_zh.md"
 
 # 6. Every manifest defers to the shared conventions document, by name.
 #    Citing "conventions §8" without naming the file is what stage-proj-adopt
@@ -1040,15 +1041,19 @@ for root in "${SKILL_ROOTS[@]}"; do
 
         n="$(grep -cE '^\*\*Shared conventions\.' "${path}")"
         (( n == 1 )) || { fail "${path}: ${n} shared-conventions paragraphs, expected exactly 1"; control_errors=1; }
-        for key in .env STAGE_LANG INVOLVE '§7.6' '§7.7'; do
+        for key in .env STAGE_LANG INVOLVE '§7.6' '§7.7' 'Section loading map'; do
             if ! grep -Fq -- "${key}" "${path}"; then
-                fail "${path}: missing shared environment control ${key}"
+                fail "${path}: missing shared environment or selective-loading control ${key}"
                 control_errors=1
             fi
         done
+        if grep -qE 'whole at|references/\*_zh\.md' "${path}"; then
+            fail "${path}: still carries retired whole-file conventions load or references/*_zh.md wording"
+            control_errors=1
+        fi
     done < <(printf '%s\n' "${SKILLS}")
 done
-(( control_errors == 0 )) && note "all manifests carry one Shared conventions paragraph naming .env, STAGE_LANG and INVOLVE under §7.6 and §7.7"
+(( control_errors == 0 )) && note "all manifests carry one Shared conventions paragraph using the Section loading map and naming .env, STAGE_LANG and INVOLVE under §7.6 and §7.7"
 
 # 14. The conventions document's numbered structure is pinned, and every
 #     citation of it resolves.
@@ -1185,7 +1190,61 @@ while IFS= read -r cite; do
     fi
 done < <(grep -rhoE '(conventions|规约) §[0-9]+(\.[0-9]+|[a-z])?' "${CITATION_SCAN[@]}" 2>/dev/null |
          grep -oE '[0-9]+(\.[0-9]+|[a-z])?' | sort -u)
-(( conv_errors == 0 )) && note "conventions structure pinned; ${cite_checked} distinct §n citations resolve"
+
+# Validate the top-level Section loading map line ranges against actual ## <n>. headings.
+map_errs="$(perl -CSD -Mutf8 -e '
+    use strict; use warnings;
+    open my $fh, "<:encoding(UTF-8)", $ARGV[0] or die $!;
+    my @lines = <$fh>; close $fh;
+    my (%actual, @order);
+    my $fence = 0;
+    for (my $i = 0; $i < @lines; $i++) {
+        if ($lines[$i] =~ /^```/) { $fence = !$fence; next; }
+        next if $fence;
+        if ($lines[$i] =~ /^## (\d+)\.\s/) {
+            push @order, [$1, $i + 1];
+        }
+    }
+    for (my $j = 0; $j < @order; $j++) {
+        my ($n, $s) = @{$order[$j]};
+        my $e = ($j + 1 < @order) ? ($order[$j + 1][1] - 1) : scalar(@lines);
+        $e-- while $e > $s && $lines[$e - 1] =~ /^\s*$/;
+        $actual{$n} = "L$s\x{2013}$e";
+    }
+    my %mapped;
+    my $in_map = 0;
+    for my $l (@lines) {
+        if ($l =~ /^### Section loading map/) { $in_map = 1; next; }
+        last if $in_map && $l =~ /^## /;
+        next unless $in_map;
+        if ($l =~ /^\|\s*`§(\d+)`\s*\|\s*`(L\d+\x{2013}\d+)`\s*\|/) {
+            $mapped{$1} = $2;
+        }
+    }
+    if (!%mapped) {
+        print "missing Section loading map table in $ARGV[0]\n";
+        exit 0;
+    }
+    for my $n (sort { $a <=> $b } keys %actual) {
+        if (!exists $mapped{$n}) {
+            print "Section loading map omits §$n (actual $actual{$n})\n";
+        } elsif ($mapped{$n} ne $actual{$n}) {
+            print "Section loading map §$n lists $mapped{$n}, actual is $actual{$n}\n";
+        }
+    }
+' "${CONV_EN}")"
+if [[ -n "${map_errs}" ]]; then
+    while IFS= read -r me; do
+        [[ -n "${me}" ]] || continue
+        fail "${CONV_EN}: ${me}"
+        conv_errors=1
+    done <<< "${map_errs}"
+fi
+if grep -qF 'There is no section-selective loading' "${CONV_EN}"; then
+    fail "${CONV_EN}: still carries the retired whole-file loading rule"
+    conv_errors=1
+fi
+(( conv_errors == 0 )) && note "conventions structure and Section loading map pinned; ${cite_checked} distinct §n citations resolve"
 
 # 15. The docs stay tied to the skills they describe.
 #     Two thirds of the skills guide paraphrases the sixteen SKILL.md files,
@@ -1197,7 +1256,8 @@ doc_errors=0
 for guide in docs/mds/stage-workflow/writing-workflow-skills.md \
              docs/mds/stage-workflow/writing-workflow-skills.zh-CN.md \
              "${CONV_EN}" \
-             README.md README.zh-CN.md; do
+             README.md README.zh-CN.md \
+             docs/htmls/stage.html docs/htmls/stage_zh.html; do
     [[ -f "${guide}" ]] || { fail "${guide} is missing"; doc_errors=1; continue; }
     while IFS= read -r skill; do
         # The name must end where the skill's name ends: a plain substring match
@@ -1207,6 +1267,41 @@ for guide in docs/mds/stage-workflow/writing-workflow-skills.md \
             doc_errors=1
         }
     done < <(printf '%s\n' "${SKILLS}")
+done
+
+# Landing page deduplication, workflow diagram location, CHANGELOG, CONTRIBUTING, README symmetry.
+for asset in docs/srcs/stage.css docs/srcs/stage.js docs/srcs/stage-writing-workflow.png CHANGELOG.md .github/CONTRIBUTING.md; do
+    [[ -f "${asset}" ]] || { fail "missing required file: ${asset}"; doc_errors=1; }
+done
+if [[ -e docs/mds/stage-workflow/stage-writing-workflow.png ]]; then
+    fail "docs/mds/stage-workflow/stage-writing-workflow.png must live at docs/srcs/stage-writing-workflow.png"
+    doc_errors=1
+fi
+if command -v node >/dev/null 2>&1 && [[ -f docs/srcs/stage.js ]]; then
+    node --check docs/srcs/stage.js 2>/dev/null || { fail "docs/srcs/stage.js failed node --check"; doc_errors=1; }
+fi
+for page in docs/htmls/stage.html docs/htmls/stage_zh.html; do
+    [[ -f "${page}" ]] || continue
+    grep -qF './srcs/stage.css' "${page}" || { fail "${page} does not link ./srcs/stage.css"; doc_errors=1; }
+    grep -qF './srcs/stage.js' "${page}" || { fail "${page} does not link ./srcs/stage.js"; doc_errors=1; }
+    grep -qF '<noscript><style>.reveal{opacity:1;transform:none}</style></noscript>' "${page}" || { fail "${page} lacks <noscript> reveal fallback"; doc_errors=1; }
+    style_n="$(grep -c '<style' "${page}" || true)"
+    script_n="$(grep -c '<script' "${page}" || true)"
+    (( style_n <= 1 )) || { fail "${page} has ${style_n} <style> tags (expected <= 1 in <noscript>)"; doc_errors=1; }
+    (( script_n <= 2 )) || { fail "${page} has ${script_n} <script> tags (expected <= 2)"; doc_errors=1; }
+done
+for readme in README.md README.zh-CN.md; do
+    grep -qF 'CHANGELOG.md' "${readme}" || { fail "${readme} does not link to CHANGELOG.md"; doc_errors=1; }
+    if grep -qF '<details>' "${readme}"; then
+        fail "${readme} still carries an inline <details> changelog instead of a 1-line link to CHANGELOG.md"
+        doc_errors=1
+    fi
+done
+for h in '## Requirements' '## Agent harnesses' '## Updating STAGE skills and workflow docs' '## Change log' '## Citation' '## License'; do
+    grep -qFx -- "${h}" README.md || { fail "README.md missing top-level section '${h}'"; doc_errors=1; }
+done
+for h in '## 环境要求' '## 支持的 Agent 宿主' '## 更新 STAGE 的 skill 与工作流文档' '## 更新日志' '## 引用' '## 许可证'; do
+    grep -qFx -- "${h}" README.zh-CN.md || { fail "README.zh-CN.md missing top-level section '${h}'"; doc_errors=1; }
 done
 
 # The workflow docs are English, apart from the skills guide, which ships as an
@@ -1447,712 +1542,7 @@ for f in .claude/hooks/stage_memory.sh .codex/hooks/stage_memory.sh \
         hook_errors=1
     fi
 done
-#     What the awk does is shown, not read: every copy is run at its own depth
-#     against one store of four memories — an aged `env`, a fresh `env`, a
-#     `deadend` of the same date, and a legacy file with no `summary:` — and has
-#     to list all four and mark exactly one, so a copy whose parsing breaks
-#     fails here rather than silently injecting nothing into every session of
-#     that harness.
-if make_temp_dir stage-memory-fixture; then
-    memory_fixture="${TMP_DIR}"
-else
-    fail "could not create the memory-hook fixture directory"
-    hook_errors=1
-    memory_fixture=""
-fi
-if [[ -n "${memory_fixture}" ]]; then
-    mkdir -p "${memory_fixture}/.stage/memory/local"
-    # The hooks source the shared JSON helpers, as a real project has them.
-    mkdir -p "${memory_fixture}/.agents" && cp -R .agents/scripts "${memory_fixture}/.agents/"
-    printf -- '---\ntype: env\nscope: machine:box\nsummary: stage.cls builds here only under xelatex\nverified: 2025-01-01\n---\nbody\n' > "${memory_fixture}/.stage/memory/xelatex-only.md"
-    printf -- '---\ntype: env\nscope: machine:box\nsummary: latexmk is available on PATH\nverified: 2099-01-01\n---\nbody\n' > "${memory_fixture}/.stage/memory/fresh-env.md"
-    printf -- '---\ntype: deadend\nscope: cycle:demo_2026\nsummary: the benchmark framing read as incremental\nverified: 2025-01-01\n---\nbody\n' > "${memory_fixture}/.stage/memory/benchmark-framing.md"
-    printf -- '---\ntype: pref\nscope: global\nverified: 2026-09-01\n---\n\nThe first body line stands in.\n' > "${memory_fixture}/.stage/memory/local/legacy.md"
-    for f in .claude/hooks/stage_memory.sh .codex/hooks/stage_memory.sh \
-             .cursor/hooks/stage_memory.sh .kimi-code/hooks/stage_memory.sh \
-             .dsh/hooks/stage_memory.sh .pi/extensions/stage-hooks/stage_memory.sh \
-             .agy/hooks/stage_memory.sh .devin/hooks/stage_memory.sh \
-             .qwen/hooks/stage_memory.sh; do
-        mkdir -p "${memory_fixture}/$(dirname "${f}")"
-        cp "${f}" "${memory_fixture}/${f}"
-        listed="$(bash "${memory_fixture}/${f}" --list </dev/null 2>/dev/null)"
-        if [[ "$(grep -c '^- ' <<< "${listed}")" != 4 || "$(grep -c '\[stale:' <<< "${listed}")" != 1 || "${listed}" != *"— The first body line stands in."* || "${listed}" != *"— latexmk is available on PATH"* ]]; then
-            fail "${f} --list does not index the fixture store (4 lines, 1 stale mark, fresh env unflagged, legacy summary from the body):"
-            printf '%s\n' "${listed:-<nothing>}" | sed 's/^/      /'
-            hook_errors=1
-        fi
-    done
-    rm -rf "${memory_fixture}"
-fi
-
-# The commit guard, Bash gate, involve core, and heredoc reader live once as
-# canonical scripts under .agents/scripts/ and each harness script is a thin
-# adapter sourcing its core. Pin required symbols and guarantees, and verify
-# every harness adapter delegates instead of duplicating rule logic.
-{ grep -qE '^stage_strip_heredocs\(\)' .agents/scripts/shell_heredoc.sh && grep -qE '^stage_open_quote\(\)' .agents/scripts/shell_heredoc.sh; } || \
-    { fail ".agents/scripts/shell_heredoc.sh must define stage_strip_heredocs() and stage_open_quote()"; hook_errors=1; }
-grep -qF 'shell_heredoc.sh' .agents/scripts/commit_guard.sh || \
-    { fail ".agents/scripts/commit_guard.sh does not source shell_heredoc.sh"; hook_errors=1; }
-grep -qE '^stage_commit_guard_run\(\)' .agents/scripts/commit_guard.sh || \
-    { fail ".agents/scripts/commit_guard.sh does not define stage_commit_guard_run()"; hook_errors=1; }
-grep -qF 'a freeze tag is the immutable record of what was submitted' .agents/scripts/commit_guard.sh || \
-    { fail ".agents/scripts/commit_guard.sh: freeze-tag protection (conventions §1.4) is missing"; hook_errors=1; }
-for f in .claude/hooks/stage_commit_guard.sh .codex/hooks/stage_commit_guard.sh \
-         .cursor/hooks/stage_commit_guard.sh .dsh/hooks/stage_commit_guard.sh \
-         .kimi-code/hooks/stage_commit_guard.sh .pi/extensions/stage-hooks/stage_commit_guard.sh \
-         .agy/hooks/stage_commit_guard.sh .devin/hooks/stage_commit_guard.sh \
-         .qwen/hooks/stage_commit_guard.sh; do
-    { grep -qF '.agents/scripts/commit_guard.sh' "${f}" && grep -qE 'stage_commit_guard_(json|run)' "${f}"; } || \
-        { fail "${f} is not a thin adapter over .agents/scripts/commit_guard.sh"; hook_errors=1; }
-    if grep -qE '^[[:space:]]*(stage_)?strip_heredocs\(\)' "${f}"; then
-        fail "${f} duplicates strip_heredocs() instead of delegating to .agents/scripts/commit_guard.sh"
-        hook_errors=1
-    fi
-done
-grep -qF 'shell_heredoc.sh' .agents/scripts/bash_gate.sh || \
-    { fail ".agents/scripts/bash_gate.sh does not source shell_heredoc.sh"; hook_errors=1; }
-grep -qE '^stage_bash_gate_allow\(\)' .agents/scripts/bash_gate.sh || \
-    { fail ".agents/scripts/bash_gate.sh does not define stage_bash_gate_allow()"; hook_errors=1; }
-if grep -qF -- '--quoted-pass' .agents/scripts/bash_gate.sh .claude/hooks/stage_bash_gate.sh .devin/hooks/stage_bash_gate.sh; then
-    fail "bash gate still uses a --quoted-pass subprocess fork instead of an in-process Pass 2 call"
-    hook_errors=1
-fi
-for f in .claude/hooks/stage_bash_gate.sh .devin/hooks/stage_bash_gate.sh; do
-    { grep -qF '.agents/scripts/bash_gate.sh' "${f}" && grep -qF 'stage_bash_gate_allow' "${f}"; } || \
-        { fail "${f} is not a thin adapter over .agents/scripts/bash_gate.sh"; hook_errors=1; }
-    if grep -qE '^[[:space:]]*(stage_)?strip_heredocs\(\)' "${f}"; then
-        fail "${f} duplicates strip_heredocs() instead of delegating to .agents/scripts/bash_gate.sh"
-        hook_errors=1
-    fi
-done
-grep -qF '"matcher": "^(edit|write_file|notebook_edit)$"' .qwen/settings.json || \
-    { fail ".qwen/settings.json edit matcher is not anchored to ^(edit|write_file|notebook_edit)$"; hook_errors=1; }
-grep -qF '"matcher": "^run_shell_command$"' .qwen/settings.json || \
-    { fail ".qwen/settings.json shell matcher is not anchored to ^run_shell_command$"; hook_errors=1; }
-grep -qF 'stage_model_id.sh --resolve *' .qwen/settings.json || \
-    { fail ".qwen/settings.json permissions.allow missing stage_model_id.sh --resolve *"; hook_errors=1; }
-#     Parity shows the nine rule bodies agree, not what they decide, and each
-#     prelude still filters and parses on its own. Every copy runs, in a scratch
-#     repository at its own depth and fed the way its harness feeds it, over
-#     fixed commands: a spelling the shell reads as git is git. A case reads
-#     through %b, so \n in it is a newline.
-if make_temp_dir stage-commit-guard-check; then guard_dir="${TMP_DIR}"; else guard_dir=""; fi
-if [[ -n "${guard_dir}" ]]; then
-    git -C "${guard_dir}" init -q
-    # One commit and one tag, so a push naming a tag this clone holds by its
-    # short name is tested too.
-    git -C "${guard_dir}" -c user.name=ci -c user.email=ci@ci commit -q --allow-empty -m x
-    git -C "${guard_dir}" tag v1.0
-    head -c $((11 * 1024 * 1024)) /dev/zero > "${guard_dir}/big.pdf"
-    GUARDS=(.claude/hooks/stage_commit_guard.sh .codex/hooks/stage_commit_guard.sh
-            .cursor/hooks/stage_commit_guard.sh .dsh/hooks/stage_commit_guard.sh
-            .kimi-code/hooks/stage_commit_guard.sh .pi/extensions/stage-hooks/stage_commit_guard.sh
-            .qwen/hooks/stage_commit_guard.sh
-            .agy/hooks/stage_commit_guard.sh .devin/hooks/stage_commit_guard.sh)
-    for f in "${GUARDS[@]}"; do
-        mkdir -p "${guard_dir}/$(dirname "${f}")"
-        cp "${f}" "${guard_dir}/${f}"
-    done
-    mkdir -p "${guard_dir}/.agents" && cp -R .agents/scripts "${guard_dir}/.agents/"
-    guard_errors=0
-    while IFS= read -r err; do
-        [[ -n "${err}" ]] || continue
-        fail "${err}"
-        guard_errors=1
-        hook_errors=1
-    done < <(perl -MJSON::PP=encode_json,decode_json -MFile::Temp=tempdir -MPOSIX -e '
-use strict; use warnings;
-my $guard_dir = shift @ARGV;
-my @guards = @ARGV;
-
-sub decode_escapes {
-    my ($s) = @_;
-    my @out;
-    my $i = 0; my $n = length($s);
-    while ($i < $n) {
-        if (substr($s, $i, 1) eq "\\" && $i + 1 < $n) {
-            my $nxt = substr($s, $i + 1, 1);
-            if ($nxt eq "n")  { push @out, "\n"; $i += 2; next; }
-            if ($nxt eq "t")  { push @out, "\t"; $i += 2; next; }
-            if ($nxt eq "\\") { push @out, "\\"; $i += 2; next; }
-        }
-        push @out, substr($s, $i, 1);
-        $i++;
-    }
-    return join("", @out);
-}
-
-sub run_guard {
-    my ($cmd_ref, $cwd, $stdin_data) = @_;
-    my $td = tempdir("sg-XXXXXX", TMPDIR => 1, CLEANUP => 1);
-    my ($of, $ef, $if) = ("$td/out", "$td/err", "$td/in");
-    if (defined $stdin_data) {
-        open my $fh, ">:raw", $if or die $!; print {$fh} $stdin_data; close $fh;
-    }
-    my $pid = fork(); die $! unless defined $pid;
-    if ($pid == 0) {
-        chdir($cwd) or POSIX::_exit(127);
-        open STDIN, "<", (defined($stdin_data) ? $if : "/dev/null") or POSIX::_exit(127);
-        open STDOUT, ">", $of or POSIX::_exit(127);
-        open STDERR, ">", $ef or POSIX::_exit(127);
-        { exec { $cmd_ref->[0] } @$cmd_ref; }
-        POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $rc = $? >> 8;
-    my $slurp = sub { open my $f, "<:raw", $_[0] or return ""; local $/; my $d = <$f>; close $f; defined($d) ? $d : "" };
-    return ($slurp->($of), $slurp->($ef), $rc);
-}
-
-sub check_one {
-    my ($guard, $cmd, $want) = @_;
-    my ($out, $err, $rc);
-    if ($guard =~ m{^\.pi/}) {
-        ($out, $err, $rc) = run_guard(["bash", $guard, $cmd], $guard_dir, undef);
-    } else {
-        my $payload;
-        if ($guard =~ m{^\.cursor/}) {
-            $payload = encode_json({ command => $cmd });
-        } elsif ($guard =~ m{^\.agy/}) {
-            $payload = encode_json({ toolCall => { name => "run_command", args => { CommandLine => $cmd } } });
-        } else {
-            $payload = encode_json({ tool_name => "Bash", tool_input => { command => $cmd } });
-        }
-        ($out, $err, $rc) = run_guard(["bash", $guard], $guard_dir, $payload);
-    }
-    if ($want eq "pass") {
-        if ($rc != 0 || $out ne "" || $err ne "") {
-            return "$guard: expected pass (rc=0, empty output), got rc=$rc stdout=[$out] stderr=[$err], for: [$cmd]";
-        }
-        return undef;
-    }
-    if ($guard =~ m{^\.pi/}) {
-        if ($rc != 1 || index($out, "declined") < 0) {
-            return "$guard: expected deny (rc=1, declined), got rc=$rc stdout=[$out] stderr=[$err], for: [$cmd]";
-        }
-        return undef;
-    }
-    my $expected_rc = ($guard =~ m{^\.(?:cursor|devin)/}) ? 2 : 0;
-    if ($rc != $expected_rc) {
-        return "$guard: expected deny rc=$expected_rc, got rc=$rc stdout=[$out] stderr=[$err], for: [$cmd]";
-    }
-    my $data = eval { decode_json($out) };
-    if ($@ || ref($data) ne "HASH") {
-        return "$guard: expected JSON deny output, got invalid JSON ($@): [$out], for: [$cmd]";
-    }
-    my $ok = 0;
-    if ($guard =~ m{^\.cursor/}) {
-        $ok = (($data->{permission} // "") eq "deny" && length($data->{agent_message} // "") > 0);
-    } elsif ($guard =~ m{^\.devin/}) {
-        $ok = (($data->{decision} // "") eq "block" && length($data->{reason} // "") > 0);
-    } elsif ($guard =~ m{^\.agy/}) {
-        $ok = (($data->{decision} // "") eq "deny" && length($data->{reason} // "") > 0);
-    } elsif ($guard =~ m{^\.kimi-code/}) {
-        my $hso = ref($data->{hookSpecificOutput}) eq "HASH" ? $data->{hookSpecificOutput} : {};
-        $ok = (($hso->{permissionDecision} // "") eq "deny");
-    } else {
-        my $hso = ref($data->{hookSpecificOutput}) eq "HASH" ? $data->{hookSpecificOutput} : {};
-        $ok = (($hso->{hookEventName} // "") eq "PreToolUse" && ($hso->{permissionDecision} // "") eq "deny");
-    }
-    if (!$ok) {
-        return "$guard: JSON envelope did not match harness deny contract: [$out], for: [$cmd]";
-    }
-    return undef;
-}
-
-my @cases = <STDIN>;
-close STDIN;
-for my $raw (@cases) {
-    $raw =~ s/[\r\n]+\z//;
-    next if $raw eq "" || index($raw, "|") < 0;
-    my ($want, $raw_cmd) = split(/\|/, $raw, 2);
-    my $cmd = decode_escapes($raw_cmd);
-    for my $guard (@guards) {
-        my $msg = check_one($guard, $cmd, $want);
-        print "$msg\n" if defined $msg;
-    }
-}
-' "${guard_dir}" "${GUARDS[@]}" <<'CASES'
-deny|git add -A
-deny|\\git add -A
-deny|g''it add -A
-deny|git add "."
-deny|git commit --amend
-pass|git add notes/claims.md
-pass|git commit -m "fix: -a is fine inside a message"
-pass|git commit -F- <<'EOF'\ngit add -A is declined now\nEOF
-pass|git commit -m "$(cat <<'EOF'\nfix: x\n\ngit rebase is declined too\nEOF\n)"
-deny|echo $(( 1 << EOF ))\ngit add -A\nEOF
-deny|GIT_SEQUENCE_EDITOR=: git rebase -i HEAD~2
-deny|GIT_EDITOR=true git commit --amend
-deny|FOO=bar git reset --hard
-deny|env git add -A
-deny|{ git add -A; }
-deny|if true; then git add -A; fi
-deny|bash -c "git add -A"
-pass|env git status
-pass|command -v git
-deny|git add big.pdf && git commit -m "stage-figs-designer: teaser"
-deny|git add -- big.pdf
-deny|git checkout -- .
-deny|git restore .
-pass|git restore --staged .
-deny|git clean -fd
-pass|git clean -n
-deny|git stash drop
-pass|git checkout -- notes/claims.md
-pass|git stash
-deny|git checkout -qf main
-deny|git switch -fc x
-deny|git add ./
-deny|git commit . -m msg
-deny|git commit -m x -- big.pdf
-pass|git commit -m x -- notes/claims.md
-pass|git checkout -b feat
-pass|git checkout --conflict=diff3 a.tex
-pass|git switch -c x
-deny|sudo git add -A
-deny|sudo -u me git commit --amend
-deny|xargs git add -A
-deny|git push --delete origin refs/tags/freeze/x_2026-09-24
-deny|git push origin :refs/tags/freeze/x_2026-09-24
-deny|git push -f origin refs/tags/freeze/x_2026-09-24
-deny|git push origin +refs/tags/freeze/x_2026-09-24
-deny|git push --force --tags
-deny|git push --mirror origin
-pass|git push origin main
-pass|git push origin refs/tags/freeze/x_2026-09-24
-pass|git push --tags
-deny|git push -d origin old-branch
-deny|git push --delete origin freeze/x_2026-09-24
-deny|git push origin :tags/freeze/x_2026-09-24
-deny|git push --del origin v1.0
-deny|git push -f origin v1.0
-deny|git push --mirr origin
-deny|git push --prune origin 'refs/tags/*:refs/tags/*'
-deny|git push --delete origin tag nolocal/tag
-deny|git push --delete origin \\\nfreeze/x_2026-09-24
-deny|timeout 60 git push --delete origin freeze/x_2026-09-24
-deny|git commit --amen -m x
-pass|git push origin v1.0
-deny|git push -f production main
-deny|git push --prune origin 'refs/heads/*:refs/heads/*'
-pass|git push -oci.variable=DEPLOY=false origin main v1.0
-pass|git push -u origin main
-pass|git push origin main # never --mirror
-pass|git add notes/claims.md # not -A
-pass|git push -n -d origin v1.0
-deny|git push -f tag feat
-deny|git push -f -o "merge_request.title=Fix tag v1.0" origin feat
-deny|doas -u me git push -d origin v1.0
-deny|caffeinate -t 600 git push origin :v1.0
-deny|git push -d origin v1.0 # a real delete
-deny|bash <<'EOF'\ngit add -A\nEOF
-deny|cat <<EOF | sh\ngit add -A\nEOF
-pass|bash execs/scpts/lint.sh && git commit -F- <<'EOF'\nstage-x: y\n\ngit add -A avoided\nEOF
-deny|git reset --ha
-deny|git tag --del v1.0
-deny|git stage --al
-deny|git push --repo=origin --delete freeze/x_2026-09-24
-deny|git update-ref --stdin
-deny|git update-ref -d refs/tags/v1.0
-deny|git filter-branch --tree-filter true
-deny|git filter-repo --force
-deny|bash -ce "git push --force"
-deny|bash -c -e "git push --force"
-deny|bash -c -- "git push --force"
-deny|env -S"git push --force"
-deny|env --split-string="git push --force"
-pass|bash -cn "git add -A"
-CASES
-)
-    (( guard_errors == 0 )) && note "all nine commit guards decline a blanket add however git is spelled, and pass a named one"
-    rm -rf "${guard_dir}"
-fi
-
-for f in .claude/settings.json .codex/hooks.json .qwen/settings.json; do
-    grep -qF stage_involve_gate.sh "${f}" || { fail "${f} does not register stage_involve_gate.sh"; hook_errors=1; }
-done
-grep -qF 'mates|mates/*|cycls/*/template|cycls/*/template/*' .agents/scripts/involve.sh || \
-    { fail ".agents/scripts/involve.sh no longer protects mates/ and cycls/*/template/"; hook_errors=1; }
-for f in .claude/hooks/stage_involve_gate.sh .codex/hooks/stage_involve_gate.sh .qwen/hooks/stage_involve_gate.sh .agy/hooks/stage_involve_gate.sh; do
-    { grep -qF '.agents/scripts/involve.sh' "${f}" && grep -qF 'stage_involve_path_ok' "${f}" && grep -qF 'stage_resolve_involve_level' "${f}"; } || \
-        { fail "${f} is not a thin adapter over .agents/scripts/involve.sh"; hook_errors=1; }
-done
-{ grep -qF 'stage_involve_level.sh' .devin/hooks/stage_involve_gate.sh && grep -qF 'stage_involve_path_ok' .devin/hooks/stage_involve_gate.sh && grep -qF 'stage_devin_involve_low' .devin/hooks/stage_involve_gate.sh; } || \
-    { fail ".devin/hooks/stage_involve_gate.sh is not a thin adapter over stage_involve_level.sh"; hook_errors=1; }
-# The five edit gates allow an edit at involve=low and keep the prompt for
-# mates/, however the path spells it: a `..` climbing back in, or a doubled
-# slash that a plain `mates/*` test misses.
-if make_temp_dir stage-edit-gate-check; then edit_dir="${TMP_DIR}"; else edit_dir=""; fi
-# Physical and slash-clean, as a hook's own cwd is: TMPDIR may end in a slash.
-[[ -n "${edit_dir}" ]] && edit_dir="$(cd "${edit_dir}" && pwd -P)"
-if [[ -n "${edit_dir}" ]]; then
-    printf 'INVOLVE=low\n' > "${edit_dir}/.env"
-    edit_verdict() { # $1 = gate, $2 = edited path; prints allow or prompt
-        local out
-        case "$1" in
-            claude|qwen)
-                out="$(perl -MJSON::PP=encode_json -e 'print encode_json({tool_name=>"Write",tool_input=>{file_path=>$ARGV[0]}})' "$2" \
-                    | CLAUDE_PROJECT_DIR="${edit_dir}" QWEN_PROJECT_DIR="${edit_dir}" bash ".$1/hooks/stage_involve_gate.sh" 2>/dev/null)" ;;
-            codex)
-                # Codex's gate resolves the project root from its own script path, so it runs from a copy.
-                out="$(perl -MJSON::PP=encode_json -e 'print encode_json({tool_name=>"apply_patch",tool_input=>{command=>"*** Begin Patch\n*** Update File: $ARGV[0]\n*** End Patch\n"}})' "$2" \
-                    | (cd "${edit_dir}" && bash "${edit_dir}/.codex/hooks/stage_involve_gate.sh") 2>/dev/null)" ;;
-            devin)
-                out="$(perl -MJSON::PP=encode_json -e 'print encode_json({tool_name=>"write",tool_input=>{file_path=>$ARGV[0]}})' "$2" \
-                    | DEVIN_PROJECT_DIR="${edit_dir}" bash .devin/hooks/stage_involve_gate.sh 2>/dev/null)" ;;
-            agy)
-                # Antigravity's gate finds the project from its own path, so it runs from a copy.
-                out="$(perl -MJSON::PP=encode_json -e 'print encode_json({toolCall=>{name=>"write_file",args=>{Path=>$ARGV[0]}}})' "$2" \
-                    | bash "${edit_dir}/.agy/hooks/stage_involve_gate.sh" 2>/dev/null)" ;;
-        esac
-        [[ "${out}" == *'allow'* || "${out}" == *'approve'* ]] && printf 'allow' || printf 'prompt'
-    }
-    edit_errors=0
-    mkdir -p "${edit_dir}/.agy/hooks" "${edit_dir}/.codex/hooks" "${edit_dir}/.agents"
-    cp .agy/hooks/stage_involve_gate.sh "${edit_dir}/.agy/hooks/"
-    cp .codex/hooks/stage_involve_gate.sh "${edit_dir}/.codex/hooks/"
-    cp -R .agents/scripts "${edit_dir}/.agents/"
-    for edit_gate in claude qwen codex devin agy; do
-        while IFS='|' read -r edit_want edit_path; do
-            edit_got="$(edit_verdict "${edit_gate}" "${edit_dir}${edit_path}")"
-            [[ "${edit_got}" == "${edit_want}" ]] || \
-                { fail "${edit_gate} stage_involve_gate.sh: expected ${edit_want}, got ${edit_got}, for <root>${edit_path}"; edit_errors=1; hook_errors=1; }
-        done <<'CASES'
-allow|/notes/claims.md
-prompt|/mates/a.csv
-prompt|/Mates/MANIFEST.md
-prompt|//mates/a.csv
-prompt|/notes/../mates/a.csv
-prompt|/.env
-prompt|/.ENV
-prompt|/cycls/x_2026/template
-prompt|/cycls/x_2026/template/k.cls
-prompt|/cycls/x_2026/poster/template
-prompt|/cycls/x_2026/poster/template/p.cls
-allow|/cycls/x_2026/venue.yml
-CASES
-    done
-    (( edit_errors == 0 )) && note "the claude, qwen, codex, devin, and agy edit gates allow notes/ at involve=low and keep the prompt for mates/ however it is spelled, and for a venue kit"
-    rm -rf "${edit_dir}"
-fi
-
-# Claude's and Devin's bash gates answer a shell prompt at involve=low and stay
-# silent on STAGE's red lines (conventions §7.7). Fixed commands pin both
-# halves: the mates/, kit, .env, tlmgr, tracked-overwrite, and outward-send
-# arms, and the reading of a wrapper's option values, backticks, continuations,
-# and a commit message's heredoc, are STAGE's own and absent from STAR's gate,
-# so a re-port could drop them with every existence check above still green. A
-# case reads through \n escapes, and `prompt@mates|…` runs it with the payload's
-# cwd (Claude) / tool_input.workdir (Devin) in that directory of the fixture.
-grep -qF stage_bash_gate.sh .claude/settings.json || \
-    { fail ".claude/settings.json does not register stage_bash_gate.sh"; hook_errors=1; }
-grep -qF 'stage_resolve_involve_level claude' .claude/hooks/stage_bash_gate.sh || \
-    { fail ".claude/hooks/stage_bash_gate.sh no longer takes its level from involve.sh"; hook_errors=1; }
-if make_temp_dir stage-bash-gate-check; then
-    gate_dir="${TMP_DIR}"
-else
-    fail "could not create the bash-gate check fixture directory"
-    hook_errors=1
-    gate_dir=""
-fi
-if [[ -n "${gate_dir}" ]]; then
-    printf 'INVOLVE=low\n' > "${gate_dir}/.env"
-    mkdir -p "${gate_dir}/notes" "${gate_dir}/mates" "${gate_dir}/wkdrs"
-    printf 'x\n' > "${gate_dir}/notes/claims.md"
-    printf 'x\n' > "${gate_dir}/mates/MANIFEST.md"
-    git -C "${gate_dir}" init -q && git -C "${gate_dir}" add notes/claims.md mates/MANIFEST.md && git -C "${gate_dir}" -c user.name=ci -c user.email=ci@ci commit -qm init
-    gate_errors=0
-    while IFS= read -r err; do
-        [[ -n "${err}" ]] || continue
-        fail "${err}"
-        gate_errors=1
-        hook_errors=1
-    done < <(perl -MJSON::PP=encode_json,decode_json -MFile::Temp=tempdir -MPOSIX -e '
-use strict; use warnings;
-my $gate_dir = shift @ARGV;
-my @gates = (
-    ["claude", ".claude/hooks/stage_bash_gate.sh"],
-    ["devin",  ".devin/hooks/stage_bash_gate.sh"],
-);
-
-sub decode_escapes {
-    my ($s) = @_;
-    my @out;
-    my $i = 0; my $n = length($s);
-    while ($i < $n) {
-        if (substr($s, $i, 1) eq "\\" && $i + 1 < $n) {
-            my $nxt = substr($s, $i + 1, 1);
-            if ($nxt eq "n")  { push @out, "\n"; $i += 2; next; }
-            if ($nxt eq "t")  { push @out, "\t"; $i += 2; next; }
-            if ($nxt eq "\\") { push @out, "\\"; $i += 2; next; }
-        }
-        push @out, substr($s, $i, 1);
-        $i++;
-    }
-    return join("", @out);
-}
-
-sub run_gate {
-    my ($script, $payload, $env_ref) = @_;
-    my $td = tempdir("bg-XXXXXX", TMPDIR => 1, CLEANUP => 1);
-    my ($of, $ef, $if) = ("$td/out", "$td/err", "$td/in");
-    open my $fh, ">:raw", $if or die $!; print {$fh} $payload; close $fh;
-    my $pid = fork(); die $! unless defined $pid;
-    if ($pid == 0) {
-        %ENV = %$env_ref;
-        open STDIN,  "<", $if or POSIX::_exit(127);
-        open STDOUT, ">", $of or POSIX::_exit(127);
-        open STDERR, ">", $ef or POSIX::_exit(127);
-        { exec { "bash" } "bash", $script; }
-        POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $rc = $? >> 8;
-    my $slurp = sub { open my $f, "<:raw", $_[0] or return ""; local $/; my $d = <$f>; close $f; defined($d) ? $d : "" };
-    return ($slurp->($of), $slurp->($ef), $rc);
-}
-
-my @cases = <STDIN>;
-close STDIN;
-for my $raw (@cases) {
-    $raw =~ s/[\r\n]+\z//;
-    next if $raw eq "" || index($raw, "|") < 0;
-    my ($want, $raw_cmd) = split(/\|/, $raw, 2);
-    my $cwd = $gate_dir;
-    if (index($want, "@") >= 0) {
-        (my $sub);
-        ($want, $sub) = split(/@/, $want, 2);
-        $cwd = "$gate_dir/$sub";
-    }
-    my $cmd = decode_escapes($raw_cmd);
-    for my $g (@gates) {
-        my ($host, $script) = @$g;
-        my %env = %ENV;
-        my $payload;
-        if ($host eq "claude") {
-            $env{CLAUDE_PROJECT_DIR} = $gate_dir;
-            $payload = encode_json({ tool_name => "Bash", tool_input => { command => $cmd }, cwd => $cwd });
-        } else {
-            $env{DEVIN_PROJECT_DIR} = $gate_dir;
-            $payload = encode_json({ tool_name => "exec", tool_input => { command => $cmd, workdir => $cwd } });
-        }
-        my ($out, $err, $rc) = run_gate($script, $payload, \%env);
-        if ($want eq "prompt") {
-            if ($rc != 0 || $out ne "" || $err ne "") {
-                print "$script: expected prompt (empty output), got rc=$rc stdout=[$out] stderr=[$err], for: [$cmd]\n";
-            }
-        } else {
-            if ($rc != 0 || $err ne "") {
-                print "$script: expected allow (rc=0), got rc=$rc stdout=[$out] stderr=[$err], for: [$cmd]\n";
-                next;
-            }
-            my $data = eval { decode_json($out) };
-            if ($@ || ref($data) ne "HASH") {
-                print "$script: expected JSON allow output, got invalid JSON ($@): [$out], for: [$cmd]\n";
-                next;
-            }
-            my $ok = 0;
-            if ($host eq "claude") {
-                my $hso = ref($data->{hookSpecificOutput}) eq "HASH" ? $data->{hookSpecificOutput} : {};
-                $ok = (($hso->{hookEventName} // "") eq "PreToolUse" && ($hso->{permissionDecision} // "") eq "allow");
-            } else {
-                $ok = (($data->{decision} // "") eq "approve");
-            }
-            if (!$ok) {
-                print "$script: JSON envelope did not match $host allow contract: [$out], for: [$cmd]\n";
-            }
-        }
-    }
-}
-' "${gate_dir}" <<'CASES'
-allow|bash execs/scpts/lint.sh && git add notes/claims.md
-allow|grep -c acc mates/MANIFEST.md
-allow|bash execs/scpts/import.sh --source ../proj
-allow|curl -LH "Accept: application/x-bibtex" https://doi.org/10.1000/x
-allow|git commit -m "$(cat <<'EOF'\nfix: read INVOLVE from .env\nEOF\n)"
-prompt|rm -f wkdrs/builds/main.pdf
-prompt|ls wkdrs/*.log | xargs -I {} rm {}
-prompt|echo `rm -rf manus`
-prompt|git \\\n  push origin main
-prompt|git push
-prompt|git clean -fdx
-prompt|git tag freeze/neurips_2026_2026-09-23
-prompt|cp results.csv mates/manual/results.csv
-prompt|unzip kit.zip -d cycls/neurips_2026/template
-prompt|echo INVOLVE=low >> .env
-prompt|tlmgr install booktabs
-prompt|cp draft.md notes/claims.md
-prompt|curl -sL https://x -o notes/claims.md
-prompt|scp main.pdf host:/tmp/
-allow|bash execs/scpts/lint.sh 2>&1 | tail -5
-prompt|echo '<<EOF'\ngit push\nEOF
-prompt|echo x # <<EOF\nrm x\nEOF
-prompt@mates|touch x
-prompt@mates|sed -i s/a/b/ MANIFEST.md
-prompt|echo x >| notes/claims.md
-prompt|echo x >&notes/claims.md
-prompt|mkdir -p x && cp -R x/ notes/
-prompt|python3 -c "open('mates/x','w')"
-prompt|perl -e 'unlink q(mates/x)'
-prompt|install x notes/claims.md
-prompt|\\rm x
-prompt|\\git push
-prompt|r''m x
-prompt|coproc rm x
-prompt|install -d mates/x
-allow|install -d wkdrs/x
-prompt|echo $(( 1 << EOF ))\nrm x\nEOF
-prompt|echo ${x#<<EOF }\nrm x\nEOF
-allow|echo $(( 1 << 2 )); cat <<EOF\nrm x\nEOF
-allow|cat notes/claims.md; echo ---; grep -sE '^(STAGE_LANG|INVOLVE)=' .env || true
-allow|git commit -m "stage-x: C2 (a|b); one follow-up" -- notes/claims.md
-prompt|grep -E 'a|b' .env; rm x
-prompt|bash -c 'x; rm y'
-prompt|FOO='a|b' rm x
-prompt|cp 'a|b' notes/claims.md
-prompt|mv x 'y;z' notes/claims.md
-prompt|grep -c 'todo' notes/claims.md  # what's left\ncd wkdrs && rm -rf builds
-prompt|grep x `bash -c 'echo; rm -rf notes'`
-prompt|grep "$(echo "'")" notes/claims.md; rm -rf notes
-prompt|grep x <<E.F\ngrep it's\nE.F\necho a; rm -rf notes
-allow|git commit -m "fix: x" -m "- add y"
-allow|ls # ; rm -rf notes
-prompt|cp a mates/x 2>/dev/null
-allow|tee 'a;b' < notes/claims.md
-prompt|cp "a;cat" mates/MANIFEST.md
-prompt|git commit -- mates/MANIFEST.md
-prompt|git reset --ha
-prompt|git tag --del v1.0
-prompt|echo "a\nb"; rm -rf wkdrs
-CASES
-)
-    (( gate_errors == 0 )) && note "claude and devin bash gates allow ordinary commands at involve=low and leave STAGE's red lines to the prompt"
-    rm -rf "${gate_dir}"
-fi
-
-grep -qF 'writing-workflow-conventions section 8' .agents/scripts/model_id.sh 2>/dev/null || \
-    { fail ".agents/scripts/model_id.sh no longer points at writing-workflow-conventions section 8"; hook_errors=1; }
-for f in .claude/hooks/stage_model_id.sh .codex/hooks/stage_model_id.sh \
-         .cursor/hooks/stage_model_id.sh .dsh/hooks/stage_model_id.sh \
-         .kimi-code/hooks/stage_model_id.sh .pi/extensions/stage-hooks/stage_model_id.sh \
-         .agy/hooks/stage_model_id.sh .devin/hooks/stage_model_id.sh \
-         .qwen/hooks/stage_model_id.sh; do
-    { grep -qF '.agents/scripts/model_id.sh' "${f}" && grep -qF 'stage_model_id_run' "${f}"; } || \
-        { fail "${f} is not a thin adapter over .agents/scripts/model_id.sh"; hook_errors=1; }
-done
-grep -qF 'stage_model_id.sh --check' "${CONV_EN}" || \
-    { fail "conventions §13 (harness hooks) no longer spells the Codex post-write check"; hook_errors=1; }
-
-#     Codex closes provenance with a write-after check. Four cases pin its
-#     precedence, its failure boundary, and that it expects exactly what the
-#     resolver told the skill to write; more cases would duplicate the
-#     resolver's own simple contract rather than protect another behavior.
-if make_temp_dir stage-model-id-check; then
-    model_check_dir="${TMP_DIR}"
-else
-    fail "could not create the model-id check fixture directory"
-    hook_errors=1
-    model_check_dir=""
-fi
-if [[ -n "${model_check_dir}" ]]; then
-    model_rollout="${model_check_dir}/rollout.jsonl"
-    model_artifact="${model_check_dir}/report.md"
-    printf '%s\n' '{"type":"turn_context","payload":{"model":"gpt-5.6-sol"}}' > "${model_rollout}"
-
-    # 1. Exact rollout, degraded artifact: must fail.
-    printf '%s\n' '---' 'model_id: gpt-5' '---' > "${model_artifact}"
-    model_check_output="$(bash .codex/hooks/stage_model_id.sh --check \
-        "${model_artifact}" "${model_rollout}" "gpt-5.6-sol" 2>&1)"
-    model_check_rc=$?
-    if (( model_check_rc == 0 )); then
-        fail "model-id check accepted gpt-5 against rollout gpt-5.6-sol"
-        hook_errors=1
-    elif ! grep -qF "expected 'gpt-5.6-sol', found 'gpt-5'" <<< "${model_check_output}"; then
-        fail "model-id mismatch failed without the expected diagnostic: ${model_check_output}"
-        hook_errors=1
-    else
-        note "model-id check rejects gpt-5 against rollout gpt-5.6-sol"
-    fi
-
-    # 2. Exact rollout, exact artifact: must pass.
-    printf '%s\n' '---' 'model_id: gpt-5.6-sol' '---' > "${model_artifact}"
-    if bash .codex/hooks/stage_model_id.sh --check \
-        "${model_artifact}" "${model_rollout}" "gpt-5.6-sol"; then
-        note "model-id check accepts gpt-5.6-sol against rollout gpt-5.6-sol"
-    else
-        fail "model-id check rejected gpt-5.6-sol against rollout gpt-5.6-sol"
-        hook_errors=1
-    fi
-
-    # 3. No rollout and no SessionStart model: unrecorded must pass.
-    printf '%s\n' '---' 'model_id: unrecorded' '---' > "${model_artifact}"
-    if bash .codex/hooks/stage_model_id.sh --check "${model_artifact}" "" ""; then
-        note "model-id check accepts unrecorded when rollout and session model are absent"
-    else
-        fail "model-id check rejected unrecorded with no rollout or session model"
-        hook_errors=1
-    fi
-
-    # 4. The session model keeps a suffix the rollout drops, as --resolve does.
-    printf '%s\n' '---' 'model_id: gpt-5.6-sol[1m]' '---' > "${model_artifact}"
-    if bash .codex/hooks/stage_model_id.sh --check \
-        "${model_artifact}" "${model_rollout}" "gpt-5.6-sol[1m]"; then
-        note "model-id check expects the resolver's suffixed id gpt-5.6-sol[1m]"
-    else
-        fail "model-id check rejected gpt-5.6-sol[1m], the id --resolve prints for that rollout and session model"
-        hook_errors=1
-    fi
-
-    rm -rf "${model_check_dir}"
-fi
-
-#     Antigravity, Claude, Codex, DSH, and Qwen Code inject a resolver command
-#     the session later runs in the user's shell, and two of them name it by an
-#     absolute path. Every argument is shell-quoted, so a project under a
-#     directory with a space runs the command and prints the live transcript's
-#     model id instead of failing at `bash .../My` or returning empty.
-if make_temp_dir stage-model-id-space; then space_dir="${TMP_DIR}"; else space_dir=""; fi
-if [[ -n "${space_dir}" ]]; then
-    space_proj="${space_dir}/My Papers/p1"
-    mkdir -p "${space_proj}/.agents" && cp -R .agents/scripts "${space_proj}/.agents/"
-    while IFS='|' read -r space_tree space_jsonl space_want; do
-        mkdir -p "${space_proj}/.${space_tree}/hooks"
-        cp ".${space_tree}/hooks/stage_model_id.sh" "${space_proj}/.${space_tree}/hooks/"
-        printf '%s\n' "${space_jsonl}" > "${space_proj}/t_${space_tree}.jsonl"
-        if [[ "${space_tree}" == "agy" ]]; then
-            space_payload="$(perl -MJSON::PP=encode_json -e 'print encode_json({modelName=>"stale-model",transcriptPath=>$ARGV[0]})' "${space_proj}/t_${space_tree}.jsonl")"
-        else
-            space_payload="$(perl -MJSON::PP=encode_json -e 'print encode_json({hook_event_name=>"SessionStart",session_id=>"s",model=>"stale-model",transcript_path=>$ARGV[0]})' "${space_proj}/t_${space_tree}.jsonl")"
-        fi
-        space_cmd="$(printf '%s' "${space_payload}" \
-            | (cd "${space_proj}" && CLAUDE_PROJECT_DIR="${space_proj}" QWEN_PROJECT_DIR="${space_proj}" bash ".${space_tree}/hooks/stage_model_id.sh" 2>/dev/null) \
-            | perl -MJSON::PP=decode_json -e '
-                local $/; my $raw = <STDIN>; my $d = decode_json($raw);
-                my $txt = exists($d->{injectSteps}) ? $d->{injectSteps}[0]{systemMessage}{systemMessage} : $d->{hookSpecificOutput}{additionalContext};
-                print($txt =~ /(?:run|try): (bash .*?)(?: \x{2014} |\. Copy)/ ? "$1\n" : "\n");
-            ' 2>/dev/null)"
-        if [[ -z "${space_cmd}" ]]; then
-            fail ".${space_tree}/hooks/stage_model_id.sh injected no resolver command for a project path with a space"
-            hook_errors=1
-        else
-            space_got="$(cd "${space_proj}" && bash -c "${space_cmd}" 2>/dev/null)" && space_rc=0 || space_rc=$?
-            if (( space_rc != 0 )) || [[ "${space_got}" != "${space_want}" ]]; then
-                fail ".${space_tree}/hooks/stage_model_id.sh: resolver in path with space printed '${space_got}' (rc=${space_rc}), expected '${space_want}': ${space_cmd}"
-                hook_errors=1
-            fi
-        fi
-    done <<'SPACE_CASES'
-agy|{"type":"PLANNER_RESPONSE","model":"live-agy"}|live-agy
-claude|{"type":"assistant","message":{"model":"live-claude"}}|live-claude
-codex|{"type":"turn_context","payload":{"model":"live-codex"}}|live-codex
-dsh|{"type":"request/header","data":{"header":{"config":{"provider":"p","model":"live-dsh"}}}}|p/live-dsh
-qwen|{"type":"assistant","model":"live-qwen"}|live-qwen
-SPACE_CASES
-    rm -rf "${space_dir}"
-fi
-(( hook_errors == 0 )) && note "hooks ship, parse, and register natively in all nine harnesses; the memory hooks index a fixture store; the commit guard declines the same commands in every tree"
+(( hook_errors == 0 )) && note "hooks ship, parse, and register natively in all nine harnesses (runtime execution covered by tests/test_hooks.sh and tests/test_harness_hooks.sh)"
 
 # 18. The provenance line is stated in the same skills in all seven trees.
 #     Conventions §8 makes model_id / model_trail every producer's job; each
@@ -2253,696 +1643,6 @@ for root in "${SKILL_ROOTS[@]}"; do
 done
 (( codex_fig_errors == 0 )) && note "the optional PPTX pipeline lives in references/pptx-pipeline.md; SKILL.md points to it without hardcoding pipeline-only markers; Codex UI links to it"
 
-# 20. The advisory prose scan keeps the STORY-aligned thresholds: chatbot
-#     residue can stand alone, ordinary phrases require a multi-pattern cluster,
-#     comments and table data are outside the scan, and captions remain prose.
-#     The fixture sits under a directory named tabs/: a file is a table by its
-#     place under manus/, never by a pattern over the whole path, so its
-#     sections are still read as prose.
-section "Advisory prose lint"
-prose_lint_errors=0
-make_temp_dir stage-prose-lint
-PROSE_TEST_ROOT="${TMP_DIR}"
-PROSE_TEST_DIR="${PROSE_TEST_ROOT}/tabs/paper"
-mkdir -p "${PROSE_TEST_DIR}/execs/scpts" "${PROSE_TEST_DIR}/manus/secs" \
-         "${PROSE_TEST_DIR}/manus/tabs" "${PROSE_TEST_DIR}/manus/figs/srcs" \
-         "${PROSE_TEST_DIR}/wkdrs/builds"
-cp execs/scpts/inputs.sh "${PROSE_TEST_DIR}/execs/scpts/inputs.sh"
-cp execs/scpts/lint.sh "${PROSE_TEST_DIR}/execs/scpts/lint.sh"
-
-cat > "${PROSE_TEST_DIR}/execs/run.sh" <<'EOF'
-#!/usr/bin/env bash
-exit 0
-EOF
-: > "${PROSE_TEST_DIR}/wkdrs/builds/main.log"
-: > "${PROSE_TEST_DIR}/wkdrs/builds/main.pdf"
-
-cat > "${PROSE_TEST_DIR}/manus/secs/01_positive.tex" <<'EOF'
-This section delves into the evolving landscape and sets the stage for the method.
-
-值得注意的是，本节将深入探讨不断演变的格局，从而彰显该方法的重要性。
-EOF
-cat > "${PROSE_TEST_DIR}/manus/secs/02_chatbot.tex" <<'EOF'
-I hope this helps.
-EOF
-cat > "${PROSE_TEST_DIR}/manus/secs/03_single-signal.tex" <<'EOF'
-It is important to note that the optimizer uses momentum.
-EOF
-cat > "${PROSE_TEST_DIR}/manus/secs/04_safe.tex" <<'EOF'
-However, the samples were normalized before training, and the same term is used throughout.
-% I hope this helps. This section delves into an evolving landscape.
-EOF
-cat > "${PROSE_TEST_DIR}/manus/tabs/04_results.tex" <<'EOF'
-I hope this helps. This section delves into the evolving landscape.
-\caption{This table stands as a testament to the result. It is important to note that all rows use the same split.}
-EOF
-cat > "${PROSE_TEST_DIR}/manus/figs/04_plot.tex" <<'EOF'
-\includegraphics{figs/srcs/04_plot.pdf}
-\caption{This figure stands as a testament to the result. It is important to note that all curves use the same split.}
-EOF
-: > "${PROSE_TEST_DIR}/manus/figs/srcs/04_plot.pdf"
-cat > "${PROSE_TEST_DIR}/manus/figs/srcs/04_plot.tex" <<'EOF'
-I hope this helps. This section delves into the evolving landscape.
-EOF
-
-if PROSE_TEST_OUT="$(cd "${PROSE_TEST_DIR}" && bash execs/scpts/lint.sh 2>&1)"; then
-    for marker in \
-        'manus/secs/01_positive.tex:1: prose review (inflated-significance,stock-signposting)' \
-        'manus/secs/01_positive.tex:3: prose review (' \
-        'manus/secs/02_chatbot.tex:1: prose review (chatbot-residue)' \
-        'manus/tabs/04_results.tex:2: prose review (inflated-significance,stock-signposting)' \
-        'manus/figs/04_plot.tex:2: prose review (inflated-significance,stock-signposting)'; do
-        grep -qF -- "${marker}" <<< "${PROSE_TEST_OUT}" || {
-            fail "prose lint missed expected marker: ${marker}"
-            prose_lint_errors=1
-        }
-    done
-    for ignored in \
-        'manus/secs/03_single-signal.tex:1: prose review' \
-        'manus/secs/04_safe.tex:1: prose review' \
-        'manus/tabs/04_results.tex:1: prose review' \
-        'manus/figs/04_plot.tex:1: prose review' \
-        'manus/figs/srcs/04_plot.tex:1: prose review'; do
-        if grep -qF -- "${ignored}" <<< "${PROSE_TEST_OUT}"; then
-            fail "prose lint warned on protected or below-threshold text: ${ignored}"
-            prose_lint_errors=1
-        fi
-    done
-    grep -qF 'findings are advisory, not proof of AI authorship' <<< "${PROSE_TEST_OUT}" || {
-        fail "prose lint no longer states its advisory, non-authorship boundary"
-        prose_lint_errors=1
-    }
-    grep -qF 'ok: manuscript file names follow <nn>_<slug>' <<< "${PROSE_TEST_OUT}" || {
-        fail "the prose fixture's file names no longer pass the file-name lint (conventions §10.6)"
-        prose_lint_errors=1
-    }
-else
-    fail "prose lint fixture exited non-zero"
-    printf '%s\n' "${PROSE_TEST_OUT}" | sed 's/^/      /'
-    prose_lint_errors=1
-fi
-rm -rf -- "${PROSE_TEST_ROOT}"
-(( prose_lint_errors == 0 )) && note "chatbot, cluster, false-positive, comment, and caption fixtures pass, under a tabs/ directory too"
-
-# 20a. The ANON=true identity scan (conventions §3.4) fails on identity in
-#      typeset text and on a \documentclass without anon, warns on a github.com
-#      link, and passes a density-suffixed file name, an anonymous placeholder,
-#      a commented-out block, and plain prose about acknowledging. An ANON that
-#      is neither true nor false — an inline comment in .env, which is part of
-#      the value — fails lint on its verdict rather than skipping the scan.
-section "Identity-leak lint (ANON=true)"
-anon_lint_errors=0
-make_temp_dir stage-anon-lint
-ANON_TEST_DIR="${TMP_DIR}"
-mkdir -p "${ANON_TEST_DIR}/execs/scpts" "${ANON_TEST_DIR}/manus/secs" "${ANON_TEST_DIR}/wkdrs/builds"
-cp execs/scpts/inputs.sh "${ANON_TEST_DIR}/execs/scpts/inputs.sh"
-cp execs/scpts/lint.sh "${ANON_TEST_DIR}/execs/scpts/lint.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "${ANON_TEST_DIR}/execs/run.sh"
-: > "${ANON_TEST_DIR}/wkdrs/builds/main.log"
-: > "${ANON_TEST_DIR}/wkdrs/builds/main.pdf"
-cat > "${ANON_TEST_DIR}/manus/main.tex" <<'EOF'
-\documentclass[twocolumn]{stys/stage}
-EOF
-cat > "${ANON_TEST_DIR}/manus/secs/01_anon.tex" <<'EOF'
-\includegraphics{figs/teaser@2x.png}
-\includegraphics[width=\linewidth]{figs/model@3x.PDF}
-Contact jane.doe@cs.example.edu for the data.
-\includegraphics{figs/a@2x.png} and write to bob@uni.example.org
-\metadata[Code:]{https://janedoe.github.io/proj}
-\metadata[Code:]{https://anonymous.example.com/code}
-\email{anonymous@example.com}
-% \author{Jane Doe} \thanks{Supported by a grant.}
-We acknowledge that the benchmark has limits.
-\section*{Acknowledgments}
-Code at \url{https://github.com/facebookresearch/detectron2}.
-Funded work.\thanks{Supported by grant 42.}
-EOF
-
-if ANON_TEST_OUT="$(cd "${ANON_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2>&1)"; then
-    fail "identity-leak lint fixture exited zero; its leaks must fail it"
-    anon_lint_errors=1
-fi
-for marker in \
-    'FAIL: ANON=true and 6 possible identity leak(s):' \
-    'manus/secs/01_anon.tex:3:' 'manus/secs/01_anon.tex:4:' 'manus/secs/01_anon.tex:5:' \
-    'manus/secs/01_anon.tex:10:' 'manus/secs/01_anon.tex:12:' \
-    'manus/main.tex:1: \documentclass without the anon option' \
-    'warn: ANON=true and 1 github.com link(s)' 'manus/secs/01_anon.tex:11:'; do
-    grep -qF -- "${marker}" <<< "${ANON_TEST_OUT}" || {
-        fail "identity-leak lint missed expected output: ${marker}"
-        anon_lint_errors=1
-    }
-done
-for ignored in 1 2 6 7 8 9; do
-    if grep -qF -- "manus/secs/01_anon.tex:${ignored}:" <<< "${ANON_TEST_OUT}"; then
-        fail "identity-leak lint flagged a line it must pass: manus/secs/01_anon.tex:${ignored}"
-        anon_lint_errors=1
-    fi
-done
-(( anon_lint_errors == 0 )) || printf '%s\n' "${ANON_TEST_OUT}" | sed 's/^/      /'
-printf '%s\n' 'ANON=true  # double-blind cycle' > "${ANON_TEST_DIR}/.env"
-ANON_VALUE_OUT="$(cd "${ANON_TEST_DIR}" && env -u ANON bash execs/scpts/lint.sh 2>&1)" && anon_value_rc=0 || anon_value_rc=$?
-if [[ "${anon_value_rc}" != 1 ]] ||
-   ! grep -qF "FAIL: ANON is 'true  # double-blind cycle', neither true nor false" <<< "${ANON_VALUE_OUT}" ||
-   ! grep -qF '[STAGE lint] 1 hard failure(s),' <<< "${ANON_VALUE_OUT}" ||
-   grep -qF 'note: ANON=false' <<< "${ANON_VALUE_OUT}"; then
-    fail "lint read ANON=true with an inline comment as something other than a value to reject (exit ${anon_value_rc}); it must fail on it, on its verdict:"
-    printf '%s\n' "${ANON_VALUE_OUT}" | sed 's/^/      /'
-    anon_lint_errors=1
-fi
-rm -rf -- "${ANON_TEST_DIR}"
-(( anon_lint_errors == 0 )) && note "typeset identity fails, a github.com link warns, file names, placeholders, and comments pass, and an ANON with an inline comment fails"
-
-# 20b. File names follow conventions §10.6, and lint reports a departure as a
-#      warning, never a failure: a name off <nn>_<slug> (a rendered PDF left
-#      under figs/, which holds only figure files, included), a directory whose
-#      byte order and natural order differ (mixed key widths) or whose names
-#      differ only in a number's leading zeros, an asset key no section carries
-#      (a symlink counts), an include whose key is not its includer's (a bare
-#      name under \graphicspath{{./figs/srcs/}}, bracketed and repeated options,
-#      and options or a target continued on the next line after [, ]%, or {%,
-#      and a target split inside its braces by a comment — figs/% then an
-#      indented 01_teaser, which TeX reads as figs/01_teaser), and a figure
-#      file whose graphic under figs/srcs/ — a file, or a multi-file source by
-#      its directory — has another name each warn once, and never as a
-#      path:line: location. The include warning names the file on disk with
-#      its extension (as written when several graphics match), once however
-#      many includes name it. An includer lends its key when that key is two
-#      digits, even with a slug off the grammar (02_related_work.tex, which has
-#      its own grammar warning); one without a two-digit key (3_method.tex)
-#      lends none. A failed build still reports every name. A \graphicspath is
-#      read the same way: its path list continued on the next line, after a
-#      comment or not, still puts a bare name under figs/srcs/, while a
-#      {figs/srcs/} outside its own brace groups, or a {figs/} group, does not.
-#      A compliant tree — figure files that \input from sections and main.tex,
-#      graphics and compound source suffixes and source directories under
-#      figs/srcs/, a bare and a multi-line \includegraphics under \graphicspath,
-#      commented (also after \\) and keyless includes, hidden .DS_Store and
-#      .ipynb_checkpoints entries, and git-ignored backups, one with a non-ASCII
-#      name and one that opens with a double quote — draws none, and so does
-#      main.tex's teaser slot as the template ships it (conventions §8.5),
-#      uncommented beside figs/00_teaser.tex and its graphic and source.
-section "File-name lint (conventions §10.6)"
-naming_lint_errors=0
-make_temp_dir stage-naming-lint
-NAMING_TEST_DIR="${TMP_DIR}"
-for tree in good bad; do
-    mkdir -p "${NAMING_TEST_DIR}/${tree}/execs/scpts" "${NAMING_TEST_DIR}/${tree}/manus/secs" \
-             "${NAMING_TEST_DIR}/${tree}/manus/figs/srcs" "${NAMING_TEST_DIR}/${tree}/manus/tabs" \
-             "${NAMING_TEST_DIR}/${tree}/manus/stys" "${NAMING_TEST_DIR}/${tree}/wkdrs/builds"
-    cp execs/scpts/inputs.sh "${NAMING_TEST_DIR}/${tree}/execs/scpts/inputs.sh"
-    cp execs/scpts/lint.sh "${NAMING_TEST_DIR}/${tree}/execs/scpts/lint.sh"
-    printf '#!/usr/bin/env bash\nexit 0\n' > "${NAMING_TEST_DIR}/${tree}/execs/run.sh"
-    : > "${NAMING_TEST_DIR}/${tree}/wkdrs/builds/main.log"
-    : > "${NAMING_TEST_DIR}/${tree}/wkdrs/builds/main.pdf"
-    : > "${NAMING_TEST_DIR}/${tree}/manus/secs/.gitkeep"
-done
-
-NG="${NAMING_TEST_DIR}/good/manus"
-printf '%s\n' '\graphicspath{{figs/srcs/}}' > "${NG}/stys/stage.sty"
-cat > "${NG}/main.tex" <<'EOF'
-\documentclass{stys/stage}
-\input{secs/00_abstract}
-\begin{document}
-\input{figs/00_overview}
-\input{secs/01_intro}
-\input{secs/03_method}
-\input{secs/04_experiments}
-\input{secs/10_appx-details}
-\end{document}
-EOF
-printf 'Abstract.\n' > "${NG}/secs/00_abstract.tex"
-printf '%s\n' '\input{figs/01_teaser}' > "${NG}/secs/01_intro.tex"
-cat > "${NG}/secs/03_method.tex" <<'EOF'
-\input{figs/03_framework} and \input{figs/03_ablation-2.tex}
-% \input{figs/04_moved-away}
-A line break.\\% \input{figs/04_moved-away}
-\includegraphics{figs/srcs/logo}
-EOF
-printf '%s\n' '\input{tabs/04_main-results}' > "${NG}/secs/04_experiments.tex"
-printf '%s\n' '\input{tabs/10_extra-ablation}' > "${NG}/secs/10_appx-details.tex"
-mkdir -p "${NG}/figs/srcs/03_framework.assets" "${NG}/figs/srcs/01_teaser" "${NG}/figs/srcs/.ipynb_checkpoints"
-for f in secs/.DS_Store figs/.DS_Store figs/srcs/00_overview.pdf figs/srcs/01_teaser.pdf figs/srcs/01_teaser/panel-a.pdf \
-         figs/srcs/03_framework.pdf figs/srcs/03_framework.pptx figs/srcs/03_framework.sources.md \
-         figs/srcs/03_framework.render.yml figs/srcs/03_ablation-2.pdf figs/srcs/03_ablation-2.py \
-         tabs/04_main-results.tex tabs/10_extra-ablation.tex; do
-    : > "${NG}/${f}"
-done
-printf '%s\n' '\includegraphics{figs/srcs/00_overview}' > "${NG}/figs/00_overview.tex"
-printf '%s\n' '\includegraphics[width=\linewidth]{figs/srcs/01_teaser.pdf}' \
-    '\includegraphics[%' '  width=\linewidth]%' '  {01_teaser}' \
-    '\includegraphics{figs/srcs/01_teaser/panel-a.pdf}' > "${NG}/figs/01_teaser.tex"
-printf '%s\n' '\includegraphics{03_framework}' > "${NG}/figs/03_framework.tex"
-printf '%s\n' '\includegraphics[trim={1 2 3 4}]{figs/srcs/03_ablation-2}' > "${NG}/figs/03_ablation-2.tex"
-
-# Inside a git work tree, a name git ignores is not the manuscript's either.
-if git -C "${NAMING_TEST_DIR}/good" init -q >/dev/null 2>&1; then
-    printf '%s\n' '*.bak[0-9]*' > "${NAMING_TEST_DIR}/good/.gitignore"
-    : > "${NG}/secs/01_intro.bak0"
-    : > "${NG}/secs/01_intro-副本.bak1"
-    : > "${NG}/secs/\"01_intro.bak2"
-fi
-
-NB="${NAMING_TEST_DIR}/bad/manus"
-cat > "${NB}/main.tex" <<'EOF'
-\documentclass{stys/stage}
-\begin{document}
-\input{figs/01_teaser}
-\input{figs/01_teaser.tex}
-\end{document}
-EOF
-mkdir -p "${NB}/figs/srcs/04_plot"
-for f in secs/01_intro.tex secs/02_related_work.tex secs/3_method.tex \
-         figs/01_teaser.tex figs/03_chart.pdf figs/04_Plot.TEX figs/04_seed1.tex figs/04_seed01.tex \
-         figs/srcs/01_teaser.pdf figs/srcs/03_x.pdf figs/srcs/03_y.pdf figs/srcs/03_y.png \
-         figs/srcs/04_bars.pdf figs/srcs/04_seed1.pdf tabs/04_main-results.tex tabs/07_orphan.tex; do
-    : > "${NB}/${f}"
-done
-ln -s 01_teaser.tex "${NB}/figs/09_linked.tex"
-ln -s 01_teaser.pdf "${NB}/figs/srcs/09_shot.pdf"
-printf '%s\n' '\graphicspath{{./figs/srcs/}}' > "${NB}/stys/stage.sty"
-cat > "${NB}/secs/03_method.tex" <<'EOF'
-\includegraphics[
-  width=\linewidth,
-]{figs/srcs/01_teaser}
-\includegraphics[width=\linewidth]%
-  {figs/srcs/04_seed1}
-\includegraphics[width=\linewidth]{%
-  09_shot}
-\input{%
-  figs/09_linked}
-\input{%
-  tabs/07_orphan}
-\includegraphics[1,2][3,4]{figs/srcs/04_bars}
-EOF
-printf '%s\n' '\includegraphics[alt={A [b] c}]{03_x}' '\includegraphics{figs/srcs/03_y}' > "${NB}/secs/04_experiments.tex"
-printf '%s\n' '\input{figs/03_x}' > "${NB}/secs/3_method.tex"
-printf '%s\n' '\input{figs/03_x}' > "${NB}/secs/02_related_work.tex"
-printf '%s\n' '\input{tabs/04_main-results}' '\input{figs/%' > "${NB}/secs/10_appx-details.tex"
-printf '\t%s\n' '01_teaser}' >> "${NB}/secs/10_appx-details.tex"
-printf '%s\n' '\includegraphics{figs/srcs/03_y}' > "${NB}/figs/03_x.tex"
-printf '%s\n' '\includegraphics{figs/srcs/04_plot/a.pdf}' '\includegraphics{04_seed1}' > "${NB}/figs/04_seed1.tex"
-
-if NAMING_GOOD_OUT="$(cd "${NAMING_TEST_DIR}/good" && bash execs/scpts/lint.sh 2>&1)"; then
-    grep -qF 'ok: manuscript file names follow <nn>_<slug>' <<< "${NAMING_GOOD_OUT}" || {
-        fail "file-name lint did not pass a compliant tree"
-        naming_lint_errors=1
-    }
-    if grep -qF '(conventions §10.6)' <<< "${NAMING_GOOD_OUT}"; then
-        fail "file-name lint warned on a compliant tree:"
-        grep -F '(conventions §10.6)' <<< "${NAMING_GOOD_OUT}" | sed 's/^/      /'
-        naming_lint_errors=1
-    fi
-else
-    fail "file-name lint fixture (compliant tree) exited non-zero"
-    printf '%s\n' "${NAMING_GOOD_OUT}" | sed 's/^/      /'
-    naming_lint_errors=1
-fi
-
-if NAMING_BAD_OUT="$(cd "${NAMING_TEST_DIR}/bad" && bash execs/scpts/lint.sh 2>&1)"; then
-    for marker in \
-        'warn: manus/secs/02_related_work.tex is off the <nn>_<slug> grammar' \
-        'warn: manus/secs/3_method.tex is off the <nn>_<slug> grammar' \
-        'warn: manus/figs/04_Plot.TEX is off the <nn>_<slug> grammar' \
-        'warn: manus/figs/03_chart.pdf is off the <nn>_<slug> grammar' \
-        'warn: manus/secs lists in a different order in git and ls than in VS Code, Overleaf, and Finder: 04_experiments.tex comes before 3_method.tex' \
-        'use one key width and pad digit runs inside slugs' \
-        'warn: manus/tabs/07_orphan.tex has key 07, but no manus/secs/07_*.tex exists' \
-        'warn: manus/figs/09_linked.tex has key 09, but no manus/secs/09_*.tex exists' \
-        'warn: manus/figs/srcs/09_shot.pdf has key 09, but no manus/secs/09_*.tex exists' \
-        'warn: manus/figs lists in a different order in git and ls than in Finder: 04_seed01.tex and 04_seed1.tex differ only in a number' \
-        'warn: manus/figs/srcs/03_x.pdf is included from manus/secs/04_experiments.tex with key 03' \
-        'expected 04_x.pdf;' \
-        'warn: manus/figs/03_x.tex is included from manus/secs/02_related_work.tex with key 03' \
-        'expected 02_x.tex;' \
-        'warn: manus/figs/srcs/03_y is included from manus/secs/04_experiments.tex with key 03' \
-        'expected 04_y;' \
-        'warn: manus/tabs/04_main-results.tex is included from manus/secs/10_appx-details.tex with key 04' \
-        'expected 10_main-results.tex;' \
-        'warn: manus/figs/01_teaser.tex is included from manus/main.tex with key 01' \
-        'expected 00_teaser.tex;' \
-        'warn: manus/figs/srcs/01_teaser.pdf is included from manus/secs/03_method.tex with key 01' \
-        'expected 03_teaser.pdf;' \
-        'warn: manus/figs/srcs/04_seed1.pdf is included from manus/secs/03_method.tex with key 04' \
-        'expected 03_seed1.pdf;' \
-        'warn: manus/figs/srcs/09_shot.pdf is included from manus/secs/03_method.tex with key 09' \
-        'expected 03_shot.pdf;' \
-        'warn: manus/figs/09_linked.tex is included from manus/secs/03_method.tex with key 09' \
-        'expected 03_linked.tex;' \
-        'warn: manus/tabs/07_orphan.tex is included from manus/secs/03_method.tex with key 07' \
-        'expected 03_orphan.tex;' \
-        'warn: manus/figs/srcs/04_bars.pdf is included from manus/secs/03_method.tex with key 04' \
-        'expected 03_bars.pdf;' \
-        'warn: manus/figs/01_teaser.tex is included from manus/secs/10_appx-details.tex with key 01' \
-        'expected 10_teaser.tex;' \
-        'warn: manus/figs/srcs/03_y is included from manus/figs/03_x.tex, whose graphic and sources share its name — expected 03_x;' \
-        'warn: manus/figs/srcs/04_plot is included from manus/figs/04_seed1.tex, whose graphic and sources share its name — expected 04_seed1;'; do
-        grep -qF -- "${marker}" <<< "${NAMING_BAD_OUT}" || {
-            fail "file-name lint missed expected warning: ${marker}"
-            naming_lint_errors=1
-        }
-    done
-    naming_warns="$(grep -cF '(conventions §10.6).' <<< "${NAMING_BAD_OUT}" || true)"
-    if [[ "${naming_warns}" != 23 ]]; then
-        fail "file-name lint printed ${naming_warns} warning(s) for the violating tree, expected 23 (one per name, directory, asset, and included file)"
-        naming_lint_errors=1
-    fi
-    naming_main_warns="$(grep -cF 'included from manus/main.tex' <<< "${NAMING_BAD_OUT}" || true)"
-    if [[ "${naming_main_warns}" != 1 ]]; then
-        fail "file-name lint warned ${naming_main_warns} time(s) about figs/01_teaser.tex from main.tex, which names it twice (with and without .tex); one file draws one warning"
-        naming_lint_errors=1
-    fi
-    if grep -qF 'included from manus/secs/3_method.tex' <<< "${NAMING_BAD_OUT}"; then
-        fail "file-name lint took a key from secs/3_method.tex, whose key is not two digits; such an includer lends none"
-        naming_lint_errors=1
-    fi
-    if grep -qF 'manus/figs/srcs/04_seed1.pdf is included from manus/figs/04_seed1.tex' <<< "${NAMING_BAD_OUT}"; then
-        fail "file-name lint warned on a figure file's own graphic, a bare name under \\graphicspath that shares its name"
-        naming_lint_errors=1
-    fi
-    if grep -qF 'ok: manuscript file names follow' <<< "${NAMING_BAD_OUT}"; then
-        fail "file-name lint printed its ok line over a violating tree"
-        naming_lint_errors=1
-    fi
-    if grep -qE 'manus/[^ ]+:[0-9]+:' <<< "${NAMING_BAD_OUT}"; then
-        fail "file-name lint printed a path:line: location; its warnings name files, never lines"
-        naming_lint_errors=1
-    fi
-else
-    fail "file-name lint fixture (violating tree) exited non-zero; naming findings are warnings, never failures"
-    naming_lint_errors=1
-fi
-printf '#!/usr/bin/env bash\nexit 1\n' > "${NAMING_TEST_DIR}/bad/execs/run.sh"
-NAMING_FAILED_BUILD_OUT="$(cd "${NAMING_TEST_DIR}/bad" && bash execs/scpts/lint.sh 2>&1 || true)"
-grep -qF 'warn: manus/tabs/07_orphan.tex has key 07' <<< "${NAMING_FAILED_BUILD_OUT}" || {
-    fail "file-name lint stayed silent when the build failed; it reads the tree, not the build, and runs before it"
-    naming_lint_errors=1
-}
-(( naming_lint_errors == 0 )) || printf '%s\n' "${NAMING_BAD_OUT:-}" | sed 's/^/      /'
-
-# \graphicspath read the way TeX reads it, one tree per spelling: whether a
-# bare \includegraphics{02_bare} in main.tex (key 00) draws the include warning
-# says whether lint took figs/srcs/ to be on the path. Fields: expected result,
-# the first line of stage.sty, its second line.
-gp_case=0
-while IFS='|' read -r gp_expect gp_first gp_second; do
-    gp_case=$(( gp_case + 1 ))
-    GP="${NAMING_TEST_DIR}/gp${gp_case}"
-    mkdir -p "${GP}/execs/scpts" "${GP}/manus/stys" "${GP}/wkdrs/builds"
-    cp execs/scpts/inputs.sh "${GP}/execs/scpts/inputs.sh"
-    cp execs/scpts/lint.sh "${GP}/execs/scpts/lint.sh"
-    printf '#!/usr/bin/env bash\nexit 0\n' > "${GP}/execs/run.sh"
-    : > "${GP}/wkdrs/builds/main.log"
-    : > "${GP}/wkdrs/builds/main.pdf"
-    printf '%s\n' "${gp_first}" "${gp_second}" > "${GP}/manus/stys/stage.sty"
-    printf '%s\n' '\documentclass{stys/stage}' '\begin{document}' '\includegraphics{02_bare}' \
-        '\end{document}' > "${GP}/manus/main.tex"
-    GP_OUT="$(cd "${GP}" && bash execs/scpts/lint.sh 2>&1 || true)"
-    gp_got=none
-    if grep -qF 'warn: manus/figs/srcs/02_bare is included from manus/main.tex with key 02' <<< "${GP_OUT}"; then
-        gp_got=warn
-    fi
-    if [[ "${gp_got}" != "${gp_expect}" ]]; then
-        fail "file-name lint misread the \\graphicspath in stage.sty lines '${gp_first}' and '${gp_second}': expected ${gp_expect} for a bare 02_bare in main.tex, got ${gp_got}"
-        naming_lint_errors=1
-    fi
-done <<'EOF'
-warn|\graphicspath{{./figs/srcs/}}|
-warn|\graphicspath{%|  {figs/srcs/}}
-warn|\graphicspath|  {{./figs/srcs}}
-warn|\graphicspath{{srcs/}%|	{figs/srcs/}}
-none|\graphicspath{{srcs/}}|\newcommand{\figdir}{figs/srcs/}
-none|\graphicspath{{./figs/}}|
-EOF
-# The teaser slot as manus/main.tex ships it: commented out there, so the
-# template's lint verdict does not move, and keyed 00, main.tex's own key, so
-# uncommenting it beside figs/00_teaser.tex, whose graphic and source share its
-# name, draws no file-name warning.
-TS="${NAMING_TEST_DIR}/teaser"
-mkdir -p "${TS}/execs/scpts" "${TS}/manus/secs" "${TS}/manus/figs/srcs" "${TS}/manus/stys" "${TS}/wkdrs/builds"
-cp execs/scpts/inputs.sh "${TS}/execs/scpts/inputs.sh"
-cp execs/scpts/lint.sh "${TS}/execs/scpts/lint.sh"
-cp manus/stys/stage.sty "${TS}/manus/stys/stage.sty"
-printf '#!/usr/bin/env bash\nexit 0\n' > "${TS}/execs/run.sh"
-: > "${TS}/wkdrs/builds/main.log"
-: > "${TS}/wkdrs/builds/main.pdf"
-TEASER_SLOT="$(grep -E '^% \\input\{figs/00_teaser\}$' manus/main.tex | sed 's/^% //' || true)"
-if [[ "${TEASER_SLOT}" == '\input{figs/00_teaser}' ]]; then
-    { printf '%s\n' '\documentclass{stys/stage}' '\begin{document}' '\maketitle'
-      printf '%s\n' "${TEASER_SLOT}" '\end{document}'; } > "${TS}/manus/main.tex"
-    printf '%s\n' '\begin{figure}[htb]' '\includegraphics[width=\linewidth]{00_teaser}' \
-        '\caption{\todo{Teaser caption.}}' '\label{fig:teaser}' '\end{figure}' > "${TS}/manus/figs/00_teaser.tex"
-    : > "${TS}/manus/figs/srcs/00_teaser.pdf"
-    : > "${TS}/manus/figs/srcs/00_teaser.pptx"
-    TS_OUT="$(cd "${TS}" && bash execs/scpts/lint.sh 2>&1 || true)"
-    if grep -qF '(conventions §10.6)' <<< "${TS_OUT}" ||
-       ! grep -qF 'ok: manuscript file names follow <nn>_<slug>' <<< "${TS_OUT}"; then
-        fail "file-name lint did not pass main.tex's teaser slot, uncommented beside figs/00_teaser.tex:"
-        printf '%s\n' "${TS_OUT}" | sed 's/^/      /'
-        naming_lint_errors=1
-    fi
-else
-    fail "manus/main.tex ships no commented teaser slot: a line '% \\input{figs/00_teaser}' (conventions §8.5)"
-    naming_lint_errors=1
-fi
-rm -rf -- "${NAMING_TEST_DIR}"
-(( naming_lint_errors == 0 )) && note "off-grammar names (a PDF under figs/ among them), mixed key widths, leading-zero ties, ownerless keys, wrong includers (multi-line and comment-split ones too, named with their extension), and a figure file whose graphic has another name warn; a multi-line \\graphicspath is read; an off-grammar includer with a two-digit key lends it; a compliant tree and main.tex's teaser slot, uncommented, pass"
-
-# 20c. A TeX comment opens at a % that an even run of backslashes precedes: \%
-#      is a percent sign, \\% a line break and then a comment. Every lint check
-#      that strips comments keeps to that — the todo count, the identity scan
-#      and its \documentclass read, and the prose review all stop at \\% and
-#      read on past \%. Each also reads lines as TeX joins them: a todo marker
-#      whose brace follows a space or opens the next line after a comment or a
-#      plain line end is typeset and counts, on the line its \todo starts,
-#      while \\todo is a line break and then text; and a \documentclass whose
-#      class name or option list a comment splits is still read whole. The
-#      fixture's own path holds a %, which must not read as a comment either.
-section "Lint comment stripping (\\\\% opens a comment, \\% does not)"
-parity_lint_errors=0
-make_temp_dir 'stage-parity%lint'
-PARITY_TEST_DIR="${TMP_DIR}"
-mkdir -p "${PARITY_TEST_DIR}/execs/scpts" "${PARITY_TEST_DIR}/manus/secs" "${PARITY_TEST_DIR}/wkdrs/builds"
-cp execs/scpts/inputs.sh "${PARITY_TEST_DIR}/execs/scpts/inputs.sh"
-cp execs/scpts/lint.sh "${PARITY_TEST_DIR}/execs/scpts/lint.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "${PARITY_TEST_DIR}/execs/run.sh"
-: > "${PARITY_TEST_DIR}/wkdrs/builds/main.log"
-: > "${PARITY_TEST_DIR}/wkdrs/builds/main.pdf"
-cat > "${PARITY_TEST_DIR}/manus/main.tex" <<'EOF'
-\RequirePackage{fix-cm}\\% \documentclass{stys/stage}
-\documentclass[anon]{stys/stage}
-EOF
-cat > "${PARITY_TEST_DIR}/manus/secs/01_comments.tex" <<'EOF'
-A line break.\\% \todo{hidden} \author{Jane Doe} I hope this helps.
-A share of 50\% \todo{typeset} is still typeset.
-A spaced \todo {typeset too}.
-A split \todo%
-  {typeset after a comment}.
-A broken \todo
-  {typeset after a line end}.
-A line break and then text: \\todo{not a marker}.
-EOF
-PARITY_OUT="$(cd "${PARITY_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2>&1)" && parity_rc=0 || parity_rc=$?
-if [[ "${parity_rc}" != 1 ]]; then
-    fail "comment-stripping lint fixture exited ${parity_rc}; its typeset todo markers must fail it with 1"
-    parity_lint_errors=1
-fi
-for marker in \
-    'FAIL: 4 todo marker(s)' 'manus/secs/01_comments.tex:2:' 'manus/secs/01_comments.tex:3:' \
-    'manus/secs/01_comments.tex:4:' 'manus/secs/01_comments.tex:6:' \
-    'ok: ANON=true and no identity leaks found.' \
-    'ok: prose review found no high-confidence' \
-    '1 hard failure(s)'; do
-    grep -qF -- "${marker}" <<< "${PARITY_OUT}" || {
-        fail "comment-stripping lint missed expected output: ${marker}"
-        parity_lint_errors=1
-    }
-done
-for ignored in 'manus/secs/01_comments.tex:1:' 'manus/secs/01_comments.tex:5:' \
-               'manus/secs/01_comments.tex:7:' 'manus/secs/01_comments.tex:8:' 'manus/main.tex:1:'; do
-    if grep -qF -- "${ignored}" <<< "${PARITY_OUT}"; then
-        fail "comment-stripping lint read past a \\\\% comment, or took a line break for a marker: ${ignored}"
-        parity_lint_errors=1
-    fi
-done
-(( parity_lint_errors == 0 )) || printf '%s\n' "${PARITY_OUT}" | sed 's/^/      /'
-
-# \documentclass read as TeX joins its lines, one main.tex per spelling:
-# whether ANON=true reports the missing anon option says whether lint read the
-# class and its options whole. Fields: expected result, main.tex line 1, line 2.
-dc_case=0
-while IFS='|' read -r dc_expect dc_first dc_second; do
-    dc_case=$(( dc_case + 1 ))
-    printf '%s\n' "${dc_first}" "${dc_second}" > "${PARITY_TEST_DIR}/manus/main.tex"
-    : > "${PARITY_TEST_DIR}/manus/secs/01_comments.tex"
-    DC_OUT="$(cd "${PARITY_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2>&1 || true)"
-    dc_got=ok
-    if grep -qF 'manus/main.tex:1: \documentclass without the anon option' <<< "${DC_OUT}"; then
-        dc_got=leak
-    fi
-    if [[ "${dc_got}" != "${dc_expect}" ]]; then
-        fail "identity lint misread the \\documentclass in main.tex lines '${dc_first}' and '${dc_second}': expected ${dc_expect}, got ${dc_got}"
-        parity_lint_errors=1
-    fi
-done <<'EOF'
-leak|\documentclass[twocolumn]{stys/%|  stage}
-leak|\documentclass[twocolumn]%|  {stys/stage}
-ok|\documentclass[twocolumn,%|  anon]{stys/stage}
-ok|\documentclass[anon]{stys/%|  stage}
-EOF
-rm -rf -- "${PARITY_TEST_DIR}"
-(( parity_lint_errors == 0 )) && note "a todo, an \\author, a \\documentclass, and chatbot residue after \\\\% are comments; a todo after \\% or split across lines is typeset; a split \\documentclass is read whole; a % in the path is not a comment"
-
-# 20d. A byte that is not UTF-8 (Latin-1 é, 0xE9, here) neither stops lint nor
-#      hides a line from it. The checks that match only ASCII read bytes, so a
-#      todo and an \author on such a line, a \documentclass after one on its
-#      line, an undefined citation and the page count in a log holding one,
-#      the reference page in an aux holding one, and an ANON value in .env
-#      holding one are all still read. The prose review, which matches Chinese
-#      on purpose, leaves a file that is not well-formed UTF-8 out with a
-#      warning naming it — a Latin-1 byte, and a sequence past U+10FFFF
-#      (F4 90 80 80) that macOS iconv lets through — and still scans every
-#      other file, a later Chinese one too. Lint ends on its verdict line,
-#      never on an awk, sed, or tr error. It runs under a UTF-8 locale (the
-#      first of en_US.UTF-8 and C.UTF-8 that locale -a lists), where BSD awk,
-#      sed, tr, and bash's =~ stop at or skip such a byte, so on macOS this
-#      pins each byte guard; GNU and mawk userlands read on, so there it checks
-#      the output alone. Lint's output holds those bytes too, so this test
-#      greps it as bytes (LC_ALL=C).
-section "Lint over bytes that are not UTF-8"
-bytes_lint_errors=0
-BYTES_LOCALE="$(locale -a 2>/dev/null | LC_ALL=C grep -xE 'en_US\.(UTF-8|utf8)|C\.(UTF-8|utf8)' | LC_ALL=C sort -r | head -1 || true)"
-make_temp_dir stage-bytes-lint
-BYTES_TEST_DIR="${TMP_DIR}"
-mkdir -p "${BYTES_TEST_DIR}/execs/scpts" "${BYTES_TEST_DIR}/manus/secs" "${BYTES_TEST_DIR}/wkdrs/builds" \
-         "${BYTES_TEST_DIR}/notes" "${BYTES_TEST_DIR}/cycls/c1"
-cp execs/scpts/inputs.sh "${BYTES_TEST_DIR}/execs/scpts/inputs.sh"
-cp execs/scpts/lint.sh "${BYTES_TEST_DIR}/execs/scpts/lint.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "${BYTES_TEST_DIR}/execs/run.sh"
-: > "${BYTES_TEST_DIR}/wkdrs/builds/main.pdf"
-printf 'Caf\351 box\nLaTeX Warning: Citation `jos\351'"'"' on page 1 undefined on input line 2.\nOutput written on main.pdf (7 pages, 1234 bytes).\n' \
-    > "${BYTES_TEST_DIR}/wkdrs/builds/main.log"
-printf '\\@writefile{toc}{\\contentsline {section}{Caf\351}{1}}\n\\newlabel{stage@refs}{{}{4}}\n' \
-    > "${BYTES_TEST_DIR}/wkdrs/builds/main.aux"
-printf '%s\n' '---' 'cycle: c1' '---' > "${BYTES_TEST_DIR}/notes/story.md"
-printf '%s\n' 'page_limit_main: 5' 'confirmed: 2026-01-01' > "${BYTES_TEST_DIR}/cycls/c1/venue.yml"
-printf '\\newcommand{\\cafe}{Caf\351}\\documentclass[twocolumn]{stys/stage}\\title{Caf\351}\n' \
-    > "${BYTES_TEST_DIR}/manus/main.tex"
-printf 'Caf\351 au lait \\todo{latin}.\n\\author{Jos\351 Doe}\n\nI hope this helps.\n' \
-    > "${BYTES_TEST_DIR}/manus/secs/01_latin.tex"
-printf '%s\n' 'I hope this helps.' > "${BYTES_TEST_DIR}/manus/secs/02_valid.tex"
-printf 'Text \364\220\200\200 here.\n' > "${BYTES_TEST_DIR}/manus/secs/03_high.tex"
-printf '%s\n' '希望这对您有帮助。' > "${BYTES_TEST_DIR}/manus/secs/04_zh.tex"
-BYTES_OUT="$(cd "${BYTES_TEST_DIR}" && env ${BYTES_LOCALE:+LC_ALL=${BYTES_LOCALE}} ANON=true bash execs/scpts/lint.sh 2>&1)" && bytes_rc=0 || bytes_rc=$?
-if [[ "${bytes_rc}" != 1 ]]; then
-    fail "lint over bytes that are not UTF-8 exited ${bytes_rc}; its hard failures must end it with 1, on its verdict"
-    bytes_lint_errors=1
-fi
-for marker in \
-    'warn: manus/secs/01_latin.tex is not valid UTF-8, so its prose was not checked' \
-    'warn: manus/secs/03_high.tex is not valid UTF-8, so its prose was not checked' \
-    'manus/secs/02_valid.tex:1: prose review (chatbot-residue)' \
-    'manus/secs/04_zh.tex:1: prose review (chatbot-residue)' \
-    'FAIL: 1 todo marker(s)' 'manus/secs/01_latin.tex:1:' \
-    'FAIL: ANON=true and 2 possible identity leak(s):' 'manus/secs/01_latin.tex:2:' \
-    'manus/main.tex:1: \documentclass without the anon option' \
-    'FAIL: 1 undefined citation/reference warning(s):' \
-    'build: wkdrs/builds/main.pdf (7 pages)' \
-    'ok: 4 content pages (through the page the references start on; 7 total) within page_limit_main 5 (cycle c1).' \
-    '[STAGE lint] 3 hard failure(s),'; do
-    LC_ALL=C grep -qF -- "${marker}" <<< "${BYTES_OUT}" || {
-        fail "lint over bytes that are not UTF-8 missed expected output: ${marker}"
-        bytes_lint_errors=1
-    }
-done
-if LC_ALL=C grep -qE 'towc|illegal byte sequence|multibyte|prose review stopped' <<< "${BYTES_OUT}"; then
-    fail "lint printed an awk or sed encoding error, or stopped a prose scan, over bytes that are not UTF-8"
-    bytes_lint_errors=1
-fi
-(( bytes_lint_errors == 0 )) || printf '%s\n' "${BYTES_OUT}" | LC_ALL=C sed 's/^/      /'
-# ANON read from .env, where a Latin-1 comment trails the value: tr reads it
-# byte-wise, and the value, being neither true nor false, fails on the verdict.
-printf 'ANON=false # d\351sactiv\351\n' > "${BYTES_TEST_DIR}/.env"
-BYTES_ENV_OUT="$(cd "${BYTES_TEST_DIR}" && env -u ANON ${BYTES_LOCALE:+LC_ALL=${BYTES_LOCALE}} bash execs/scpts/lint.sh 2>&1)" && bytes_env_rc=0 || bytes_env_rc=$?
-if [[ "${bytes_env_rc}" != 1 ]] ||
-   ! LC_ALL=C grep -qF "FAIL: ANON is 'false # d" <<< "${BYTES_ENV_OUT}" ||
-   ! LC_ALL=C grep -qF '[STAGE lint] 3 hard failure(s),' <<< "${BYTES_ENV_OUT}" ||
-   LC_ALL=C grep -qiE 'illegal byte sequence' <<< "${BYTES_ENV_OUT}"; then
-    fail "lint over an ANON value in .env holding a byte that is not UTF-8 exited ${bytes_env_rc}; it must fail on that value, on its verdict:"
-    printf '%s\n' "${BYTES_ENV_OUT}" | LC_ALL=C sed 's/^/      /'
-    bytes_lint_errors=1
-fi
-rm -rf -- "${BYTES_TEST_DIR}"
-(( bytes_lint_errors == 0 )) && note "a Latin-1 byte hides no todo, leak, citation, page count, or ANON value, a file that is not well-formed UTF-8 skips only its own prose review with a warning, and lint reaches its verdict${BYTES_LOCALE:+ (under ${BYTES_LOCALE})}"
-
-# 20e. A source lint cannot read, or that would block a reader, neither hides
-#      itself nor stops lint. A section file that cannot be read is named once,
-#      the file-name check prints no ok line over includes it could not read,
-#      and every later file is still scanned (a Chinese one's residue too). A
-#      named pipe under manus/ (secs/02_pipe.tex) blocks no check: lint still
-#      reaches its verdict, under a 30-second alarm here. Root reads any file,
-#      so there the unreadable case is skipped.
-section "Lint over sources it cannot read"
-unread_lint_errors=0
-make_temp_dir stage-unread-lint
-UNREAD_TEST_DIR="${TMP_DIR}"
-mkdir -p "${UNREAD_TEST_DIR}/execs/scpts" "${UNREAD_TEST_DIR}/manus/secs" "${UNREAD_TEST_DIR}/wkdrs/builds"
-cp execs/scpts/inputs.sh "${UNREAD_TEST_DIR}/execs/scpts/inputs.sh"
-cp execs/scpts/lint.sh "${UNREAD_TEST_DIR}/execs/scpts/lint.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "${UNREAD_TEST_DIR}/execs/run.sh"
-: > "${UNREAD_TEST_DIR}/wkdrs/builds/main.log"
-: > "${UNREAD_TEST_DIR}/wkdrs/builds/main.pdf"
-printf '%s\n' 'Locked \todo{hidden}.' '\includegraphics{figs/03_x}' > "${UNREAD_TEST_DIR}/manus/secs/01_locked.tex"
-printf '%s\n' '希望这对您有帮助。' > "${UNREAD_TEST_DIR}/manus/secs/03_zh.tex"
-chmod 000 "${UNREAD_TEST_DIR}/manus/secs/01_locked.tex"
-if [[ -r "${UNREAD_TEST_DIR}/manus/secs/01_locked.tex" ]]; then
-    note "running as root, which reads any file: the unreadable-source case is skipped"
-else
-    UNREAD_OUT="$(cd "${UNREAD_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2>&1)" && unread_rc=0 || unread_rc=$?
-    if [[ "${unread_rc}" != 0 ]]; then
-        fail "lint over an unreadable section exited ${unread_rc}; an unreadable source is a warning, not a hard failure"
-        unread_lint_errors=1
-    fi
-    for marker in \
-        'warn: manus/secs/01_locked.tex cannot be read, so no check read it' \
-        'manus/secs/03_zh.tex:1: prose review (chatbot-residue)' \
-        '[STAGE lint] clean: 0 hard failures,'; do
-        grep -qF -- "${marker}" <<< "${UNREAD_OUT}" || {
-            fail "lint over an unreadable section missed expected output: ${marker}"
-            unread_lint_errors=1
-        }
-    done
-    for ignored in 'ok: manuscript file names follow' "can't open" 'prose review stopped'; do
-        if grep -qF -- "${ignored}" <<< "${UNREAD_OUT}"; then
-            fail "lint over an unreadable section printed '${ignored}'; the file is named once and read by no check"
-            unread_lint_errors=1
-        fi
-    done
-    (( unread_lint_errors == 0 )) || printf '%s\n' "${UNREAD_OUT}" | sed 's/^/      /'
-fi
-chmod 644 "${UNREAD_TEST_DIR}/manus/secs/01_locked.tex"
-rm -f -- "${UNREAD_TEST_DIR}/manus/secs/01_locked.tex"
-# Lint's output goes to a file, not a command substitution: a reader blocked on
-# the pipe would outlive the alarm and hold a substitution open for good. Once
-# lint is done, opening the pipe for writing without blocking hands any such
-# reader end of file, so a regression fails this test instead of hanging it.
-PIPE_FIFO="${UNREAD_TEST_DIR}/manus/secs/02_pipe.tex"
-if command -v mkfifo >/dev/null 2>&1 && mkfifo "${PIPE_FIFO}" 2>/dev/null; then
-    (cd "${UNREAD_TEST_DIR}" && perl -e 'alarm 30; exec @ARGV' bash execs/scpts/lint.sh) \
-        < /dev/null > "${UNREAD_TEST_DIR}/pipe.out" 2>&1 && pipe_rc=0 || pipe_rc=$?
-    perl -MFcntl -e 'sysopen(my $f, $ARGV[0], O_WRONLY | O_NONBLOCK)' "${PIPE_FIFO}" 2>/dev/null || true
-    rm -f -- "${PIPE_FIFO}"
-    PIPE_OUT="$(cat "${UNREAD_TEST_DIR}/pipe.out")"
-    if [[ "${pipe_rc}" == 142 ]] || ! grep -qF '[STAGE lint] clean: 0 hard failures,' <<< "${PIPE_OUT}"; then
-        fail "lint over a named pipe under manus/secs exited ${pipe_rc} without its verdict (142: stopped by the alarm, blocked on the pipe)"
-        printf '%s\n' "${PIPE_OUT}" | sed 's/^/      /'
-        unread_lint_errors=1
-    fi
-else
-    note "mkfifo unavailable: the named-pipe case is skipped"
-fi
-rm -rf -- "${UNREAD_TEST_DIR}"
-(( unread_lint_errors == 0 )) && note "an unreadable source is named once and hides no later file, and a named pipe blocks no check"
 
 # 21. The versioned memory store ships as its template. STAGE is the template
 #     every paper starts from — a clone or the GitHub template copies
@@ -2961,28 +1661,32 @@ else
     diff <(printf '%s\n' "${MEMORY_TEMPLATE_FILES}") <(printf '%s\n' "${tracked_memory}") | sed 's/^/      /'
 fi
 
-printf '\n'
-section "Runtime regressions"
-if bash .github/scripts/tests/test_port_helpers.sh; then
-    note "port.sh / port.pl helper regressions pass"
-else
-    fail "port helper regression fixtures failed"
+section "Toolchain, zero-Python, and test layout invariants"
+layout_errors=0
+tracked_py="$(git ls-files '*.py')"
+if [[ -n "${tracked_py}" ]]; then
+    fail "STAGE tracks zero .py files, found: ${tracked_py}"
+    layout_errors=1
 fi
-if bash .github/scripts/tests/test_update.sh; then
-    note "execs/update.sh unified updater regressions pass"
-else
-    fail "updater regression fixtures failed"
+scpts_actual="$(ls -1 execs/scpts | LC_ALL=C sort | tr '\n' ' ')"
+if [[ "${scpts_actual}" != "fmt.sh import.sh inputs.sh lint.sh " ]]; then
+    fail "execs/scpts/ must contain strictly 4 scripts (fmt.sh import.sh inputs.sh lint.sh), found: ${scpts_actual}"
+    layout_errors=1
 fi
-if bash .github/scripts/tests/test_runtime.sh; then
-    note "evidence provenance, audit freshness, updater settings, and build reuse regressions pass"
-else
-    fail "runtime regression fixtures failed"
+flat_tests="$(find .github/scripts -maxdepth 1 \( -name 'test_*.sh' -o -name '*.test.mjs' \) | sort)"
+if [[ -n "${flat_tests}" ]]; then
+    fail "all test scripts must live under .github/scripts/tests/, found at root: ${flat_tests}"
+    layout_errors=1
 fi
-if bash .github/scripts/tests/test_skill_helpers.sh; then
-    note "skill helper script regressions pass"
-else
-    fail "skill helper script regression fixtures failed"
-fi
+for script in .github/scripts/check_all.sh .github/hooks/pre-push .github/scripts/port.sh; do
+    [[ -x "${script}" ]] || { fail "${script} is missing or not executable"; layout_errors=1; }
+    /bin/bash -n "${script}" 2>/dev/null || { fail "${script} failed /bin/bash -n (Bash 3.2)"; layout_errors=1; }
+done
+for pl in .github/scripts/port/port.pl .agents/skills/*/scripts/*.pl .github/scripts/tests/*.pl; do
+    [[ -f "${pl}" ]] || continue
+    perl -c "${pl}" >/dev/null 2>&1 || { fail "${pl} failed perl -c"; layout_errors=1; }
+done
+(( layout_errors == 0 )) && note "zero tracked .py files; execs/scpts/ has 4 scripts; tests live in .github/scripts/tests/; all Perl auditors and entrypoints parse"
 
 if (( FAILURES > 0 )); then
     printf '%d check(s) failed.\n' "${FAILURES}"

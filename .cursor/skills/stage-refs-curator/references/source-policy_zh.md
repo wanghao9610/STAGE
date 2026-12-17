@@ -1,1 +1,0 @@
-../../../../.agents/skills/stage-refs-curator/references/source-policy_zh.md

@@ -21,6 +21,7 @@ STAGE 采用双层模型：本仓库是**模板**；一篇论文 = 一个**实�
 - [STAGE 提供什么](#stage-提供什么)
 - [项目结构](#项目结构)
 - [论文模板](#论文模板)
+- [环境要求](#环境要求)
 - [快速开始](#快速开始)
   - [1. 创建论文仓库](#1-创建论文仓库)
   - [1b. 或者：接入一个已有的论文仓库](#1b-或者接入一个已有的论文仓库)
@@ -29,6 +30,7 @@ STAGE 采用双层模型：本仓库是**模板**；一篇论文 = 一个**实�
   - [4. 路径 B：独立使用](#4-路径-b独立使用)
   - [5. 构建与检查](#5-构建与检查)
   - [6. 启动写作工作流](#6-启动写作工作流)
+- [支持的 Agent 宿主](#支持的-agent-宿主)
 - [写作工作流](#写作工作流)
 - [通往投稿的路径](#通往投稿的路径)
 - [证据、指纹与论断记录表](#证据指纹与论断记录表)
@@ -61,7 +63,7 @@ STAGE 采用双层模型：本仓库是**模板**；一篇论文 = 一个**实�
 - **投稿周期即数据**：每次投稿尝试都住在 `cycls/<venue>_<year>/` 里：经用户确认的 `venue.yml` 档案、真实与模拟评审、回复，以及冻结的投稿记录。
 - **一套工作流，九套 harness**：同样的十六个 skill 供 Antigravity、Claude Code、Codex、Cursor、Devin、DSH、Kimi Code、Pi 和 Qwen Code 使用。工具无关的 skill 文件只在 `.agents/skills/` 保存一份，完整的 `/stage` 请求路由器只在 `.agents/commands/` 保存一份；各原生树只保留 harness 专属措辞和参数适配层。
 - **属于论文自己的记忆**：一次会话学到、而仓库里没有任何文件认领的东西——某个 TeX 工具链的坑、你的一项长期偏好、一个试过又被否掉的框架——记在 `.stage/memory/` 下，并由一个钩子在下一次会话开头摆到 agent 面前；不管你用哪个工具驱动 STAGE 都一样。
-- **供人阅读的中文镜像**：各 skill 的 `references/` 文件旁边一份 `*_zh.md`、skill 指南旁边一份 `writing-workflow-skills.zh-CN.md`，以及 `docs/` 下的中文落地页——与英文版同步维护，运行时不装载，英文版始终是权威版本。
+- **供人阅读的中文镜像**：skill 指南旁边一份 `writing-workflow-skills.zh-CN.md`，以及 `docs/` 下的中文落地页——与英文版同步维护，运行时不装载；各 skill 的 `references/` 与工作流规范只保留英文权威版本。
 
 每个 skill 做什么、如何调用，见[写作工作流](#写作工作流)；逐 skill 的说明和流水线图，见[写作工作流 Skills 指南](docs/mds/stage-workflow/writing-workflow-skills.zh-CN.md)；所有 skill 共享的规则在[写作工作流规范](docs/mds/stage-workflow/writing-workflow-conventions.md)中，守住证据边界的文字处理流程见其中的[自然写作契约](docs/mds/stage-workflow/writing-workflow-conventions.md#human-writing-contract)。
 
@@ -90,7 +92,7 @@ STAGE/
 ├── execs/
 │   ├── run.sh              # 构建入口（latexmk，树外构建）
 │   ├── update.sh           # 同步上游 STAGE skill 与文档；--adopt 安装骨架
-│   └── scpts/              # import.sh（证据导入）、lint.sh（确定性检查）、fmt.sh（一句一行）
+│   └── scpts/              # inputs.sh（共享运行时）、import.sh（证据导入）、lint.sh（确定性检查）、fmt.sh（一句一行）
 ├── docs/                   # 项目文档
 │   ├── index.html          # GitHub Pages 文档入口（→ htmls/stage.html）
 │   ├── htmls/              # 落地页：stage.html + stage_zh.html
@@ -188,7 +190,11 @@ STAGE/
 
 **匿名有两半，两半都要。** class 的 `anon` 选项负责 PDF 那一半：面板只印 "Anonymous Authors"，并隐去单位、贡献说明和链接行。`.env` 里的 `ANON=true` 负责源文件那一半：`lint.sh` 会对 `manus/` 下排版出来的身份信息、以及不带 `anon` 的 `\documentclass` 行报错，并对每个 `github.com/` 链接给出警告；注释不在扫描之列，但上传源码时注释会一起交上去，注释里的真实姓名要你自己删掉。仓库自带的 `main.tex` 连占位符都是匿名的，所以新仓库只要在 `\documentclass` 行加上 `anon`，就能通过源文件这一半。
 
-**环境要求**——较完整的 TeX Live（2022+）：class 使用 `tcolorbox`、`titlesec`、`cleveref`、`natbib`、`nicematrix`、`siunitx`。`fontawesome5` 可选，缺失时链接行退回纯文字标签。
+## 环境要求
+
+- **LaTeX**：较完整的 TeX Live（2022+）与 `latexmk`（`stage.cls` 使用 `tcolorbox`、`titlesec`、`cleveref`、`natbib`、`nicematrix` 与 `siunitx`；`fontawesome5` 可选，缺失时链接行退回纯文字标签）。
+- **Shell 与确定性审计脚本**：Bash 3.2+、POSIX `awk`、`git` 2.25+、`tar` 与系统核心 Perl 5（零 Python、零 CPAN 模块、零 `jq`）。
+- **可选工具**：`latexindent`（供 `execs/scpts/fmt.sh` 使用）、`pdfinfo`/`pdftotext`（供海报与投稿预检 PDF 检查使用）、`zstd`（供 DSH 解析会话日志中的模型 ID）、`pnpm`（仅安装 DSH 路由命令包时需要）。
 
 ## 快速开始
 
@@ -295,6 +301,22 @@ bash execs/scpts/fmt.sh    # 一句一行；--check 只报告偏离，不写入
 
 **另外三个钩子做决定而非注入。** Antigravity、Claude、Codex、Devin 与 Qwen 带 `INVOLVE=low` 的编辑权限放行钩子（在 Antigravity 上同时覆盖 CLI 的 `write_file`/`edit_file` 与 IDE 文件工具，并像 Claude Code 一样按次从 `transcriptPath` 解析 `involve=`）。Claude 与 Devin 还带它在 shell 一侧的对应物 `stage_bash_gate.sh`：在 `low` 档，它放行普通的本地命令——构建、lint、grep、脚本、按名暂存与提交——而删除、覆盖已跟踪文件、除经 `execs/scpts/import.sh` 之外对 `mates/` 的任何写入、对 venue 模板包或 `.env` 除读取之外的任何操作、安装（`sudo`、`tlmgr`、包管理器）、`git push` 及其他外发、`git pull`、作业提交、历史改写与清理、切换分支、除列出之外的 tag 操作以及进程或系统控制，仍走宿主的常规权限提示；提交守卫的拒绝仍优先于它的放行。九套 harness 都带 `stage_commit_guard.sh`，用于拒绝[规约 §1](docs/mds/stage-workflow/writing-workflow-conventions.md) 禁止的 git 命令；Pi 从项目扩展注册，DSH 与 Kimi 通过各自的钩子桥接注册。钩子通过 `.agents/scripts/` 中的 Bash 与 awk 辅助脚本读写 JSON，不需要 `jq` 或 Python。
 
+## 支持的 Agent 宿主
+
+STAGE 从同一份工具中立的 `.agents/skills/` 源与共享的 `.agents/scripts/` 8 脚本钩子核心（零 `jq`、零 Python）为九套 Agent 宿主提供同样的十六个 skill：
+
+| 宿主 | 调用方式 | `/stage` 与 `/stage-auto` 入口 | 钩子与权限门禁 | 额外配置 |
+| --- | --- | --- | --- | --- |
+| Antigravity (`agy`) | `/stage-<name>` | `.agy/skills/`（经 `.agents/skills.json` 注册） | `.agents/hooks.json` → `../.agy/hooks/`（记忆、模型 ID、提交守卫、编辑放行） | 项目内自动加载 |
+| Claude Code (`claude`) | `/stage-<name>` | `.claude/commands/` | `.claude/settings.json`（`SessionStart` 与 `SubagentStart` 记忆/模型 ID、提交守卫、编辑与 shell 放行） | 项目内自动加载 |
+| Codex (`codex`) | `$stage-<name>` | `.codex/plugins/stage`（经 `.agents/plugins/marketplace.json`） | `.codex/hooks.json`（记忆、模型 ID 与 `--check`、提交守卫、编辑放行） | `/hooks` 批准；安装插件（`codex plugin marketplace add .` 与 `codex plugin add stage@stage`） |
+| Cursor (`cursor`) | `/stage-<name>` | `.cursor/commands/` | `.cursor/hooks.json`（记忆、模型 ID、提交守卫） | 项目内自动加载 |
+| Devin (`devin`) | `/stage-<name>` | `.devin/skills/`（含 6 个 `†` 仅用户调用包装） | `.devin/hooks.v1.json` + `.devin/config.json`（记忆、模型 ID、提交守卫、编辑/shell/记录门禁） | 项目内自动加载 |
+| DSH (`dsh`) | `/skill:stage-<name>` | `.dsh/commands/stage` | `.dsh/hooks.json` + `.dsh/cordis.patch.yml`（记忆、模型 ID、提交守卫） | 运行 `bash .dsh/hooks/install.sh`；按 profile 安装命令包 |
+| Kimi Code (`kimi`) | `/skill:stage-<name>` | `.kimi-code/plugins/stage` | `.kimi-code/hooks/`（记忆、模型 ID、提交守卫） | 运行 `bash .kimi-code/hooks/install.sh`；`/plugins install ./.kimi-code/plugins/stage` |
+| Pi (`pi`) | `/stage-<name>` | `.pi/prompts/` | `.pi/extensions/stage-hooks/`（记忆、实时模型 ID、fail-closed 提交守卫）及 plan/subagent/questionnaire/permission 扩展 | 信任项目目录 |
+| Qwen Code (`qwen`) | `/stage-<name>` | `.qwen/commands/` | `.qwen/settings.json`（记忆、模型 ID、提交守卫、编辑放行） | 信任文件夹 |
+
 ## 写作工作流
 
 STAGE 包含十六个相互配合的 skill，把导入的证据和一个故事变成一篇论断链可审计的投稿论文。
@@ -347,7 +369,7 @@ dsh --profile YOUR_PROFILE --dump-config
 六个 skill（下表以 † 标注）仅限显式调用（slash-only）：接入、故事、提纲、回复、投稿与海报选择。六套具名 harness 的 manifest 使用 `disable-model-invocation: true`；Codex 在 `.codex/skills/` 中使用 `allow_implicit_invocation: false`，再链接到共用根；Devin 在 `.devin/skills/` 中为每个仅限显式调用的 skill 准备一个仅供用户调用的包装。Antigravity 的 `/stage` 与 `/stage-auto` 包装带有 `disable-model-invocation: true`，而直接从共享 `.agents/skills/` 加载的这六个 skill 仍只靠名册约束。CI 会把这些约束都与[规约 §11](docs/mds/stage-workflow/writing-workflow-conventions.md) 核对。
 
 <div align="center">
-  <img src="docs/mds/stage-workflow/stage-writing-workflow.png" alt="STAGE 写作工作流：十五个 skill 的调用顺序与一个横向通读的 skill、各自写出什么，以及起草循环与拒稿回流如何闭合" width="100%">
+  <img src="docs/srcs/stage-writing-workflow.png" alt="STAGE 写作工作流：十五个 skill 的调用顺序与一个横向通读的 skill、各自写出什么，以及起草循环与拒稿回流如何闭合" width="100%">
 </div>
 
 | Skill | 用途 | 主要产出 |
@@ -452,18 +474,18 @@ bash execs/update.sh
 - `.codex/plugins/`——Codex 专属的 `$stage` 分流与 `$stage-auto` 目标运行插件，以及 marketplace 实体；`.agents/plugins/marketplace.json` 只是一条指向该 marketplace 的文件链接，绝不链接整个目录
 - `.dsh/commands/`、`.kimi-code/plugins/`、`.agy/skills/` 与 `.devin/skills/`——DSH、Kimi、Antigravity 和 Devin 的 `/stage` 与 `/stage-auto` 包（含 Devin 六个标 † 的用户专用包装），各自只在选中对应宿主时更新
 - 对应的钩子、command、prompt、agent 与 extension 目录，以及保存 Codex 逐 skill UI manifest 的 `.codex/skills/`；`.stage/memory/` 下的记忆库属于论文自己，从不同步
-- `docs/mds/stage-workflow/`——工作流规约（项目记忆是其 §12，宿主钩子与模型溯源是其 §13）、skill 指南及其中文版，以及指南内嵌的工作流图
+- `docs/mds/stage-workflow/`——工作流规约（含顶部章节按需加载映射表、项目记忆 §12 与宿主钩子/模型溯源 §13）以及中英文 skill 指南
 - `execs/run.sh`——构建入口；你对它的改动会被替换，而 skill 会按名字、按参数调用它，所以一个同步了 skill 却留着旧 `run.sh` 的仓库，会在构建那一步失败
-- `execs/scpts/import.sh`、`execs/scpts/lint.sh`、`execs/scpts/fmt.sh`——三个工具脚本，理由同上：skill 按名字和参数调用 `import.sh --diff` 与 `lint.sh --no-build`，而读退出码的调用方，认的是它自己那一版写明的那套码。比某个工具脚本更老的 ref 会打印一行跳过它
-- `execs/update.sh`——更新脚本自己，为的是不让任何仓库卡在一个老到取不回后继版本的更新机制上。它用重命名装上：执行更新的那一次仍读旧文件跑完，下一次调用才用上新的
+- `execs/scpts/inputs.sh`、`execs/scpts/import.sh`、`execs/scpts/lint.sh`、`execs/scpts/fmt.sh`——四个工具脚本，理由同上：skill 按名字和参数调用 `import.sh --diff` 与 `lint.sh --no-build`，而读退出码的调用方，认的是它自己那一版写明的那套码。比某个工具脚本更老的 ref 会打印一行跳过它
+- `execs/update.sh`——更新脚本自己，为的是不让任何仓库卡在一个老到取不回后继版本的更新机制上。非 `--diff` 更新替换它时会按原子重命名并自动重跑一次（`STAGE_UPDATE_REEXEC=1`），让新加入的上游路径在同一次运行中立即生效
 
 拉取来源由 `STAGE_REPOSITORY` 指定，取值顺序为：环境变量、`.env`、内置默认值 `https://github.com/wanghao9610/STAGE.git`。想长期跟随某个 fork，就写进 `.env`；只想临时改一次，在命令前加变量即可——`STAGE_REPOSITORY=… bash execs/update.sh`。`.env` 里的其余内容从不同步——这也正是 `execs/` 下每个脚本都可以放心替换的原因：实例的配置不住在它们里面。
 
 要更新哪些 harness 树由 `STAGE_HARNESSES` 指定，取值顺序为环境变量、`.env`、默认 `all`。写 `STAGE_HARNESSES=codex` 就只维护 Codex 的 `.codex/`，也可从 `agy`（Antigravity）、`claude`、`codex`、`cursor`、`devin`、`dsh`、`kimi`、`pi`、`qwen` 中任选多个并用逗号分隔；`none` 表示只更新共享骨架。未选中的树既不安装、不更新，也不删除；共享的 `.agents/skills/`、`.agents/scripts/` 与 `.agents/commands/`、agent 指令、工作流文档和 `execs/` 脚本始终更新。
 
-harness 配置——`.cursorignore`、`.agents/hooks.json`、`.agents/skills.json`、`.claude/settings.json`、`.codex/hooks.json`、`.cursor/hooks.json`、`.devin/hooks.v1.json`、`.devin/config.json`、`.pi/settings.json` 与 `.qwen/settings.json`——以及 `fmt.sh` 和 `lint.sh` 读取的断行规则 `.latexindent.yaml` 与其编辑器一侧的 `.editorconfig`，仅在缺失时安装，除非加 `--force`，否则绝不覆盖。若保留下来的文件与上游有差异，命令会打印提示；若保留下来的钩子注册没有某个 STAGE 钩子（或 `.agents/hooks.json` 未指向 `../.agy/hooks/`），也会点名说明。
+保留配置——七份钩子注册（`.agents/hooks.json`、`.claude/settings.json`、`.codex/hooks.json`、`.cursor/hooks.json`、`.devin/hooks.v1.json`、`.dsh/hooks.json`、`.qwen/settings.json`）、四份宿主项目配置（`.pi/settings.json`、`.agents/skills.json`、`.devin/config.json`、`.cursorignore`）以及四份 LaTeX/编辑器根配置（`latexmkrc`、`.latexindent.yaml`、`.editorconfig`、`.vscode/settings.json`）——仅在缺失时安装，除非加 `--force`，否则绝不覆盖。普通更新会通过 `.agents/scripts/json.sh` 对全部七份保留下来的钩子注册做结构化 JSON AST 漂移检查：保留项目自定义钩子，同时点名缺失或过期的 STAGE 条目（并核对 `.agents/hooks.json` 仍指向 `../.agy/hooks/`）。
 
-早于子代理钩子保留下来的 `.claude/settings.json` 缺两处，命令会逐一提示：一是 `SubagentStart` 块，提示里点名为缺失的 `SubagentStart delegate context` 钩子；二是模型 id 解析命令的放行规则，缺了它，子代理因为没法回答权限弹窗，`model_id` 只能记成 `unrecorded`。把两处都从上游文件抄进你自己的配置：那个块里的两条钩子命令，以及 `permissions.allow` 下的 `"Bash(bash .claude/hooks/stage_model_id.sh --resolve:*)"`。
+早于子代理钩子保留下来的 `.claude/settings.json` 缺两处，命令会逐一提示：一是 `SubagentStart` 块，二是模型 id 解析命令的放行规则，缺了它，子代理因为没法回答权限弹窗，`model_id` 只能记成 `unrecorded`。把两处都从上游文件抄进你自己的配置：那个块里的两条钩子命令，以及 `permissions.allow` 下的 `"Bash(bash .claude/hooks/stage_model_id.sh --resolve:*)"`。
 
 更新脚本若仍点名某个上游已删除的路径，会在替换自己之前以 `Upstream ref is missing <path>` 中止。用下面这行手动取回当前版本并提交，再运行一次 `bash execs/update.sh`：
 
@@ -471,32 +493,35 @@ harness 配置——`.cursorignore`、`.agents/hooks.json`、`.agents/skills.jso
 curl -fsSL https://raw.githubusercontent.com/wanghao9610/STAGE/main/execs/update.sh -o execs/update.sh
 ```
 
-命令的两种通用形式为 `bash execs/update.sh [--diff] [ref] [--harnesses LIST] [--skill NAME] [--force]` 与 `bash execs/update.sh [ref] [--harnesses LIST] --adopt`：
+命令的两种通用形式为 `bash execs/update.sh [REF | --ref REF] [--harnesses LIST] [--skill NAME] [--diff|--dry-run] [--force] [--prune-retired]` 与 `bash execs/update.sh [REF | --ref REF] [--harnesses LIST] --adopt`：
 
 ```bash
 bash execs/update.sh --diff
 bash execs/update.sh TAG_OR_BRANCH
+bash execs/update.sh --ref 0123456789abcdef
 bash execs/update.sh --harnesses claude
 bash execs/update.sh --skill stage-flow-status
+bash execs/update.sh --prune-retired
 ```
 
-- `--diff` 在不改动任何文件的情况下预览更新，有可更新内容时以 `2` 退出，完全一致时以 `0` 退出，出错时以 `1` 退出——脚本因此能区分"有更新"与"检查本身失败"。有差异的 harness 配置只列为保留、不计入数量，除非 `--force` 把它重新纳入范围。
-- `ref` 把更新固定到某个 tag 或分支。
+- `--diff`（别名 `--dry-run`）在不改动任何文件的情况下预览更新，有可更新内容时以 `2` 退出，完全一致时以 `0` 退出，出错时以 `1` 退出——脚本因此能区分"有更新"与"检查本身失败"。有差异的保留配置只列为保留、不计入数量，除非 `--force` 把它重新纳入范围。
+- `REF` / `--ref REF` 把更新固定到某个分支、tag 或 `7–40` 位十六进制 commit SHA。
 - 如果固定的 ref 早于某些可选的 harness 包或钩子路径（例如 `.agy/`、`.devin/`、`.dsh/commands/`、`.kimi-code/plugins/` 或 `.pi/extensions/stage-hooks/`），普通更新与 `--adopt` 都会报告并跳过这些尚不存在的可选路径；缺少其他必需路径仍会中止。
 - `--harnesses LIST` 以逗号分隔的 harness 名称、`all` 或 `none` 覆盖本次运行的 `STAGE_HARNESSES`。未选中的树不在写入范围，也不纳入未提交改动检查。
-- `--skill NAME` 只更新共用根与所选 harness 树中的这个 skill，不动 agent 指令、工作流文档和入口脚本。名称无效、或上游所选技能树缺少它，命令会停止且不覆盖任何文件。
-- `--force` 更新同样这批路径，但解除两处拦截：这些路径下的未提交改动直接被覆盖而不再中止命令，harness 配置也改为覆盖而不再保留。它不扩大范围——上游没有的文件依旧原样保留，你自己放在这些目录下的 skill 和文档不会丢。
+- `--skill NAME` 只更新共用根与所选 harness 树中的这个 skill（连同 `.agents/scripts` 与 `execs/scpts/inputs.sh`），不动 `AGENTS.md`、工作流文档和保留配置。名称无效、或上游所选技能树缺少它，命令会停止且不覆盖任何文件。
+- `--prune-retired` 清理目标 ref 中已不存在的已知退役 STAGE 产物（如旧版 `*_core.sh`/`memory_index.sh`、退役的 `*.py` skill 审计脚本以及已移除的 `references/*_zh.md`）；不传该参数时仅报告、不删除。
+- `--force` 更新同样这批路径，但解除两处拦截：这些路径下的未提交改动直接被覆盖而不再中止命令，上述保留的钩子/项目/LaTeX 配置也改为覆盖而不再保留。它不扩大范围——上游没有的文件依旧原样保留，你自己放在这些目录下的 skill 和文档不会丢。
 - `--adopt` 把骨架装进一个已经存在的论文仓库，只复制缺失的文件（见[步骤 1b](#1b-或者接入一个已有的论文仓库)）；`--harnesses` 可限制安装哪些原生树。它不能与 `--force` 同用：绝不碰已有文件正是它的全部契约。
 
 `bash execs/update.sh --help` 里有完整的用法摘要——选项变了它也跟着变，不会过期。
 
-上游同路径文件会直接覆盖本地版本，上游新增文件也会被加入；更新范围内，仅存在于当前项目的自定义文件会保留。为避免误删自定义内容，上游已删除的文件不会在本地自动删除。STAGE 已不再提供下列文件，而更新会保留你仓库里已有的副本，所以凡来自 STAGE 的请逐一删除：`AGENTS.zh-CN.md`；每个 skill 与分流插件旁的 `SKILL_zh.md`；`.agents/commands/` 下的 `stage.zh-CN.md` 路由器，以及它在 `.claude/commands/`、`.cursor/commands/`、`.pi/prompts/` 与 `.qwen/commands/` 下的四个原生包装，每个都会在所属 harness 的命令菜单里多出一条重复的 `/stage.zh-CN`；以及 `docs/mds/stage-workflow/` 下除 skill 指南之外的所有 `*.zh-CN.md` 中文版，连同 `human-writing-guide.md`、`memory_spec.md` 与 `model_id_spec.md`——它们的规则如今由规约 §7、§12 与 §13 承载。记忆钩子改为从每条记忆的 frontmatter 生成索引之前就建好的论文仓库，会留着它的 `.stage/memory/MEMORY.md` 与 `MEMORY.zh-CN.md`：已没有钩子读取它们，可以删除。更新不会修改其他目录、当前分支、Git remote 或暂存区——稿件、`mates/`、`notes/` 与 `cycls/` 从不在范围内。建议更新前提交当前工作，更新后使用 `git status` 和 `git diff` 检查并提交结果。
+上游同路径文件会直接覆盖本地版本（内容与权限已匹配的符号链接原样保留，不产生链接抖动），上游新增文件也会被加入；更新范围内，仅存在于当前项目的自定义文件会保留并列出。传 `--prune-retired` 可移除已知退役的 STAGE 文件（`*_core.sh`、`memory_index.sh`、旧版 `*.py` 审计脚本、退役的 `references/*_zh.md`、`AGENTS.zh-CN.md`、`stage*.zh-CN.md` 以及已并入规约的独立规范文件）。更新不会修改其他目录、当前分支、Git remote 或暂存区——稿件、`mates/`、`notes/` 与 `cycls/` 从不在范围内。建议更新前提交当前工作，更新后使用 `git status` 和 `git diff` 检查并提交结果。
 
 在章节改用两位编号、图和表改用引用它的那一节的编号之前建好的论文仓库，会保留原有的文件名：更新从不碰 `manus/`。`lint.sh` 现在会对每个不合规约 §10.6 的文件名给出警告，但不会判为失败：一位数的章节编号 `<n>_`、没有编号的图或表、slug 里的 `_`、slug 里补零宽度不一的数字，以及编号与引用它的那一节不一致的图或表。要消除这些警告，先给每一节换上两位编号——第一位是部分，第二位是该部分内的顺序（`3_method.tex` → `03_method.tex`，连同 `main.tex` 里它的 `\input` 行）；再把每张图、每个图源文件和每张表改用引用它的那一节的编号，把每个 slug 改成以连字符连词的小写形式、其中的数字补零到同一宽度，并在同一次提交里改写 `\input` 与 `\includegraphics` 行，以及 `notes/outline.md`、`notes/claims.md` 和 `tasks/` 未勾选条目里的路径；`/stage-outl-planner`（reconcile）可以替你规划每一步 `git mv`。模板的 `main.tex` 现在还在 `\maketitle` 之后带一个注释掉的首图（teaser）位置，编号为 `00`（规约 §8.5）；更新不会把它加进你的 `main.tex`。由引言放置的首图保留引言的编号，不会引发警告；要把它移进这个位置、改名为 `figs/00_teaser.tex`（成图放在 `figs/srcs/00_teaser.pdf`），属于一次重新编号，由 `/stage-outl-planner`（reconcile）规划，`main.tex` 里没有这个位置时一并加上。`.env` 里的 `ANON` 如果不恰好是 `true` 或 `false`，`lint.sh` 现在会判为失败（规约 §3.4）：以前像 `ANON=true  # blind` 或带行尾空格的值会被悄悄当成 `false`，身份泄露扫描因此被跳过；请把注释移到单独一行。
 
 在图改为 LaTeX 文件之前建好的论文仓库，渲染好的 PDF 仍直接放在 `manus/figs/` 下，因为更新从不碰 `manus/`。现在一张图是 `manus/figs/<nn>_<slug>.tex`——其中有 float、每个含数字或比较的句子各带一行 `% src:` 的图题、`\label{fig:<slug>}`，以及 `\includegraphics{figs/srcs/<nn>_<slug>}`——由所在章节用 `\input{figs/<nn>_<slug>}` 引入；所有 PDF、PPTX、脚本和来源映射都以图文件的同名放在 `manus/figs/srcs/`；图题现在由 `stage-figs-designer` 撰写，它陈述的论断在 `notes/claims.md` 里以 `figs/<nn>_<slug>` 记入。`lint.sh` 会对每个仍留在 `manus/figs/` 下的 PDF 给出警告。要消除这些警告：用 `git mv` 把每个 `manus/figs/<nn>_<slug>.pdf` 移入 `manus/figs/srcs/`，把它在章节里的 `figure` float 移到新建的 `manus/figs/<nn>_<slug>.tex`、并改写其中的 `\includegraphics` 路径，再在章节里改为 `\input{figs/<nn>_<slug>}`；把 `manus/stys/stage.sty` 里的 `\graphicspath{{figs/}}` 改为 `\graphicspath{{figs/srcs/}}`；并把 `main.tex` 里的 teaser 位置换成 `% \input{figs/00_teaser}`，其 float 移入 `manus/figs/00_teaser.tex`。投稿包现在只带 `figs/*.tex` 以及它们引入的 `figs/srcs/` 成图。
 
-如果你改的是 STAGE 本身而不是某篇论文：只编辑 `.agents/skills/` 下工具中立的作者源，再用 `bash .github/scripts/port.sh --write` 重新生成六套适配后的 harness 技能树。仅属于某个 harness 的行为写进该树的 rules 或带锚点的 overrides。随后用 `bash .github/scripts/port.sh` 证明所有生成目录和共享链接仍然匹配，最后运行 `bash .github/scripts/check_consistency.sh` 核对全部七套技能树与九套 harness 的语义约束。后两项检查都在 CI 中运行。STAGE 自己的记忆无论作用域，一律放 git 忽略的 `.stage/memory/local/`：克隆或 GitHub 模板会原样复制受版本管理的 `.stage/memory/`，关于开发 STAGE 的记忆就会作为论文自己的事实出现在每个论文仓库里。`check_consistency.sh` 发现那里有模板所带 `.gitkeep` 之外的被跟踪文件就会失败。
+如果你改的是 STAGE 本身而不是某篇论文，见 [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md)。只编辑 `.agents/skills/` 下工具中立的作者源（或 `AGENTS.md`），运行 `bash .github/scripts/port.sh --write` 同步六套适配后的 harness 技能树与派生目标，并在本地用 `bash .github/scripts/check_all.sh` 做零 Python、零 `jq` 全量验证。STAGE 自己的记忆无论作用域一律放 git 忽略的 `.stage/memory/local/`：受版本管理的 `.stage/memory/` 只跟踪 `.gitkeep`。
 
 ## 项目约定
 
@@ -527,40 +552,7 @@ bash execs/update.sh --skill stage-flow-status
 
 ## 更新日志
 
-按日期列出要点，最新在前。`bash execs/update.sh` 跟随 `main`。
-
-- **2026-11-19** —— 新增 Antigravity 与 Devin 两个宿主，合计九个：各自的钩子、`/stage` 与 `/stage-auto` 包装技能，以及 Devin 为六个斜杠专用技能准备的仅限用户调用的包装。钩子改用 `.agents/scripts/` 中的 Bash 与 awk 辅助脚本读写 JSON，不再依赖 `jq` 或 Python；提交守卫改在命令实际运行的检出目录（载荷的工作目录、`cd` 或 `git -C`）中计算大小，并拒绝 `git stage` 与 `./*`。已有论文需要运行两次 `bash execs/update.sh`：第一次仍由旧版更新脚本执行，它不复制 `.agents/scripts/`，因此在第二次运行之前钩子会提示再次更新。
-- **2026-10-09** —— 图改为一个 LaTeX 文件 `manus/figs/<nn>_<slug>.tex`，其中包含浮动体、图题（其中每个数值或比较性的句子都带自己的 `% src:` 行）与 `\label{fig:<slug>}`，以及内联的 TikZ 或 `\includegraphics{figs/srcs/<nn>_<slug>}`；章节用 `\input{figs/<nn>_<slug>}` 放置它，与放置表格相同。渲染出的 PDF、PPTX、脚本、来源映射与渲染记录以图文件同名放在 `manus/figs/srcs/` 下，`stage.sty` 设置 `\graphicspath{{figs/srcs/}}`。图题改由 `stage-figs-designer` 撰写（此前由 `stage-sect-drafter` 写），并把其中的论断记入 `notes/claims.md`；起草者只负责放置。`stage-subm-packer` 只打包 `figs/*.tex` 及其引用的图形，绝不打包 PPTX、脚本或来源映射；各审计 skill、`stage-copy-editor` 与 `lint.sh` 像覆盖表格标题一样覆盖图题。`manus/figs/` 下出现其他文件，或图文件引用的图形另有名字时，`lint.sh` 会警告。
-- **2026-10-08** —— LaTeX Workshop 改为通过 `bash execs/run.sh` 构建，编辑器因此遵守 `LATEX_ENGINE`，以及让 `manus/stys/` 中的会议模板类按裸文件名加载同目录文件所需的 `TEXINPUTS`。此前 `% !TeX program` 一行优先于 `% !LW recipe`，会直接运行引擎；原有 recipe 保留作后备。仓库根目录的 `latexmkrc` 为每个引擎加上 `-synctex=1`：不带它的一次引擎运行会删掉已有的 `.synctex.gz`，于是一次命令行构建会让编辑器与 PDF 之间的跳转失效，直到下一次修改源文件。
-
-<details>
-<summary>更早的更新</summary>
-
-- **2026-10-06** —— 模型分档路由移除：`STAGE_PLAN_MODEL`、`STAGE_EXEC_MODEL`、`STAGE_READ_MODEL` 从 `.env.example` 删去，各 skill、扇出与规约都不再指定档位。参数提示与 STAR、STORY 统一为同一种写法：只读与审计类 skill 标 `[involve=<level>]`，`/stage-auto` 写出建议的档位，原先带笼统的 `[TARGET] [DESCRIPTION] [involve=low|medium|high]` 的十二个 Pi 提示模板，现在各自带上该 skill 自己的提示。
-- **2026-09-27** —— 章节文件改为 `secs/<nn>_<slug>.tex`：第一位数字表示部分（0 为正文，1 为附录），第二位表示部分内的顺序（`00_abstract`、`01_intro`……`10_appx-details`）。图、图的源文件与表格采用引入它们的那个文件的键——`secs/03_method.tex` 放置 `figs/03_framework.pdf`，`00` 属于 `main.tex`——slug 一律为小写短横线形式，在目录内唯一。预告图（teaser）在 `\maketitle` 之后有一个注释掉的位置，规划好后由 `stage-outl-planner` 取消注释。`lint.sh` 会对不合此规则的命名与引入者错误发出警告，并改为按 TeX 的方式读取源文件：偶数个反斜杠之后的注释、跨注释连接的行、分在多行的引入目标。非 UTF-8 字节、无法读取的文件或 FIFO 不再让它中止或挂起；`ANON` 必须恰为 `true` 或 `false`，此前行尾注释会让身份泄露扫描被跳过。
-- **2026-09-26** —— 交叉引用打印首字母大写的名称：`cleveref` 以 `capitalise` 选项加载，`stage.sty` 把 `\autoref` 的名称设为一致的写法（Section、Appendix、Figure、Table……），并在每次 babel 切换语言后重新设置。未设置 `STAGE_LANG` 时回复所跟随的对话语言，改为取自用户最近一条用自己的话写的消息——绝不取自单独的命令行、粘贴的文本、工具输出，或运行时加载的英文 skill——因此只有一条斜杠命令的一轮不会再把中文对话切换成英文。
-- **2026-09-25** —— 一次无界面场景测试跑了十五次真实的 skill 运行，据此修复如下。提交守卫（全部七份副本）能识别 `sudo`、`xargs`、`timeout`、`eval` 等包装命令，并拒绝删除或移动远程 tag 的推送，dry run 则放行。Bash 放行钩子在 `involve=low` 下不再为每个 skill 开头读取 `.env` 的那一步提示，加了引号的 `;` 或 `|` 也不再能藏住一次覆盖。`execs/update.sh` 在缺少时安装 `.latexindent.yaml` 与 `.editorconfig`，`import.sh --diff` 把重新导入即可消除的漂移，与上游缺失或被篡改的文件区分开，全部十六个 skill 都把规约读到 §13（harness 钩子与模型溯源）末尾。
-- **2026-09-24** —— `/stage-auto <目标>` 朝一个明确的目标推进：先运行 `stage-flow-status`，再启动每次交接点名的未标记 skill（共十个），遇到任何标 † 的 skill、专为作者做选择而设的模式或重复时停下。它先对 `git status` 做快照，在开头一行写出 `mates/` 下的脏证据，从不写入 `mates/`；要求审计或评审的目标不会启动任何写作 skill。其他运行现在都以报告和确切的下一条命令结束，继续推进交给 `/stage-auto`。路由器的中文版退役。
-- **2026-09-24** —— 人类写作指南、项目记忆规范与模型 ID 规范并入规约，一次读取即可得到所有共享规则；工作流图按 STAR 的运行顺序布局重画。`execs/update.sh` 恢复为只新增和覆盖：不再删除 STAGE 停止提供的文件，改由 README 列出、自行删除。每个 skill 同时获得了一个模型档位，已于 2026-10-06 再次移除。
-- **2026-09-24** —— 一次评审把每条规则追溯到必须执行它的 skill。每个大纲与台账状态现在都有写入者，每条路由都指向能接手的 skill；`lint.sh`、`run.sh` 与模板落实规约承诺的关口——构建失败会留下 `wkdrs/builds/main.failed`，该文件存在时 `lint.sh --no-build` 拒绝运行。`stage-subm-packer` 会标出最近一次审计未核验的论断。
-- **2026-09-24** —— 钩子补上一次对抗性检查发现的缺口。Bash 放行钩子与提交守卫按 shell 实际拼读的方式读取命令，因此 `\rm`、`r''m` 与 `$'rm'` 都是 `rm`，也能看穿环境变量前缀、`env`、`command` 与串联命令。编辑放行钩子在 `involve=low` 下，对隔着双斜杠的 `mates/` 和已解包的会议模板包保留提示。受托者写的文件记录受托者自己的模型；Claude、Qwen 与 DSH 的溯源行对解析器参数做 shell 转义；Pi 与 Cursor 把写文件的受托者派给能写入的代理。
-- **2026-09-23** —— 没有任何运行加载的中文副本全部删除：`SKILL_zh.md` 各版本、四个 harness 树中的 `stage.zh-CN.md` 命令包装，以及工作流文档与 `AGENTS.md` 的 `.zh-CN.md` 副本。调用中的 `involve=` 现在能传到 Claude 的编辑放行钩子；新增的 `stage_bash_gate.sh` 让 `INVOLVE=low` 对 STAGE 红线之外的命令跳过 Claude 的 shell 提示。已给出的明确授权在其范围内不再重复询问；推荐的命令在档位与 `.env` 不同时写出 involve 档位。
-- **2026-09-23** —— 项目记忆按事实的去向分流：只在本机成立的事实，或用户不想进仓库的事实，写入 git 忽略的 `.stage/memory/local/`，其余写入随仓库的 `.stage/memory/`。索引由各文件 frontmatter 的 `summary` 生成，`MEMORY.md` 随之取消，Codex 在每次会话开始时都会加载它。Claude 的受托者在 `SubagentStart` 时解析自己的模型 ID，Codex 的溯源行写出确切 ID。另外修复：`stage-refs-curator` 先查 workshop 档位再查会议行，`stage-flow-status` 能跟随符号链接的目录，每个 skill 的描述都控制在 DSH 目录的 500 字符以内。
-- **2026-08-25** —— `import.sh --diff` 在有漂移时以 2 退出、硬错误仍为 1，skill 不会再把配置错误的 `STAR_HOME` 误当成过期证据；`ANON` 扫描忽略注释。Qwen、DSH 与 Pi 的提交守卫采用 STAGE 的规则集，包括冻结 tag 保护。`unsourced` 与 `weakened` 论断有了回到 `verified` 的合规路径。每次运行收尾都以 harness 自己的调用语法逐字写出下一步的确切命令。
-- **2026-08-24** —— `.agents/skills/` 成为唯一的手写副本，由 `port.sh` 生成六个具名 harness 树。`stage-copy-editor` 在新的人类写作指南下加入以证据为界的自然写作，`lint.sh` 输出提示性的文字警告。
-- **2026-08-23** —— harness 树与 STAR 对齐为七个。Codex 与 Kimi 各获得一个 `/stage` 路由插件，README 介绍 STAR · STAGE · STORY 家族，LaTeX Workshop 以 XeLaTeX recipe 构建 `main-zh.tex`。
-- **2026-08-18** —— 共享的工作流用语与 STAR 同步，产出表与论断记录表采用 STAR 的名称。基于手动登记证据的论断会注明：其数值如何选出，没有上游检查。
-- **2026-08-12** —— 参考文献列表不再像数据库导出：随附 `stage.bst`，`arxiv.cls` 改名为 `stage.cls`。每个 skill 都可在目标之后接一段自由描述（规约 §7.13），并配有十六个参数提示。
-- **2026-08-10** —— `stage-peer-reviewer extern=<path>` 用同一个五视角评审组评审一篇不是本仓库写的论文，不涉及 cycle、构建与论断记录表。
-- **2026-08-08** —— `stage-figs-designer` 新增经 Codex 图像生成到 PPTX 的流程。`INVOLVE=low` 不经询问即提交，由提交守卫钩子兜底。
-- **2026-08-07** —— 论文的语气成为一个文件：`notes/style.md` 保存运行时应用、报告中度量的各项参数。委派改为凡工作可拆分处即扇出，共十六个扇出点，且不再询问许可。`stage-flow-status` 通过一次 `scan.sh` 调用读取登记表，不再逐个文件读取。
-- **2026-08-06** —— `stage-refs-curator` 的阅读扇出为每篇论文一个受托者，同行评审组的各视角自己检索，每个 skill 都写明所在 harness 的派发工具——不写的话扇出从不触发。
-- **2026-08-05** —— 每份工作流产物都记录写它的模型。`reference.bib` 有了成文的 citekey 与溯源格式，`stage-refs-curator discover` 为未与 STAR 配对的仓库按主题检索，停止条件取代请求配额。第十六个 skill `stage-pstr-builder` 把录用的论文做成海报。稿件一句一行，`execs/scpts/fmt.sh` 只调整格式、不改文字。
-- **2026-08-04** —— 点名的下一步会被执行，而不只是打印出来。中文描述保持一行，YAML 折叠不再在词中间插入空格。
-- **2026-08-03** —— Cursor 与 Kimi Code 的 skill 树及中文版本上线，并有覆盖全部四棵树的一致性检查。所有入口中环境变量优先于 `.env`。`stage-subm-packer` 以生成副本的方式产出会议格式，而不是就地替换。项目主页、工作流图、让编辑器构建不落在源码树里的 LaTeX Workshop 设置、`execs/update.sh --force`、按 STAR 结构编写的 `AGENTS.md`，以及每篇论文自己的 `.stage/memory/` 记忆也一并加入。
-- **2026-08-02** —— STAGE 首个发布：写作工作流规约、十五个 `stage-*` skill、`execs/` 下的可执行层，以及带锚定评分标准的 `stage-peer-reviewer` 五视角评审组。
-
-</details>
+完整发布历史见 [CHANGELOG.md](CHANGELOG.md)。`bash execs/update.sh` 跟随 `main`。
 
 ## 引用
 

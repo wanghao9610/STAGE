@@ -132,6 +132,17 @@ RETIRED_SKILL_SUBPATHS=(
     "stage-figs-designer/scripts/audit_figs.py"
     "stage-pstr-builder/scripts/poster_check.py"
     "stage-subm-packer/scripts/preflight.py"
+    "stage-copy-editor/references/style-profile_zh.md"
+    "stage-figs-designer/references/pptx-pipeline_zh.md"
+    "stage-peer-reviewer/references/review-dimensions_zh.md"
+    "stage-peer-reviewer/references/review-template_zh.md"
+    "stage-peer-reviewer/references/rubric-conference_zh.md"
+    "stage-peer-reviewer/references/rubric-journal_zh.md"
+    "stage-pstr-builder/references/poster-layout_zh.md"
+    "stage-refs-curator/references/refs-index-template_zh.md"
+    "stage-refs-curator/references/source-policy_zh.md"
+    "stage-refs-curator/references/venue-tiers_zh.md"
+    "stage-subm-packer/references/venue-convert_zh.md"
 )
 for _retired_root in "${SKILL_ROOTS[@]}"; do
     for _retired_sub in "${RETIRED_SKILL_SUBPATHS[@]}"; do

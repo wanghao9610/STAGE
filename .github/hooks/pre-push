@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# STAGE pre-push hook — run the repository verification suite before a push
+# leaves this machine: the same offline suites .github/workflows/consistency.yml
+# runs on GitHub, so a failure here is a failure CI would have reported minutes
+# later. Enable once per clone with:
+#
+#   git config core.hooksPath .github/hooks
+#
+# Skip a single push with `git push --no-verify` or STAGE_SKIP_CHECKS=1.
+set -uo pipefail
+
+[[ "${STAGE_SKIP_CHECKS:-}" == 1 ]] && exit 0
+
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+check="${root}/.github/scripts/check_all.sh"
+if [[ ! -f "${check}" ]]; then
+    check="${root}/.github/scripts/check_consistency.sh"
+fi
+# A downstream clone that did not adopt the checks keeps its push.
+[[ -f "${check}" ]] || exit 0
+
+if ! bash "${check}"; then
+    printf '\n[STAGE pre-push] Verification checks failed; push declined.\n' >&2
+    printf '[STAGE pre-push] Fix the failures above, or skip once with git push --no-verify.\n' >&2
+    exit 1
+fi

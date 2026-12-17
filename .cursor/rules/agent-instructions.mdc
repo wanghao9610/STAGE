@@ -51,9 +51,9 @@ The test: every changed line traces to the user's request, and every number in i
 - Evidence lives read-only under `mates/`, fingerprinted in `mates/MANIFEST.md`; every claim's statements, evidence, and status are one row in `notes/claims.md`.
 - Run `stage-flow-status` first when you do not know where things stand — it reads the outline, the ledger, the manifest, and the cycle state, and names the single next action.
 - A typed `stage-auto <goal>` pursues a stated goal across the ten unmarked skills and stops at any skill marked †, printing its command; its limits are conventions §11.5.
-- The rules every workflow skill follows are in `docs/mds/stage-workflow/writing-workflow-conventions.md`, read whole at the start of every run; the skill roster is its §11, and what each skill does is in `writing-workflow-skills.md`.
-- Commit once per skill run, at that skill's commit step, and not otherwise (conventions §1).
-- Do not hand-edit generated reports under `wkdrs/`. In a paper repository, `execs/update.sh` replaces `docs/mds/stage-workflow/`, the skill trees, and every script under `execs/` — the two entrypoints and the three utilities in `execs/scpts/` alike — this file included; change them in the STAGE upstream, then sync.
+- The rules every workflow skill follows are in `docs/mds/stage-workflow/writing-workflow-conventions.md`, loaded selectively by line range using its **Section loading map**; the skill roster is its §11, and what each skill does is in `writing-workflow-skills.md`.
+- Write skills commit once per run at their commit step, staging only explicit paths that run wrote (never `git add -A` and never `git push`); read-only and adoption/evidence skills (`stage-flow-status`, `stage-evid-curator`, `stage-proj-adopt`) never commit (conventions §1).
+- Do not hand-edit generated reports under `wkdrs/`. In a paper repository, `execs/update.sh` replaces `docs/mds/stage-workflow/`, the skill trees, and every script under `execs/` — the two entrypoints and the four utilities in `execs/scpts/` alike — this file included; change them in the STAGE upstream, then sync.
 
 ## 6. Reply Language
 
@@ -71,7 +71,7 @@ The test: every changed line traces to the user's request, and every number in i
 - A name that must appear brings its meaning with it, in the same sentence.
 - Exception: strings matched literally — ledger statuses, IDs, field names, paths — stay verbatim. Explain beside one, never in place of it.
 - A pointer that says nothing on its own — `§9`, `C4`, `R2.W1`, a cycle name — stays verbatim and takes a few words of what it points at, in parentheses: `C4 (the zero-shot transfer claim)`. First use in every reply, not once per conversation; the reader does not scroll back.
-- A reply that closes an execution ends by naming the next command to run, exact and runnable — the skill invocation in this harness's own syntax (conventions §11) or the shell line, verbatim — or by saying plainly that nothing is left to run. The reader should never have to ask "what do I run now?" (conventions §7.5).
+- A reply that closes an execution ends with a single-line `Next action:` naming the next command to run, exact and runnable — the skill invocation in this harness's own syntax (conventions §11) or the shell line, verbatim — or by saying plainly that nothing is left to run. The reader should never have to ask "what do I run now?" (conventions §7.5).
 - Technical prose, no filler and no emoji. Plain does not mean chatty.
 
 ## 8. Project Layout
@@ -84,7 +84,7 @@ The test: every changed line traces to the user's request, and every number in i
 - Writing metadata under `notes/`: `story.md`, `claims.md`, `outline.md`, `notation.md`, `style.md`, `adopt.md`, and reading notes in `notes/refs/`.
 - Submission cycles under `cycls/<venue>_<year>/`. Revision scratch, promise lists, and venue follow-ups in `tasks/`: `<cycle>_promises.md` blocks a camera-ready until every box is kept; `<cycle>_venue.md` blocks nothing.
 - Builds and ephemeral reports under `wkdrs/` — gitignored and regenerable. Durable outcomes go to the ledger and `tasks/`, not to reports.
-- `execs/` root is closed: `run.sh` and `update.sh` only. Utilities (`import.sh`, `lint.sh`, `fmt.sh`) live in `execs/scpts/`.
+- `execs/` root is closed: `run.sh` and `update.sh` only. Utilities (`inputs.sh`, `import.sh`, `lint.sh`, `fmt.sh`) live in `execs/scpts/`.
 
 ## 9. Project Runtime
 

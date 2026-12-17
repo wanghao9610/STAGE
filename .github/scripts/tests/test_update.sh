@@ -229,23 +229,26 @@ grep -qF 'Installed .dsh/hooks.json (hook registration)' "${WORK_DIR}/dsh-reinst
 git_q -C "${DOWN}" add .dsh/hooks.json
 git_q -C "${DOWN}" commit -m dsh-reinstalled
 
-# 3. --prune-retired with Phase 1 retired *_core.sh/memory_index.sh AND Phase 6 retired *.py paths
-#    (and zero duplicate EXTRA_LOCAL noise).
+# 3. --prune-retired with Phase 1 retired *_core.sh/memory_index.sh, Phase 6 retired *.py,
+#    AND Phase 7 retired references/*_zh.md paths (and zero duplicate EXTRA_LOCAL noise).
 rm -f "${DOWN}/.agents/scripts/obsolete_helper.sh"
 printf '# retired core\n' > "${DOWN}/.agents/scripts/commit_guard_core.sh"
 printf '# retired index\n' > "${DOWN}/.agents/scripts/memory_index.sh"
 printf '# retired py\n' > "${DOWN}/.agents/skills/stage-cite-auditor/scripts/cite_check.py"
 printf '# retired py\n' > "${DOWN}/.claude/skills/stage-subm-packer/scripts/preflight.py"
+printf '# retired zh ref\n' > "${DOWN}/.agents/skills/stage-refs-curator/references/source-policy_zh.md"
+printf '# retired zh ref\n' > "${DOWN}/.claude/skills/stage-copy-editor/references/style-profile_zh.md"
 git_q -C "${DOWN}" add -A
 git_q -C "${DOWN}" commit -m retired-artifacts
 run_upd "${WORK_DIR}/ret-upd.log" --harnesses claude || { cat "${WORK_DIR}/ret-upd.log" >&2; fail "update with retired artifacts failed"; }
-for r in commit_guard_core.sh memory_index.sh cite_check.py preflight.py; do
+for r in commit_guard_core.sh memory_index.sh cite_check.py preflight.py source-policy_zh.md style-profile_zh.md; do
     grep -qF "${r}" "${WORK_DIR}/ret-upd.log" || { cat "${WORK_DIR}/ret-upd.log" >&2; fail "retired ${r} not reported"; }
 done
 ! grep -qF 'extra/obsolete file(s)' "${WORK_DIR}/ret-upd.log" || \
     { cat "${WORK_DIR}/ret-upd.log" >&2; fail "retired artifacts were double-reported in EXTRA_LOCAL"; }
 [[ -f "${DOWN}/.agents/scripts/commit_guard_core.sh" ]] || fail "ordinary update deleted retired path without --prune-retired"
 [[ -f "${DOWN}/.agents/skills/stage-cite-auditor/scripts/cite_check.py" ]] || fail "ordinary update deleted retired .py without --prune-retired"
+[[ -f "${DOWN}/.agents/skills/stage-refs-curator/references/source-policy_zh.md" ]] || fail "ordinary update deleted retired _zh.md without --prune-retired"
 rc=0
 run_upd "${WORK_DIR}/ret-diff.log" --dry-run --prune-retired --harnesses claude || rc=$?
 [[ "${rc}" -eq 2 ]] || fail "--dry-run --prune-retired exited ${rc}, expected 2"
@@ -254,7 +257,9 @@ for r in \
     .agents/scripts/commit_guard_core.sh \
     .agents/scripts/memory_index.sh \
     .agents/skills/stage-cite-auditor/scripts/cite_check.py \
-    .claude/skills/stage-subm-packer/scripts/preflight.py; do
+    .claude/skills/stage-subm-packer/scripts/preflight.py \
+    .agents/skills/stage-refs-curator/references/source-policy_zh.md \
+    .claude/skills/stage-copy-editor/references/style-profile_zh.md; do
     [[ ! -e "${DOWN}/${r}" ]] || fail "--prune-retired did not delete ${r}"
 done
 git_q -C "${DOWN}" add -A
