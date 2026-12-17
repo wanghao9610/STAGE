@@ -2784,6 +2784,11 @@ if python3 .github/scripts/test_runtime.py; then
 else
     fail "runtime regression fixtures failed"
 fi
+if python3 .github/scripts/test_skill_helpers.py; then
+    note "skill helper script regressions pass"
+else
+    fail "skill helper script regression fixtures failed"
+fi
 
 if (( FAILURES > 0 )); then
     printf '%d check(s) failed.\n' "${FAILURES}"
