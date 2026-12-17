@@ -79,8 +79,7 @@ from the same ones instead of each session inventing a voice.
 4. **Budgets come from the outline.** Trim toward each section's Budget column in
    `notes/outline.md`. Tightening is yours; a section that cannot reach budget without losing
    substance becomes a routed finding naming what must go — the cut belongs to `stage-sect-drafter`.
-5. **The build must survive the polish.** Every edit stays valid LaTeX; the pass ends with a
-   `run.sh` build, and an edit that breaks it is reverted before anything is reported.
+5. **The build must survive the polish.** Every edit stays valid LaTeX; after Step 6 proves protected-content conservation across every edited file, Step 7 runs a single build and lint check, and an edit that breaks compilation is reverted before anything is reported.
 6. **Report the pattern, not only the instance.** Ten passive constructions are one systematic
    issue with ten locations. Durable outcomes are the polished text and the `tasks/` backlog; the
    dated report is ephemeral (conventions §10: `wkdrs/` is never committed).
@@ -106,7 +105,7 @@ from the same ones instead of each session inventing a voice.
 9. **Fan out per section file (§6).** A whole-manuscript run polishes files that do not touch each
    other: one delegate per in-scope `manus/secs/<nn>_<slug>.tex`, each owning that file alone for
    the length of the fan-out (§6.2) and editing it in place under Principles 1–3, 7, and 8, with
-   `notes/style.md` when it exists and the human-writing contract (conventions §7) — no number
+   `notes/style.md` when it exists, `ANON` from `.env` (§3.4), and the human-writing contract (conventions §7) — no number
    changed, no citation key touched, no `\todo` moved, the canon in `notes/notation.md` enforced,
    and every meaning-adjacent edit returned as a question rather than applied. Each returns, for
    its file, the Step 3 protected inventory before and after its edits, its edit counts by kind,
@@ -114,17 +113,29 @@ from the same ones instead of each session inventing a voice.
    findings, and nothing else. One section in scope is one file, so it is done here. What never
    splits: the budget arithmetic, which compares sections against each other; Principle 6's
    systematic patterns, which are only visible across the whole return set; caption prose in
-   `manus/tabs/` and `manus/figs/*.tex`, which no section delegate owns; the `notes/outline.md` Sections rows, which one
-   writer sets (§6.2); and Step 6's build and Step 7's conservation check and lint, the gates the
-   main agent runs itself (§6.3).
+   `manus/tabs/` and `manus/figs/*.tex`, which no section delegate owns; Step 6's deterministic
+   conservation check (`check_conservation.py`) over ALL edited files — including post-fan-out
+   caption and budget edits — and Step 7's single build + lint gate, style measurement, and
+   `notes/outline.md` Sections row updates (§6.2, §6.3).
 
 ## Workflow
 
-1. **Load.** Read the conventions whole; then `notes/notation.md`, `notes/outline.md`
+1. **Load.** Read the conventions whole; resolve `ANON`, `STAGE_LANG`, and `INVOLVE` from `.env`
+   (conventions §3.4, §7.6, §7.7). Then read `notes/notation.md`, `notes/outline.md`
    (section rows and budgets), and `notes/claims.md` (know which sentences carry claims), plus
-   `notes/style.md` when it exists (Principle 7), and, when `notes/story.md` names a `cycle:`,
-   that cycle's `venue.yml` — `page_limit_main`, `references_in_limit`, `confirmed:` (Step 5).
-   Real date from the system clock (conventions §4).
+   `notes/style.md` when it exists (Principle 7), `notes/adopt.md` when it exists, and, when
+   `notes/story.md` names a `cycle:`, that cycle's `venue.yml` (`page_limit_main`,
+   `references_in_limit`, `confirmed:`) and `tasks/<cycle>_promises.md` when it exists. Under
+   `ANON=true`, `notes/style.md`'s `voice: active, first-person plural` never overrides anonymity:
+   keep self-reference anonymous/third-person wherever first-person phrasing would reveal author
+   identity, prior-work authorship, institutional affiliation, or identifying links (§3.4, §8.11).
+   Use `tasks/<cycle>_promises.md` to spot clarity-only or wording-only reviewer promises in scope
+   and avoid undoing wording a promise requires (substantive claim restatements or evidence
+   additions stay routed to `stage-sect-drafter`, `stage-tabs-builder`, or `stage-figs-designer`,
+   and this skill never edits `tasks/<cycle>_promises.md`). If `notes/adopt.md` exists with an
+   empty `backfilled:` field, warn before editing an adopted section whose unsourced-claims
+   backlog has not yet been backfilled by `stage-clms-auditor` — its unverified numbers stay
+   byte-identical and still need backfilling. Real date from the system clock (conventions §4).
 2. **Resolve scope (conventions §5).** The literal `style` → the profile branch below, and
    nothing else this run but Step 10's commit. Otherwise a section argument → one section; none →
    every section at `drafted` or later, in outline order. `planned`/`skeleton` sections have
@@ -132,7 +143,7 @@ from the same ones instead of each session inventing a voice.
 
    **The profile branch (`style`).** Follow `references/style-profile.md`, which holds the dial
    vocabulary, the three ways in — interview, samples the user points at, or a named preset — and
-   the measurement recipe for each dial. A way in named on the invocation — `preset:<name>`,
+   the `style_metrics.py` measurement command. A way in named on the invocation — `preset:<name>`,
    `sample=<path>` — settles that choice; bare `style` asks. Build the tables, show them in full in the reply that
    asks about them (conventions §7.12: an option states a consequence, the draft itself is quoted
    above it), and write `notes/style.md` to the conventions §8.11 schema only after the user
@@ -142,20 +153,24 @@ from the same ones instead of each session inventing a voice.
    offer, `notes/style.md` alone) and end there: a profile run edits no prose, runs no build,
    files no report, and its closing line is `stage-copy-editor <section>` — the run that puts the
    dials to work.
-3. **Read whole first and freeze protected content.** Read each in-scope
-   `manus/secs/<nn>_<slug>.tex` end to end before editing: note flow breaks, canon violations,
-   over-budget signs, repeated openings or endings, and anything that smells like a meaning problem
-   (route it; do not fix it). Record the exact numbers, math, citation/reference/label keys, `% src:`
-   anchors, `\todo{}` markers, claim strength, attribution, and evidence-required qualifiers that the
-   pass may not change.
+3. **Read whole first and freeze protected content.** Read every in-scope file end to end before
+   editing: each in-scope `manus/secs/<nn>_<slug>.tex` PLUS its in-scope caption files — on a
+   single-section run, every `manus/tabs/<nn>_*.tex` and `manus/figs/<nn>_*.tex` that section
+   `\input`s; on a whole-manuscript run, every `manus/tabs/*.tex` and `manus/figs/*.tex` (caption
+   prose only; all non-`\caption` lines are untouchable and must stay byte-identical). Note flow
+   breaks, canon violations, over-budget signs, repeated openings or endings, and anything that
+   smells like a meaning problem (route it; do not fix it). Record the exact numbers, math,
+   citation/reference/label keys, `% src:` anchors, `\todo{}` markers, claim strength,
+   attribution, and evidence-required qualifiers that the pass may not change. For any in-scope
+   file not clean against git `HEAD` (untracked or already modified before this run), save a
+   pre-edit snapshot under `wkdrs/reports/` so Step 6 can run `check_conservation.py <before> <after>`.
 4. **Diagnose and edit in place.** Inspect paragraphs for clusters from the human-writing contract:
    inflated significance, vague attribution, shallow analysis tails, formulaic contrast,
    over-signposting, forced symmetry or triads, terminology drift, uniform rhythm, generic outlooks,
    manufactured depth, and chatbot residue. Identify what the cluster is doing before rewriting the
-   paragraph around its main claim; do not replace words mechanically. Then edit table and figure
-   captions — on a single-section run, only the tables and figures that section includes; on a
-   whole-manuscript run, every `manus/tabs/` and `manus/figs/*.tex` file — caption prose only; data
-   cells, `\includegraphics` lines, and `% src:` lines are untouchable.
+   paragraph around its main claim; do not replace words mechanically. Then edit the in-scope table
+   and figure captions (`manus/tabs/` and `manus/figs/*.tex`) — caption prose only; data cells,
+   `\includegraphics` lines, `% src:` lines, and all non-`\caption` lines are untouchable.
    Apply Principles 1–3, 7, and 8; keep a per-section count of edits by kind and of advisory patterns
    reviewed. A sentence this pass writes or rewrites starts on its own line (conventions §3.7); lines
    it does not otherwise touch keep their breaks, so the diff shows the edits and nothing else.
@@ -164,36 +179,69 @@ from the same ones instead of each session inventing a voice.
 5. **Trim to budget.** Compare each section against its outline budget — page estimate from the
    latest build in `wkdrs/builds/` when one exists, else word count as a proxy. Tighten where
    prose alone closes the gap; record the remainder as a routed finding (Principle 4). When
-   `venue.yml` carries `confirmed:` and a filled `page_limit_main` (conventions §9c; either empty
-   → report it and close with `stage-stry-coach`) and the page count that lint's gate or a
-   `stage-subm-packer` pack reported — else the latest build's — exceeds that limit, the limit
-   comes first: the overflow is that count minus the limit, less the reference pages when
-   `references_in_limit: false` and the count included them — nothing left over → cut nothing and
-   say the gate counted references. Tighten the sections furthest over budget first; what prose
-   cannot close is routed to `stage-sect-drafter` for the cut, or to `stage-outl-planner` when
-   the budgets no longer sum within the limit. No `cycle:` → outline budgets only.
-6. **Verify the build.** Run `execs/run.sh` (shell). On failure, bisect the run's edits,
-   revert the breaker, rebuild — only a compiling manuscript leaves this skill, unless the
-   failure persists with every edit of this pass reverted: then it was already there, so restore
-   the edits, report it with `file:line` and the skill that owns that file, and say the build and
-   Step 7's lint did not verify this pass — pre-existing breakage is a finding, not this skill's
-   repair.
-7. **Verify conservation and review warnings.** Compare the edited scope with the Step 3 inventory
-   — in a fanned-out run, the before-and-after inventories the delegates returned (Principle 9);
-   any changed protected item is restored before the pass continues. Once the comparison holds
-   and Step 6's build compiled, set each Sections row this pass polished to `polished` in
-   `notes/outline.md` — a section it read through and found nothing to change included — and
-   bump `updated:`. Re-read paragraph openings,
-   sentence-length variation, transitions, and paragraph endings against `notes/style.md` when it
-   exists, or a restrained, direct scholarly default when it does not. Run `execs/scpts/lint.sh`;
-   prose-pattern warnings are advisory and enter the report, but they authorize neither a blind
-   rewrite nor a change to the lint gate's hard-failure rules.
+   `venue.yml` carries `confirmed:` and a filled `page_limit_main` (conventions §9c) and the page
+   count that lint's gate or a `stage-subm-packer` pack reported — else the latest build's —
+   exceeds that limit, the limit comes first: the overflow is that count minus the limit, less the
+   reference pages when `references_in_limit: false` and the count included them — nothing left
+   over → cut nothing and say the gate counted references. Tighten the sections furthest over
+   budget first; what prose cannot close is routed to `stage-sect-drafter` for the cut, or to
+   `stage-outl-planner` when the budgets no longer sum within the limit. If `venue.yml` has empty
+   `confirmed:` or blank `page_limit_main`, do not abort routine section polishing: trim against
+   `notes/outline.md`'s section budgets and note that the venue limit is unconfirmed; emit
+   `stage-stry-coach` as the closing route ONLY when a hard venue page-limit check or venue-limit
+   trim was explicitly requested. No `cycle:` → outline budgets only.
+6. **Verify conservation across ALL edited files.** Before compiling, run
+   `python3 .agents/skills/stage-copy-editor/scripts/check_conservation.py --git <edited files>`
+   (shell) — or `check_conservation.py <before-tex> <after-tex>` for any file not clean against
+   git `HEAD` (Step 3) — covering EVERY `.tex` file modified in Steps 4 and 5, including every
+   fanned-out section, every post-fan-out caption edit in `manus/tabs/` and `manus/figs/`, and
+   every Step 5 budget trim. It verifies exact conservation of numeric tokens, math spans,
+   citation/ref/label keys, `% src:` comments, `\todo{...}` markers, and byte-identical
+   non-`\caption` lines in float files (exit `0` = conserved, `2` = violations, `1` = error). Also
+   verify semantic invariants syntax alone cannot check (claim strength, attribution,
+   evidence-required qualifiers) against `notes/claims.md` and the Step 3 inventory. Restore any
+   changed protected item (or revert the offending edit and report it) and re-run
+   `check_conservation.py` until it exits `0`.
+7. **Verify the build, measure style, review warnings, and update the outline.** Compile once and
+   lint in a single pass via `bash execs/scpts/lint.sh` (shell), which runs `execs/run.sh` once
+   and checks undefined citations/references, `\todo`, page count, `ANON=true` leaks,
+   `fmt.sh --check` drift, file names, and advisory prose-pattern warnings. On build failure,
+   bisect this run's edits, revert the breaker, re-run `check_conservation.py` if any file changed,
+   and rebuild once with `bash execs/run.sh && bash execs/scpts/lint.sh --no-build` — only a
+   compiling manuscript leaves this skill, unless the failure persists with every edit of this pass
+   reverted: then it was pre-existing, so restore this pass's edits, report it with `file:line`
+   and the skill that owns that file, state that the build and lint did not verify this pass, and
+   do NOT flip `notes/outline.md` to `polished`. ONLY after both Step 6 conservation
+   (`check_conservation.py` exit `0`) AND Step 7's build succeed, set each Sections row this pass
+   polished to `polished` in `notes/outline.md` — a section read through with nothing to change
+   included — bumping `updated:`, `model_id:`, and `model_trail:` (conventions §8). When
+   `notes/style.md` or `notes/notation.md` exists, run
+   `python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py` over the in-scope files
+   (omit file arguments on a whole-manuscript run so it measures all `manus/secs/*.tex` against
+   the fresh PDF in `wkdrs/builds/`) to populate the report's style dials and verify zero `Never`
+   violations. Re-read paragraph openings, sentence-length variation, transitions, and paragraph
+   endings against `notes/style.md` when it exists (or the restrained scholarly default); lint's
+   prose-pattern warnings are advisory and enter the report without authorizing blind rewrites or
+   weakening hard-failure gates.
 8. **Report.** Write `wkdrs/reports/POLISH_<date>.md` (`mkdir -p` first) per Output. Append one
    `- [ ]` item per systematic or routed finding to `tasks/polish_followups.md` under a
    `## <date>` heading — location(s), issue, route; a re-run checks off items the new pass shows
    resolved and files only what has no open box (conventions §8.12).
-9. **Digest in chat.** Sections polished, edit counts by kind, canon violations
-   fixed, budget state per section, findings routed, report path.
+9. **Digest in chat.** Sections polished, edit counts by kind, conservation verdict
+   (`check_conservation.py`), build and lint verdicts, canon violations fixed and style
+   measurements, budget state per section, findings routed, and report path. Close a polish run
+   on one next command, first match wins: (1) a hard venue page-limit check or cut was explicitly
+   requested and `venue.yml` lacks `confirmed:` or `page_limit_main` → `stage-stry-coach`;
+   (2) a pre-existing build failure blocked verification (Step 7) → the skill owning the failing
+   `file:line`; (3) unresolved over-budget cuts, content surgery, or unknown terms needing canon
+   registration were routed in `tasks/polish_followups.md` → `stage-sect-drafter <nn>_<slug>`
+   (or `stage-outl-planner` when section budgets no longer sum within the confirmed venue limit);
+   (4) another section in `notes/outline.md` still stands at `drafted` (unpolished) →
+   `stage-copy-editor <next-nn>_<slug>`; (5) all drafted sections are `polished` →
+   `stage-clms-auditor` (to refresh the whole-manuscript claims audit after polishing), or
+   `stage-flow-status` when the latest `scope: all` claims and citations audits are already
+   current. Routes that also hold (such as `bash execs/scpts/fmt.sh <file>` for line-wrapping
+   drift) stay as report lines above the closing line (conventions §7.5).
 10. **Commit (conventions §1).** One commit for the run — the edited `manus/` files, the
    `notes/outline.md` Sections rows it polished, and `tasks/polish_followups.md`, or
    `notes/style.md` alone after a profile run — subject naming this skill. `wkdrs/` is never

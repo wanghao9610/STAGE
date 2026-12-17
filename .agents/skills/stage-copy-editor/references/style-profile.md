@@ -34,7 +34,7 @@ Pick one per run — an invocation token (`style preset:<name>`, `style sample=<
 
 **1. `interview`.** Ask the dials in one question each, recommendation marked, consequence stated (conventions §7.3) — and never all nine at once. Start from the venue: an 8-page vision paper and a journal submission want different `sentence length` and `math density` defaults, and the cycle's `venue.yml` is already loaded. Stop asking once the author has settled the dials they care about; the rest take the preset defaults below and are logged as such (conventions §7.8).
 
-**2. `sample`.** The author points at 1–3 paragraphs — their own earlier paper, a paper they admire, a paragraph they wrote for this one. Measure the sample with the recipes below, propose the dial table those measurements imply, show both the numbers and the table, and ask. Measure it as a file of its own: write the sample's text to `wkdrs/reports/.sample.tex`, run `bash execs/scpts/fmt.sh wkdrs/reports/.sample.tex` so each sentence sits on its own line, and run `prose` over that file instead of `manus/secs/*.tex`; where `fmt.sh` exits non-zero, sentence length is reported as not measured. Enumeration and math density read `manus/secs/`, and math density divides by the manuscript's build, so on a sample they are proposed by judgment and reported as not measured. This is the mode worth preferring when the author can say "like this" faster than they can answer nine questions.
+**2. `sample`.** The author points at 1–3 paragraphs — their own earlier paper, a paper they admire, a paragraph they wrote for this one. Measure the sample with `style_metrics.py` below, propose the dial table those measurements imply, show both the numbers and the table, and ask. Measure it as a file of its own: write the sample's text to `wkdrs/reports/.sample.tex`, run `bash execs/scpts/fmt.sh wkdrs/reports/.sample.tex` so each sentence sits on its own line, and run `python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py wkdrs/reports/.sample.tex`; where `fmt.sh` exits non-zero, sentence length is reported as not measured. Enumeration and math density describe the full manuscript (and math density divides by the manuscript's compiled PDF), so on a sample they are proposed by judgment and reported as not measured. This is the mode worth preferring when the author can say "like this" faster than they can answer nine questions.
 
 **What a sample gives, and what it never gives.** It gives dial settings, the two-column `Prefer / Avoid` rows a construction pattern implies, and nothing else. Wording does not cross from a sample into `manus/` — not a phrase, not a sentence frame carried over intact. This holds for the author's own earlier papers too: a similarity check does not ask who wrote the source. A sample the author did not write is stored as a pointer plus a short excerpt, never the whole paragraph — the repository may go public, and the dials, not the text, are what the profile keeps. Store each sample under `## Samples` with its attribution and one line naming what to take from it, so a later run can re-derive the dials without re-reading the source.
 
@@ -92,60 +92,36 @@ model_trail:
 
 ## Measurement recipes
 
-`execs/scpts/fmt.sh` holds `manus/` at one sentence per line (conventions §3.7), which is what makes these one-liners rather than a parser. Each strips comment-only and markup-only lines first; each is run over the sections in scope, never over `manus/stys/` or a venue kit.
+`execs/scpts/fmt.sh` holds `manus/` at one sentence per line (conventions §3.7). Run the deterministic measurement helper over the sections in scope — never over `manus/stys/` or a venue kit:
 
 ```bash
-# The prose lines a measurement runs over: strip unescaped trailing comments
-# (even-backslash rule, matching lint.sh), then drop blank and markup-only lines.
-prose() { awk '{
-    out=""; bs=0
-    for (i = 1; i <= length($0); i++) {
-      c = substr($0, i, 1)
-      if (c == "%" && bs % 2 == 0) break
-      out = out c
-      bs = (c == "\\") ? bs + 1 : 0
-    }
-    print out
-  }' "$@" \
-  | grep -vE '^[[:space:]]*$' \
-  | grep -vE '^[[:space:]]*\\(begin|end|item|label|input|includegraphics|caption|parahead|section|subsection)'; }
+# Whole-manuscript measurement (all manus/secs/*.tex; uses wkdrs/builds/main.pdf or newest PDF for math density):
+python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py
 
-mkdir -p wkdrs/reports
-prose manus/secs/*.tex > wkdrs/reports/.prose.txt
-TOT=$(wc -l < wkdrs/reports/.prose.txt | tr -d ' ')
+# Scoped measurement (one section, a subset of files, or a formatted sample file):
+python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py manus/secs/03_method.tex
+python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py wkdrs/reports/.sample.tex
 
-# sentence length — median words per sentence
-awk '{print NF}' wkdrs/reports/.prose.txt | sort -n \
-  | awk '{a[NR]=$1} END {if (NR>0) print (NR%2) ? a[(NR+1)/2] : (a[NR/2]+a[NR/2+1])/2; else print "not measured — 0 prose lines"}'
-
-# voice — sentences carrying we/our/us, per 100
-FP=$(grep -icE '(^|[^a-z])(we|our|us)([^a-z]|$)' wkdrs/reports/.prose.txt || true)
-awk -v a="$FP" -v b="$TOT" 'BEGIN {if (b>0) printf "%.1f per 100\n", 100*a/b; else print "not measured — 0 prose lines"}'
-
-# hedging — sentences carrying a hedge, per 100 — base lexicon; extend from the profile's Avoid column
-HG=$(grep -icE 'we believe|it seems|arguably|somewhat|to some extent|may be able|it is worth noting' \
-     wkdrs/reports/.prose.txt || true)
-awk -v a="$HG" -v b="$TOT" 'BEGIN {if (b>0) printf "%.1f per 100\n", 100*a/b; else print "not measured — 0 prose lines"}'
-
-# enumeration — which form the manuscript actually uses
-grep -chE '\\begin\{(itemize|enumerate)\}' manus/secs/*.tex | paste -sd+ - | bc
-grep -ch '\\parahead' manus/secs/*.tex | paste -sd+ - | bc
-
-# math density — display-math environments per page; the denominator is the newest build
-EQ=$(grep -chE '\\begin\{(equation|align|gather|multline)\*?\}|\\\[' manus/secs/*.tex | paste -sd+ - | bc)
-PG=$(pdfinfo "$(ls -t wkdrs/builds/*.pdf 2>/dev/null | head -1)" 2>/dev/null | awk '/^Pages:/ {print $2}')
-[ -n "$PG" ] && awk -v a="$EQ" -v b="$PG" 'BEGIN {printf "%.1f per page\n", a/b}' \
-  || echo "not measured — no build or pdfinfo missing; run execs/run.sh first"
-
-# Never list — pull the terms out of the profile's own table, then locate every survivor
-awk -F'|' '/^## /{s=($0 ~ /^## Never/)} s && /^\|/ && $2 !~ /^[- ]*$/ && $2 !~ /Never/ {
-    gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); if (length($2)) print $2 }' notes/style.md > wkdrs/reports/.never.txt
-[ -s wkdrs/reports/.never.txt ] && grep -niFf wkdrs/reports/.never.txt manus/secs/*.tex || true
+# Optional explicit overrides:
+python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py \
+  --style notes/style.md --notation notes/notation.md --pdf wkdrs/builds/main.pdf \
+  manus/secs/*.tex
 ```
+
+`style_metrics.py` is strictly read-only (exit `0` when measured cleanly with no `Never` hits, `2` when `Never` violations are found, `1` on error). Before computing any dial or scanning `Never` terms, it strips TeX `%` comments (even-backslash rule, matching `lint.sh`), preserves prose following `\parahead{...}` and `\item`/`\item[...]`, skips display-math / tabular / code environments for prose counts, and strips inline math, `\cite*`, `\ref`/`\figref`/`\tabref`/`\eqnref`/`\algref`, `\label`, and `\todo{...}` keys so LaTeX identifiers never skew word counts or trigger false `Never` matches. It reports:
+
+- `sentence length` (median, mean, min, max, and `[short|medium|long]` band),
+- `sentence rhythm` dispersion diagnostics (IQR, p25/p75, stdev, CV, short/medium/long counts — judgment-assisted),
+- `voice` (`we/our/us` per 100 sentences — person only; activeness stays judgment),
+- `transitions` (explicit connective rate per 100 sentences — judgment-assisted),
+- `hedging` (hedged-sentence rate per 100 sentences; extend manually from the profile's `Avoid` column when needed),
+- `enumeration` (`\parahead` vs `\begin{itemize}` / `\begin{enumerate}` counts),
+- `math density` (display-math environments per PDF page via `pdfinfo` on whole-manuscript runs or with `--pdf`; reported as not measured on scoped runs without `--pdf` or when no PDF / `pdfinfo` exists), and
+- `Never violations` across both `## Never` in `notes/style.md` and the `Never` column of `## Terminology canon` in `notes/notation.md`.
 
 Report each as a number beside its dial. A dial whose measurement could not run — no build, a missing tool, a section still at `skeleton` — is reported as not measured, with the reason. Never round a miss toward the target (conventions §7.4).
 
-Two limits, stated because a report that hides them overstates what it checked. The `Never` scan is **literal and case-insensitive**: `delve into` does not match `delves into`, so a term with inflections earns a row per form the author cares about, and the report says the scan was literal. And a `prose` line is a sentence only where `fmt.sh` has run — a file still wrapped at a column measures its lines, not its sentences, so check `bash execs/scpts/fmt.sh --check` first and report the sentence-length dial as not measured where it reports drift.
+Two limits, stated because a report that hides them overstates what it checked. The `Never` scan is **literal, word-bounded, and case-insensitive**: `delve into` does not match `delves into`, so a term with inflections earns a row per form the author cares about, and the report says the scan was literal. And a prose line equals a sentence only where `fmt.sh` has run — a file still wrapped at a column measures its lines, not its sentences, so check `bash execs/scpts/fmt.sh --check` first and report the sentence-length dial as not measured where it reports drift.
 
 ## Presets
 

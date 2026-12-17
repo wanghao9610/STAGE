@@ -2018,16 +2018,16 @@ for root in "${SKILL_ROOTS[@]:1}"; do
 done
 (( prov_errors == 0 )) && note "$(printf '%s\n' "${PROV_BASELINE}" | wc -l | tr -d ' ') skills state the provenance line, the same set in all seven trees"
 
-# 19. The neutral root carries the optional local image_gen -> editable PPTX ->
-#     rendered PDF figure pipeline. It is a capability-conditional extension,
-#     not a requirement every harness pretends to have: the neutral manifest
-#     carries the full contract, Codex UI advertises it, and the
-#     six named harness trees do not acquire fragments of it by a broad
-#     sync. Literal markers are used because each one protects a distinct link
-#     in the chain a future edit could otherwise drop silently.
+# 19. The optional local image_gen -> editable PPTX -> rendered PDF figure
+#     pipeline lives in stage-figs-designer/references/pptx-pipeline.md, loaded
+#     only when Step 0 detects those local tools. Keeping it out of SKILL.md
+#     keeps every harness tree aligned without override spans, while literal
+#     markers protect each link in the pipeline and keep pipeline-only tools out
+#     of every SKILL.md.
 section "Optional local figure PPTX pipeline"
 codex_fig_errors=0
-CODEX_FIG_EN=".agents/skills/stage-figs-designer/SKILL.md"
+CODEX_FIG_REF=".agents/skills/stage-figs-designer/references/pptx-pipeline.md"
+CODEX_FIG_SKILL=".agents/skills/stage-figs-designer/SKILL.md"
 CODEX_FIG_UI=".codex/skills/stage-figs-designer/agents/openai.yaml"
 CODEX_FIG_MARKERS=(
     'image_gen'
@@ -2045,15 +2045,24 @@ CODEX_FIG_MARKERS=(
     'bash execs/run.sh'
     'bash execs/scpts/lint.sh'
 )
-if [[ -f "${CODEX_FIG_EN}" ]]; then
+if [[ -f "${CODEX_FIG_REF}" ]]; then
     for marker in "${CODEX_FIG_MARKERS[@]}"; do
-        grep -qF -- "${marker}" "${CODEX_FIG_EN}" || {
-            fail "${CODEX_FIG_EN}: optional local figure pipeline is missing '${marker}'"
+        grep -qF -- "${marker}" "${CODEX_FIG_REF}" || {
+            fail "${CODEX_FIG_REF}: optional local figure pipeline is missing '${marker}'"
             codex_fig_errors=1
         }
     done
 else
-    fail "${CODEX_FIG_EN} is missing"
+    fail "${CODEX_FIG_REF} is missing"
+    codex_fig_errors=1
+fi
+if [[ -f "${CODEX_FIG_SKILL}" ]]; then
+    grep -qF -- 'references/pptx-pipeline.md' "${CODEX_FIG_SKILL}" || {
+        fail "${CODEX_FIG_SKILL}: does not point to references/pptx-pipeline.md"
+        codex_fig_errors=1
+    }
+else
+    fail "${CODEX_FIG_SKILL} is missing"
     codex_fig_errors=1
 fi
 for marker in 'editable PPTX' 'Image Gen' 'render the final PDF'; do
@@ -2066,16 +2075,16 @@ grep -qF 'allow_implicit_invocation: true' "${CODEX_FIG_UI}" 2>/dev/null || {
     fail "${CODEX_FIG_UI}: the non-slash-only figure skill must allow implicit invocation"
     codex_fig_errors=1
 }
-for root in .claude/skills .cursor/skills .dsh/skills .kimi-code/skills .pi/skills .qwen/skills; do
+for root in "${SKILL_ROOTS[@]}"; do
     path="${root}/stage-figs-designer/SKILL.md"
-    for marker in 'image_gen' 'manus/figs/srcs/<nn>_<slug>.pptx'; do
+    for marker in 'image_gen' '@oai/artifact-tool' 'manus/figs/srcs/<nn>_<slug>.pptx'; do
         if grep -qF -- "${marker}" "${path}" 2>/dev/null; then
-            fail "${path}: contains neutral-root-only figure marker '${marker}'"
+            fail "${path}: contains pipeline-only figure marker '${marker}' (belongs in references/pptx-pipeline.md)"
             codex_fig_errors=1
         fi
     done
 done
-(( codex_fig_errors == 0 )) && note "the neutral root carries the optional pipeline; Codex UI links to it; named trees stay native"
+(( codex_fig_errors == 0 )) && note "the optional PPTX pipeline lives in references/pptx-pipeline.md; SKILL.md points to it without hardcoding pipeline-only markers; Codex UI links to it"
 
 # 20. The advisory prose scan keeps the STORY-aligned thresholds: chatbot
 #     residue can stand alone, ordinary phrases require a multi-pattern cluster,

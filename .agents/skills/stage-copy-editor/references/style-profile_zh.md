@@ -36,7 +36,7 @@
 
 **1. `interview`。** 一个档位问一个问题，标出推荐项、陈述后果（规约 §7.3）——绝不九个一起问。从 venue 起手：一篇 8 页的视觉会议论文和一篇期刊投稿想要的 `sentence length` 与 `math density` 默认值不一样，而该周期的 `venue.yml` 本来就已经装载了。作者在乎的档位定下来就停止提问，其余取下面预设的默认值并记录在案（规约 §7.8）。
 
-**2. `sample`。** 作者指定 1–3 段——他们自己早先的论文、一篇他们欣赏的论文、他们为这篇写的一段。用下面的量法量这些样例，提出这些测量所蕴含的档位表，把数字和表一起摆出来，然后问。把样例当作单独的文件来量：把样例的文本写进 `wkdrs/reports/.sample.tex`，运行 `bash execs/scpts/fmt.sh wkdrs/reports/.sample.tex` 让每句各占一行，再对这个文件而不是 `manus/secs/*.tex` 跑 `prose`；`fmt.sh` 以非零状态退出时，句长那个档位报成未测量。`enumeration` 与 `math density` 数的是 `manus/secs/`，`math density` 还要除以本稿构建的页数，所以对样例而言这两个档位凭判断提出，并报成未测量。作者说得出"就照这个"却懒得回答九个问题时，这一条最值得优先。
+**2. `sample`。** 作者指定 1–3 段——他们自己早先的论文、一篇他们欣赏的论文、他们为这篇写的一段。用下面的 `style_metrics.py` 量这些样例，提出这些测量所蕴含的档位表，把数字和表一起摆出来，然后问。把样例当作单独的文件来量：把样例的文本写进 `wkdrs/reports/.sample.tex`，运行 `bash execs/scpts/fmt.sh wkdrs/reports/.sample.tex` 让每句各占一行，再运行 `python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py wkdrs/reports/.sample.tex`；`fmt.sh` 以非零状态退出时，句长那个档位报成未测量。`enumeration` 与 `math density` 描述整篇稿件（`math density` 还要除以本稿编译出的 PDF 页数），所以对样例而言这两个档位凭判断提出，并报成未测量。作者说得出"就照这个"却懒得回答九个问题时，这一条最值得优先。
 
 **样例给什么，绝不给什么。** 它给的是档位设定、一种句式模式所蕴含的 `Prefer / Avoid` 行，别的都不给。措辞不从样例跨进 `manus/`——一个短语不行，一个原样搬过来的句式框架也不行。这对作者自己早先的论文同样适用：查重不问源文是谁写的。不是作者自己写的样例，存指针加短摘录，绝不存整段——仓库可能公开，档案要留的是档位，不是原文。每份样例连同出处存进 `## Samples`，并用一行说清该从中取走什么，好让之后的运行不必重读源文就能重新推出档位。
 
@@ -94,60 +94,36 @@ model_trail:
 
 ## 量法
 
-`execs/scpts/fmt.sh` 把 `manus/` 保持在一句一行（规约 §3.7），这正是下面这些能是一行命令而不是一个解析器的原因。每条都先滤掉纯注释行和纯标记行；每条都只跑在范围内的那些节上，绝不跑 `manus/stys/` 或 `cycls/*/template/` 下的 venue kit。
+`execs/scpts/fmt.sh` 把 `manus/` 保持在一句一行（规约 §3.7）。对范围内的章节运行确定性测量脚本——绝不对 `manus/stys/` 或 `cycls/*/template/` 下的 venue kit 运行：
 
 ```bash
-# The prose lines a measurement runs over: strip unescaped trailing comments
-# (even-backslash rule, matching lint.sh), then drop blank and markup-only lines.
-prose() { awk '{
-    out=""; bs=0
-    for (i = 1; i <= length($0); i++) {
-      c = substr($0, i, 1)
-      if (c == "%" && bs % 2 == 0) break
-      out = out c
-      bs = (c == "\\") ? bs + 1 : 0
-    }
-    print out
-  }' "$@" \
-  | grep -vE '^[[:space:]]*$' \
-  | grep -vE '^[[:space:]]*\\(begin|end|item|label|input|includegraphics|caption|parahead|section|subsection)'; }
+# 全稿测量（所有 manus/secs/*.tex；math density 默认读取 wkdrs/builds/main.pdf 或最新 PDF）：
+python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py
 
-mkdir -p wkdrs/reports
-prose manus/secs/*.tex > wkdrs/reports/.prose.txt
-TOT=$(wc -l < wkdrs/reports/.prose.txt | tr -d ' ')
+# 指定范围测量（单个章节、若干文件或格式化后的样例文件）：
+python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py manus/secs/03_method.tex
+python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py wkdrs/reports/.sample.tex
 
-# sentence length — median words per sentence
-awk '{print NF}' wkdrs/reports/.prose.txt | sort -n \
-  | awk '{a[NR]=$1} END {if (NR>0) print (NR%2) ? a[(NR+1)/2] : (a[NR/2]+a[NR/2+1])/2; else print "not measured — 0 prose lines"}'
-
-# voice — sentences carrying we/our/us, per 100
-FP=$(grep -icE '(^|[^a-z])(we|our|us)([^a-z]|$)' wkdrs/reports/.prose.txt || true)
-awk -v a="$FP" -v b="$TOT" 'BEGIN {if (b>0) printf "%.1f per 100\n", 100*a/b; else print "not measured — 0 prose lines"}'
-
-# hedging — sentences carrying a hedge, per 100 — base lexicon; extend from the profile's Avoid column
-HG=$(grep -icE 'we believe|it seems|arguably|somewhat|to some extent|may be able|it is worth noting' \
-     wkdrs/reports/.prose.txt || true)
-awk -v a="$HG" -v b="$TOT" 'BEGIN {if (b>0) printf "%.1f per 100\n", 100*a/b; else print "not measured — 0 prose lines"}'
-
-# enumeration — which form the manuscript actually uses
-grep -chE '\\begin\{(itemize|enumerate)\}' manus/secs/*.tex | paste -sd+ - | bc
-grep -ch '\\parahead' manus/secs/*.tex | paste -sd+ - | bc
-
-# math density — display-math environments per page; the denominator is the newest build
-EQ=$(grep -chE '\\begin\{(equation|align|gather|multline)\*?\}|\\\[' manus/secs/*.tex | paste -sd+ - | bc)
-PG=$(pdfinfo "$(ls -t wkdrs/builds/*.pdf 2>/dev/null | head -1)" 2>/dev/null | awk '/^Pages:/ {print $2}')
-[ -n "$PG" ] && awk -v a="$EQ" -v b="$PG" 'BEGIN {printf "%.1f per page\n", a/b}' \
-  || echo "not measured — no build or pdfinfo missing; run execs/run.sh first"
-
-# Never list — pull the terms out of the profile's own table, then locate every survivor
-awk -F'|' '/^## /{s=($0 ~ /^## Never/)} s && /^\|/ && $2 !~ /^[- ]*$/ && $2 !~ /Never/ {
-    gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); if (length($2)) print $2 }' notes/style.md > wkdrs/reports/.never.txt
-[ -s wkdrs/reports/.never.txt ] && grep -niFf wkdrs/reports/.never.txt manus/secs/*.tex || true
+# 可选显式参数覆盖：
+python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py \
+  --style notes/style.md --notation notes/notation.md --pdf wkdrs/builds/main.pdf \
+  manus/secs/*.tex
 ```
+
+`style_metrics.py` 严格只读（无 `Never` 命中时退出 `0`，存在 `Never` 命中时退出 `2`，报错退出 `1`）。它在计算任何档位或扫描 `Never` 词表前都会按与 `lint.sh` 一致的偶数反斜杠规则剥离 TeX `%` 注释，保留 `\parahead{...}` 与 `\item`/`\item[...]` 之后的正文，跳过行间公式、表格与代码环境，并剥离行内公式、`\cite*`、`\ref`/`\figref`/`\tabref`/`\eqnref`/`\algref`、`\label` 与 `\todo{...}` 键名，避免 LaTeX 标识符扭曲词数统计或造成 `Never` 误报。脚本输出：
+
+- `sentence length`（中位数、均值、最小、最大及 `[short|medium|long]` 区间），
+- `sentence rhythm` 离散度参考（IQR、p25/p75、标准差、CV 与短/中/长句计数——辅助判断），
+- `voice`（每 100 句 `we/our/us` 出现率——只量人称；主动/被动仍靠判断），
+- `transitions`（每 100 句显式连接词出现率——辅助判断），
+- `hedging`（每 100 句含限定词的句数；需要时可结合档案的 `Avoid` 列人工补充），
+- `enumeration`（`\parahead` 对 `\begin{itemize}` / `\begin{enumerate}` 的计数），
+- `math density`（全稿或传入 `--pdf` 时经由 `pdfinfo` 计算每页行间公式环境数；局部范围未传 `--pdf` 或缺少 PDF / `pdfinfo` 时报成未测量），以及
+- `Never violations`（同时检查 `notes/style.md` 的 `## Never` 与 `notes/notation.md` 的 `## Terminology canon` `Never` 列）。
 
 每一条作为一个数报在它对应的档位旁边。量不成的档位——没有构建、缺工具、某节还停在 `skeleton`——报成"未测量"并给出原因。绝不把没达标的数朝目标方向抹（规约 §7.4）。
 
-有两条限制要说明，因为藏起来的报告会把自己检查过的范围说大。`Never` 扫描是**逐字且不分大小写**的：`delve into` 匹配不上 `delves into`，所以有屈折变化的词由作者在乎的每种形态各占一行，而报告要说清这次扫描是逐字的。另外，只有在 `fmt.sh` 跑过的地方，一个 `prose` 行才等于一个句子——仍按列宽折行的文件量的是它的行而不是它的句子，所以先跑 `bash execs/scpts/fmt.sh --check`，它报出漂移的地方就把句长那个档位报成未测量。
+有两条限制要说明，因为藏起来的报告会把自己检查过的范围说大。`Never` 扫描是**逐字、按词边界且不分大小写**的：`delve into` 匹配不上 `delves into`，所以有屈折变化的词由作者在乎的每种形态各占一行，而报告要说清这次扫描是逐字的。另外，只有在 `fmt.sh` 跑过的地方，一个正文行才等于一个句子——仍按列宽折行的文件量的是它的行而不是它的句子，所以先跑 `bash execs/scpts/fmt.sh --check`，它报出漂移的地方就把句长那个档位报成未测量。
 
 ## 预设
 
