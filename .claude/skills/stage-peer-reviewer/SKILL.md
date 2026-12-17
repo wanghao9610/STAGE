@@ -11,7 +11,7 @@ argument-hint: "[panel | quick] [extern=<path>] [out=<path>] [DESCRIPTION] [invo
 allowed-tools: >-
   Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*),
   Bash(bash execs/scpts/lint.sh --no-build:*), Bash(execs/scpts/lint.sh --no-build:*),
-  Bash(python3 .agents/skills/stage-clms-auditor/scripts/inputs.py:*),
+  Bash(perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl:*),
   Bash(pdftotext:*), Bash(pdftoppm:*),
   Bash(date +%Y-%m-%d), Bash(date +%F), Agent, WebSearch, WebFetch, Bash(git status:*),
   Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
@@ -188,7 +188,7 @@ Missing story, ledger, or venue profile → stop and route to `stage-stry-coach`
 → `stage-outl-planner`. A manuscript that is still skeletons → stop and route to
 `stage-sect-drafter`; a review of empty sections is noise.
 On self-reviews, run a quick **non-blocking pre-check** (Bash):
-`python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check --has-current-all` and
+`perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl check --has-current-all` and
 `bash execs/scpts/lint.sh --no-build` (when `wkdrs/builds/main.pdf` already exists; otherwise run
 `lint.sh --no-build` immediately after Step 2's build). Never block the review on this check,
 but surface any `\todo{` count, identity leaks, or stale/missing `scope: all` claims audit in the

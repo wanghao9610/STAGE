@@ -48,14 +48,14 @@
 
 输出目录：`convert` 模式下是 `wkdrs/builds/<cycle>_<template>_<date>/`；打包运行里是包的 `source/` 目录（`wkdrs/builds/<cycle>_<date>/source/`）。无论哪种，它都是整份重新生成的。
 
-先运行 `python3 .agents/skills/stage-subm-packer/scripts/preflight.py convert-scan`，确定性地盘点所需的 `compat.sty` 宏包、`manus/main.tex` 里 `stage.cls` 独占命令，以及整个 `manus/main.tex`、`manus/secs/`、`manus/tabs/` 与 `manus/figs/*.tex` 中所有 `\includegraphics` 引用的成图（不只扫 `figs/*.tex`，因为接入的旧草稿或内联插图可能在章节或表格里直接 `\includegraphics`）。
+先运行 `perl .agents/skills/stage-subm-packer/scripts/preflight.pl convert-scan`，确定性地盘点所需的 `compat.sty` 宏包、`manus/main.tex` 里 `stage.cls` 独占命令，以及整个 `manus/main.tex`、`manus/secs/`、`manus/tabs/` 与 `manus/figs/*.tex` 中所有 `\includegraphics` 引用的成图（不只扫 `figs/*.tex`，因为接入的旧草稿或内联插图可能在章节或表格里直接 `\includegraphics`）。
 
 逐字节、不加编辑地拷进去：
 
-- `cycls/<cycle>/template/` 里全部模板包支持文件——`.cls`、`.sty`、`.bst`、`.clo`、`.def`、`.cfg`、`.fd`，以及文档类本身加载的官方徽标/图形——→ 副本**根目录** `<copy>/`（模板包的示例 `.tex`、README 与样例论文图留在原地）。放在根目录可保证 `\documentclass{<template>}` 与 `\bibliographystyle{<kit-bst>}` 在 `TEXINPUTS="" BSTINPUTS=""` 下干净解析（arXiv 与投稿系统的真实环境，也是 `preflight.py verify-pkg --compile` 验证的条件）。不做模板转换的预印本/arXiv 包同样把 `manus/stys/stage.bst` 拷一份到 `<copy>/stage.bst` 根目录。
+- `cycls/<cycle>/template/` 里全部模板包支持文件——`.cls`、`.sty`、`.bst`、`.clo`、`.def`、`.cfg`、`.fd`，以及文档类本身加载的官方徽标/图形——→ 副本**根目录** `<copy>/`（模板包的示例 `.tex`、README 与样例论文图留在原地）。放在根目录可保证 `\documentclass{<template>}` 与 `\bibliographystyle{<kit-bst>}` 在 `TEXINPUTS="" BSTINPUTS=""` 下干净解析（arXiv 与投稿系统的真实环境，也是 `preflight.pl verify-pkg --compile` 验证的条件）。不做模板转换的预印本/arXiv 包同样把 `manus/stys/stage.bst` 拷一份到 `<copy>/stage.bst` 根目录。
 - `manus/stys/stage.sty` → 副本的 `stys/stage.sty`——**写作层原样发出。** 它是一个自足的 package，不带选项地加载内容级宏包（所以在已经拉过这些包的 class 下二次加载是静默的空操作），并且携带 `\todo`、`\parahead`、`\cmark`、`\tablestyle`、`x`/`y`/`z`/`P`/`Y` 列类型、`Light*` 行底色、`\figref`/`\tabref`/`\eqnref`、单参与双参 `\algref`、`accentcolor` 备用定义以及 `\graphicspath{{figs/srcs/}}`。这一层本来就是为跨模板存活而设计的；不要在 `compat.sty` 里重新实现它的任何一部分。
 - `manus/secs/`、`manus/tabs/` → 不加编辑
-- `manus/figs/*.tex` → 副本的 `figs/`，不加编辑；`manus/figs/srcs/` 中只取 `preflight.py convert-scan` 报出的所有 `\includegraphics` 成图 → 副本的 `figs/srcs/`。**`figs/srcs/` 里的其他东西一概不带**：论文需要的是渲染出的图，而 `.pptx`、绘图脚本、`.drawio` 文件、`.sources.md`、`.render.yml` 或 `.assets/` 目录可能把路径、用户名或机器名带进一次匿名投稿。
+- `manus/figs/*.tex` → 副本的 `figs/`，不加编辑；`manus/figs/srcs/` 中只取 `preflight.pl convert-scan` 报出的所有 `\includegraphics` 成图 → 副本的 `figs/srcs/`。**`figs/srcs/` 里的其他东西一概不带**：论文需要的是渲染出的图，而 `.pptx`、绘图脚本、`.drawio` 文件、`.sources.md`、`.render.yml` 或 `.assets/` 目录可能把路径、用户名或机器名带进一次匿名投稿。
 - `manus/bibs/reference.bib` → 副本的 `bibs/`
 
 venue 需要另一种引用样式，那是生成的 `main.tex` 里的一处 `\bibliographystyle{...}` 改动，绝不是对 `reference.bib` 的编辑。
@@ -84,7 +84,7 @@ venue 需要另一种引用样式，那是生成的 `main.tex` 里的一处 `\bi
 
 **绝不要在 `compat.sty` 里配合 `stage.sty` 的 `\algref` 重定义 `\theALG@line`。** `stage.sty` 已经同时支持单参 `\algref{alg:x}` 与双参 `\algref{alg:x}{ln:y}`（展开为 `Algorithm~\ref{alg:x}.\ref{ln:y}`）。若把 `\theALG@line` 改成带 `\thealgorithm.`（那是 `stage.cls` 配合自身 `\algref` 的写法），就会在 `stage.sty` 下产生双重编号（`Algorithm 2.2.3`）。保持 `algpseudocode` 默认的 `\theALG@line` 不动即可。
 
-**只加拷进来的正文文件真正用到的那些。** 以 `preflight.py convert-scan` 报出的宏包清单为起点（同时核对是否用到 `textcomp`、`hyphenat`、`setspace`、`etoolbox`），命中了才加，且绝不重复加载 venue class 已经带选项加载过的宏包（尤其是 `natbib`、`hyperref`、`geometry`、`caption`）。把 `stage.cls` 的整份 `\RequirePackage` 清单抄进 `compat.sty`，正是制造 option clash 的办法。
+**只加拷进来的正文文件真正用到的那些。** 以 `preflight.pl convert-scan` 报出的宏包清单为起点（同时核对是否用到 `textcomp`、`hyphenat`、`setspace`、`etoolbox`），命中了才加，且绝不重复加载 venue class 已经带选项加载过的宏包（尤其是 `natbib`、`hyperref`、`geometry`、`caption`）。把 `stage.cls` 的整份 `\RequirePackage` 清单抄进 `compat.sty`，正是制造 option clash 的办法。
 
 **页边界钩子写入每一份 `compat.sty`**（无论正文用了什么），与 `stage.cls` 和 `lint.sh` 保持一致，好让第 6 步在参考文献起于页中、页首或附录前后都能准确数出正文页数：
 

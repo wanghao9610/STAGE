@@ -127,11 +127,11 @@ third-party file nobody here is allowed to edit.
    itself) — one delegate for the outline's three tables, one for the rendered figure graphics
    against their sources in `figs/srcs/` and `mates/MANIFEST.md`, one for the claim ledger with
    its audit coverage — each returning its own shortfalls as findings and nothing else;
-   `import.sh --diff`, `inputs.py check --has-current-all`, `cite_check.py check --has-current-all`,
+   `import.sh --diff`, `audit_inputs.pl check --has-current-all`, `cite_check.pl check --has-current-all`,
    and the audit follow-up lists are single script calls and reads the main agent runs itself, and
    the promises file is Step 3's gate, not a sweep. Step 7's checklist walk batches items into
    3–4 thematic groups (one delegate per group, never one delegate per single item) once the list
-   carries more than 6 items. The hard gates never split and never delegate: `preflight.py`,
+   carries more than 6 items. The hard gates never split and never delegate: `preflight.pl`,
    `import.sh --verify`, `execs/run.sh`, `execs/scpts/lint.sh`, and Step 5's venue conversion and
    page-limit check stay with the main agent (§6.3). Neither does anything from Step 8 on — the
    package, `verify-pkg`, the record, the commit, and the freeze tag stay with the main agent
@@ -160,7 +160,7 @@ third-party file nobody here is allowed to edit.
    count either way and says when the limit is unconfirmed or blank (§9c: an unconfirmed limit
    binds nothing).
 2. **Tree check & preflight gate.** Run
-   `python3 .agents/skills/stage-subm-packer/scripts/preflight.py gate --mode <review|camera> --cycle <cycle>`
+   `perl .agents/skills/stage-subm-packer/scripts/preflight.pl gate --mode <review|camera> --cycle <cycle>`
    (bash) from the paper root. It deterministically checks git tree cleanliness across `manus/`,
    `mates/`, `notes/`, `cycls/`, `tasks/<cycle>_promises.md`, `tasks/claims_followups.md`,
    `tasks/cites_followups.md`, and `tasks/<cycle>_venue.md`, freeze tag `freeze/<cycle>_<date>`
@@ -173,7 +173,7 @@ third-party file nobody here is allowed to edit.
    frozen`), ignore that single file and continue; any other dirty or untracked guarded path
    (including `tasks/*_followups.md` and `tasks/<cycle>_venue.md`) still stops the run.
 3. **Promise gate (`camera`, or a response-letter revision's review pack per Principle 4).**
-   Act on Step 2's `preflight.py gate` `[open-promise]` and `[promises-missing]` findings over
+   Act on Step 2's `preflight.pl gate` `[open-promise]` and `[promises-missing]` findings over
    `tasks/<cycle>_promises.md`: any unchecked `- [ ]` refuses the pack (quote each open promise
    with the skill that closes it). A missing promises file beside a `RESPONSE_*` whose `sources:`
    names a `received_*` review is an inconsistency — flag it and ask before treating it as "no
@@ -183,12 +183,12 @@ third-party file nobody here is allowed to edit.
    and asks once whether the acknowledgments an anonymized draft left out are restored.
 4. **Hard gates.** All non-interactive hard checks run before Step 5 and before any interactive
    waivers or checklist questions:
-   - **Adoption backlog (`notes/adopt.md`).** From `preflight.py gate`: an empty `backfilled:`
+   - **Adoption backlog (`notes/adopt.md`).** From `preflight.pl gate`: an empty `backfilled:`
      refuses the pack and routes to `stage-clms-auditor` (conventions §9a, §8.9). A repository
      with no `notes/adopt.md`, OR a `notes/adopt.md` carrying `backfilled: n/a` (empty greenfield
      backlog) or a date, passes this gate.
    - **Evidence integrity (`mates/MANIFEST.md`).** Run `bash execs/scpts/import.sh --verify`
-     (bash) alongside `preflight.py gate` for offline SHA-256 verification and unregistered-file
+     (bash) alongside `preflight.pl gate` for offline SHA-256 verification and unregistered-file
      coverage across all `star` and `manual` entries. Any `tampered` or `missing` file refuses
      the pack and routes to `stage-evid-curator check` — never a waivable soft finding (§8.2,
      §9d, §9e); an `unchecked` (`n/a` checksum) entry or exit 1 is a degraded check (§3.5), named
@@ -204,12 +204,12 @@ third-party file nobody here is allowed to edit.
      citations → `stage-cite-auditor` or `stage-refs-curator`; undefined references → the owner of
      the Tables or Figures row the label names while its file is missing, else `stage-sect-drafter`;
      over `page_limit_main` → `stage-copy-editor`; identity leak → name the file and line.
-   - **Claims ledger and audit hard blockers.** From `preflight.py gate` and direct inspection of
+   - **Claims ledger and audit hard blockers.** From `preflight.pl gate` and direct inspection of
      `notes/claims.md` and `tasks/claims_followups.md`:
      - Any claim with a non-empty `Stated in` at `unsourced` refuses the pack → route to
        `stage-clms-auditor` (§9a, §9e).
      - Any open `- [ ]` box in `tasks/claims_followups.md` whose verdict is **`unsourced`**,
-       **`mismatched`**, or **`dead evidence link`** refuses the pack — even where `preflight.py
+       **`mismatched`**, or **`dead evidence link`** refuses the pack — even where `preflight.pl
        gate` reports `[claims-followup-mismatched]` or `[claims-followup]` under Soft Findings,
        proven-wrong numbers and broken evidence links are NEVER waived as soft findings (§9e).
        Stop and route to the owner named in the box; a resolved box closes on a
@@ -220,7 +220,7 @@ third-party file nobody here is allowed to edit.
    means the paper ships in its preprint form and this step says so and does nothing). Otherwise
    follow `references/venue-convert.md`: resolve or register the kit into
    `cycls/<cycle>/template/`, run
-   `python3 .agents/skills/stage-subm-packer/scripts/preflight.py convert-scan` (bash) to scan
+   `perl .agents/skills/stage-subm-packer/scripts/preflight.pl convert-scan` (bash) to scan
    all `manus/*.tex` files for needed `compat.sty` packages, `stage.cls`-only commands, and every
    referenced `figs/srcs/` graphic, read the kit's example `.tex` and class files, scaffold the
    copy (placing kit `.cls`/`.sty`/`.bst`/support files and `compat.sty` at `<copy>/` root for
@@ -253,17 +253,17 @@ third-party file nobody here is allowed to edit.
    - Outline Sections rows at `polished`, Figures and Tables rows at `final`; every rendered
      graphic referenced by `\includegraphics` in `manus/` has a source in `figs/srcs/` or a
      `mates/MANIFEST.md` entry.
-   - Claims ledger (`notes/claims.md` / `preflight.py gate` soft findings): no stated claim sits
+   - Claims ledger (`notes/claims.md` / `preflight.pl gate` soft findings): no stated claim sits
      at **`weakened` or `dropped`**, and no stated `performance` or `factual` claim sits at
      `drafted` (`contribution` rows are outside this check: each measurable promise in one is a
      `performance` row of its own).
    - **Whole-manuscript claims audit freshness**: run
-     `python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check --has-current-all` (bash)
+     `perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl check --has-current-all` (bash)
      and require a `current` `scope: all` `CLAIMS_*` report (even when no row is `verified`; a
      scoped audit cannot replace it; dates never establish freshness; missing/legacy/unavailable
      is `unknown`, never current; still read that report's findings).
    - **Whole-manuscript citation audit freshness**: run
-     `python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py check --has-current-all`
+     `perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl check --has-current-all`
      (bash) and require a `current` `scope: all` `CITES_*` report (missing, stale, scoped-only,
      or `unknown` is a soft finding routed to `stage-cite-auditor`).
    - Remaining non-blocking open `- [ ]` boxes in `tasks/claims_followups.md` (beyond the
@@ -299,13 +299,13 @@ third-party file nobody here is allowed to edit.
      `wkdrs/builds/<cycle>_<date>/` beside `source/` (review or camera per mode).
    - **Preprint / arXiv (`template:` absent, empty, or `arxiv`):** assemble
      `wkdrs/builds/<cycle>_<date>/source/` with `main.tex`, `secs/`, `tabs/`, `figs/*.tex` plus
-     only the `figs/srcs/` graphics reported by `preflight.py convert-scan` (Principle 6),
+     only the `figs/srcs/` graphics reported by `preflight.pl convert-scan` (Principle 6),
      `stys/stage.cls`, `stys/stage.sty`, `stys/stage.bst` AND a copy of `stage.bst` at
      `<source>/stage.bst` (so `\bibliographystyle{stage}` resolves cleanly under empty
      `BSTINPUTS=""`), `bibs/reference.bib`, and `wkdrs/builds/main.bbl` copied to
      `<source>/main.bbl` (when present); copy `wkdrs/builds/main.pdf` beside `source/`.
    - **Verify the assembled package.** Run
-     `python3 .agents/skills/stage-subm-packer/scripts/preflight.py verify-pkg wkdrs/builds/<cycle>_<date>/source [--anon] --compile`
+     `perl .agents/skills/stage-subm-packer/scripts/preflight.pl verify-pkg wkdrs/builds/<cycle>_<date>/source [--anon] --compile`
      (shell, passing `--anon` whenever `ANON=true` / anonymous review pack). `verify-pkg` blocks
      forbidden build/source files (`.build/`, `.aux`, `.log`, `.fls`, `.pptx`, `.py`, `.drawio`,
      `.sources.md`, `.render.yml`, `.assets/`, `mates/`, `notes/`, `tasks/`, `.env`), `/Users/` or

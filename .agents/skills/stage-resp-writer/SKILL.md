@@ -70,7 +70,7 @@ prove.
    promise to produce them — never a figure minted mid-rebuttal.
 5. **A promise is a debt — separated from simulated prep.** Every "we will …" in a response to
    received reviews (`received_*`) has a matching `- [ ]` in `tasks/<cycle>_promises.md` naming
-   its point and target; `stage-subm-packer` (via `preflight.py gate`) refuses to pack
+   its point and target; `stage-subm-packer` (via `preflight.pl gate`) refuses to pack
    camera-ready while any box in `tasks/<cycle>_promises.md` is unchecked, and for
    `response_type: response-letter` it refuses the revision's review pack too, so those boxes are
    due before the revision is packed. Simulated-review prep boxes (`SIM-<date>.*`) belong in

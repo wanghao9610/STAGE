@@ -1,0 +1,1370 @@
+#!/usr/bin/env perl
+# Comprehensive core-Perl regression suite for STAGE deterministic skill helpers.
+# Zero Python, zero CPAN, zero jq. Mirrors every test case and assertion formerly
+# in .github/scripts/test_skill_helpers.py.
+#
+# Usage:
+#   perl .github/scripts/tests/test_skill_helpers.pl [SuiteName ...]
+
+use strict;
+use warnings;
+use utf8;
+
+use Cwd qw(abs_path getcwd);
+use Digest::SHA qw(sha256_hex);
+use Encode qw(decode encode FB_DEFAULT);
+use File::Basename qw(dirname);
+use File::Path qw(make_path remove_tree);
+use File::Spec;
+use File::Temp qw(tempdir);
+use POSIX qw(mkfifo strftime);
+use Time::HiRes qw(stat utime);
+
+binmode STDOUT, ':encoding(UTF-8)';
+binmode STDERR, ':encoding(UTF-8)';
+
+my $ROOT          = abs_path(dirname(dirname(dirname(dirname(abs_path($0))))));
+my $CITE_CHECK    = "$ROOT/.agents/skills/stage-cite-auditor/scripts/cite_check.pl";
+my $CONSERVATION  = "$ROOT/.agents/skills/stage-copy-editor/scripts/check_conservation.pl";
+my $STYLE_METRICS = "$ROOT/.agents/skills/stage-copy-editor/scripts/style_metrics.pl";
+my $AUDIT_FIGS    = "$ROOT/.agents/skills/stage-figs-designer/scripts/audit_figs.pl";
+my $POSTER_CHECK  = "$ROOT/.agents/skills/stage-pstr-builder/scripts/poster_check.pl";
+my $PREFLIGHT     = "$ROOT/.agents/skills/stage-subm-packer/scripts/preflight.pl";
+my $PERL_BIN      = File::Spec->file_name_is_absolute($^X) ? $^X : (which_exe($^X) // '/usr/bin/perl');
+
+my @CLEANUP_DIRS;
+my @CLEANUP_CHMODS;
+
+END {
+    for my $p (@CLEANUP_CHMODS) {
+        chmod 0755, $p if -e $p;
+    }
+    for my $d (@CLEANUP_DIRS) {
+        if (defined($d) && -d $d) {
+            remove_tree($d, { error => \my $err });
+        }
+    }
+}
+
+sub today_iso { return strftime('%Y-%m-%d', localtime); }
+
+sub which_exe {
+    my ($name, $path_str) = @_;
+    $path_str = $ENV{PATH} // '' unless defined $path_str;
+    for my $dir (split /:/, $path_str) {
+        $dir = '.' if $dir eq '';
+        my $cand = File::Spec->catfile($dir, $name);
+        return $cand if -f $cand && -x $cand;
+    }
+    return undef;
+}
+
+sub read_bytes {
+    my ($path) = @_;
+    open my $fh, '<:raw', $path or die "cannot read $path: $!\n";
+    local $/;
+    my $data = <$fh>;
+    close $fh;
+    return defined($data) ? $data : '';
+}
+
+sub read_text {
+    my ($path) = @_;
+    return decode('UTF-8', read_bytes($path), FB_DEFAULT);
+}
+
+sub write_bytes {
+    my ($path, $bytes) = @_;
+    make_path(dirname($path));
+    open my $fh, '>:raw', $path or die "cannot write $path: $!\n";
+    print {$fh} $bytes;
+    close $fh or die "cannot close $path: $!\n";
+    return $path;
+}
+
+sub write_text {
+    my ($path, $text) = @_;
+    return write_bytes($path, encode('UTF-8', $text));
+}
+
+sub run_proc {
+    my (%opt) = @_;
+    my $cmd     = $opt{cmd}     or die "missing cmd\n";
+    my $cwd     = $opt{cwd}     // getcwd();
+    my $env     = $opt{env}     // \%ENV;
+    my $timeout = $opt{timeout} // 120;
+
+    my $tdir  = tempdir('stage-hproc-XXXXXX', TMPDIR => 1, CLEANUP => 1);
+    my $out_f = "$tdir/stdout";
+    my $err_f = "$tdir/stderr";
+
+    my $pid = fork();
+    die "fork failed: $!\n" unless defined $pid;
+    if ($pid == 0) {
+        chdir($cwd) or do { print STDERR "chdir $cwd failed: $!\n"; POSIX::_exit(127); };
+        %ENV = %$env;
+        open STDIN,  '<', '/dev/null' or POSIX::_exit(127);
+        open STDOUT, '>', $out_f      or POSIX::_exit(127);
+        open STDERR, '>', $err_f      or POSIX::_exit(127);
+        { exec { $cmd->[0] } @$cmd; }
+        print STDERR "exec $cmd->[0] failed: $!\n";
+        POSIX::_exit(127);
+    }
+
+    my $timed_out = 0;
+    eval {
+        local $SIG{ALRM} = sub { $timed_out = 1; kill 'KILL', $pid; die "TIMEOUT\n"; };
+        alarm($timeout);
+        waitpid($pid, 0);
+        alarm(0);
+    };
+    alarm(0);
+    if ($timed_out) {
+        waitpid($pid, 0);
+        die "command timed out after ${timeout}s: @$cmd\n";
+    }
+    my $status = $?;
+    my $rc     = ($status & 127) ? (128 + ($status & 127)) : ($status >> 8);
+    my $stdout = -f $out_f ? read_text($out_f) : '';
+    my $stderr = -f $err_f ? read_text($err_f) : '';
+    if ($opt{check} && $rc != 0) {
+        die "command failed (rc=$rc): @$cmd\nSTDOUT:\n$stdout\nSTDERR:\n$stderr\n";
+    }
+    return { rc => $rc, stdout => $stdout, stderr => $stderr };
+}
+
+sub assert_true {
+    my ($cond, $msg) = @_;
+    die "Assertion failed: " . ($msg // 'expected true') . "\n" unless $cond;
+}
+
+sub assert_eq {
+    my ($got, $want, $msg) = @_;
+    if (!defined($got) || !defined($want) || $got ne $want) {
+        my $g = defined($got)  ? "'$got'"  : 'undef';
+        my $w = defined($want) ? "'$want'" : 'undef';
+        die "Assertion failed: expected $w, got $g" . (defined($msg) ? "\n$msg" : '') . "\n";
+    }
+}
+
+sub assert_num_eq {
+    my ($got, $want, $msg) = @_;
+    if (!defined($got) || $got != $want) {
+        die "Assertion failed: expected $want, got " . (defined($got) ? $got : 'undef')
+          . (defined($msg) ? "\n$msg" : '') . "\n";
+    }
+}
+
+sub assert_in {
+    my ($needle, $haystack, $msg) = @_;
+    if (index($haystack // '', $needle) < 0) {
+        die "Assertion failed: expected substring '$needle' not found"
+          . (defined($msg) ? " ($msg)" : '') . "\n--- OUTPUT ---\n" . ($haystack // '') . "\n";
+    }
+}
+
+sub assert_not_in {
+    my ($needle, $haystack, $msg) = @_;
+    if (index($haystack // '', $needle) >= 0) {
+        die "Assertion failed: unexpected substring '$needle' found"
+          . (defined($msg) ? " ($msg)" : '') . "\n--- OUTPUT ---\n" . ($haystack // '') . "\n";
+    }
+}
+
+sub assert_regex {
+    my ($text, $re, $msg) = @_;
+    if (($text // '') !~ $re) {
+        die "Assertion failed: '$text' did not match $re" . (defined($msg) ? " ($msg)" : '') . "\n";
+    }
+}
+
+sub list_dir_names {
+    my ($dir) = @_;
+    opendir my $dh, $dir or die "opendir $dir: $!\n";
+    my @names = sort grep { $_ ne '.' && $_ ne '..' } readdir($dh);
+    closedir $dh;
+    return join(',', @names);
+}
+
+# --- HelperFixture ---
+sub new_fx {
+    my $base  = tempdir('stage-helpers-XXXXXX', TMPDIR => 1, CLEANUP => 0);
+    push @CLEANUP_DIRS, $base;
+    my $paper = "$base/paper";
+    make_path("$paper/manus");
+    my %env = %ENV;
+    delete $env{$_} for qw(RESEARCH_HOME STAGE_REPOSITORY STAGE_HARNESSES LATEX_ENGINE ANON TEXINPUTS BSTINPUTS);
+    $env{GIT_CONFIG_GLOBAL}   = '/dev/null';
+    $env{GIT_CONFIG_NOSYSTEM} = '1';
+    return { base => $base, paper => $paper, env => \%env };
+}
+
+sub fx_write {
+    my ($fx, $rel, $text) = @_;
+    return write_text("$fx->{paper}/$rel", $text);
+}
+
+sub fx_write_bytes {
+    my ($fx, $rel, $bytes) = @_;
+    return write_bytes("$fx->{paper}/$rel", $bytes);
+}
+
+sub fx_run_pl {
+    my ($fx, $script, $args_ref, %extra) = @_;
+    return run_proc(
+        cmd     => [$PERL_BIN, $script, @$args_ref],
+        cwd     => $extra{cwd}     // $fx->{paper},
+        env     => $extra{env}     // $fx->{env},
+        timeout => $extra{timeout} // 120,
+    );
+}
+
+sub fx_git {
+    my ($fx, $args_ref, %extra) = @_;
+    my $res = run_proc(
+        cmd => [
+            'git', '-c', 'core.hooksPath=/dev/null',
+            '-c', 'user.name=STAGE Test',
+            '-c', 'user.email=test@example.invalid',
+            @$args_ref,
+        ],
+        cwd     => $extra{cwd} // $fx->{paper},
+        env     => $fx->{env},
+        timeout => 30,
+        check   => 1,
+    );
+    (my $out = $res->{stdout}) =~ s/^\s+|\s+$//g;
+    return $out;
+}
+
+sub fx_make_stub_bin {
+    my ($fx, $name, $body) = @_;
+    my $bindir = "$fx->{base}/stubbin";
+    make_path($bindir);
+    my $stub = "$bindir/$name";
+    write_text($stub, "#!/usr/bin/env bash\n$body");
+    chmod 0755, $stub;
+    return $bindir;
+}
+
+# =====================================================================
+# 1. CiteCheckTests
+# =====================================================================
+sub seed_clean_cite_repo {
+    my ($fx) = @_;
+    fx_write($fx, 'manus/main.tex', "\\documentclass{stys/stage}\n\\input{secs/01_intro}\n\\input{secs/02_related}\n");
+    fx_write($fx, 'manus/secs/01_intro.tex', <<'TEX');
+% \cite{commented_ghost}
+Vision encoders \citep[see][p.~3]{2021_CLIP_Radford, 2023_SAM_Kirillov} work well.
+Line break \\cite{not_a_citation} stays literal, while 50\% \citet*{2021_CLIP_Radford} is cited.
+\nocite{2022_Mask_Cheng}
+\nocite{*}
+\input{tabs/01_compare}
+TEX
+    fx_write($fx, 'manus/secs/02_related.tex',
+        "Multiline citation \\citealt{\n  2023_SAM_Kirillov,\n  2024_Imported_Doe\n} builds on masks.\n");
+    fx_write($fx, 'manus/tabs/01_compare.tex',
+        "\\begin{table}\\caption{Compared with \\citeauthor{2021_CLIP_Radford}.}\\label{tab:cmp}\\end{table}\n");
+    fx_write($fx, 'manus/stys/stage.sty', "% \\cite{should_never_scan}\n\\newcommand{\\foo}{\\cite{sty_ghost}}\n");
+    fx_write($fx, 'manus/bibs/reference.bib', <<'BIB');
+@string{icml = {ICML}}
+@preamble{"ok"}
+@comment{ignored entry}
+@inproceedings{2021_CLIP_Radford,
+  author = {Alec Radford},
+  title = {Learning Transferable Visual Models},
+  booktitle = icml,
+  year = {2021},
+  doi = {10.1000/clip}
+}
+@inproceedings{2023_SAM_Kirillov,
+  author = {Alexander Kirillov},
+  title = {Segment Anything},
+  booktitle = {ICCV},
+  year = {2023},
+  doi = {10.1000/sam}
+}
+@article{2022_Mask_Cheng,
+  author = {Bowen Cheng},
+  title = {Mask2Former},
+  journal = {CVPR},
+  year = {2022}
+}
+@inproceedings{2024_Imported_Doe,
+  author = {Jane Doe},
+  title = {Imported Method},
+  booktitle = {NeurIPS},
+  year = {2024}
+}
+BIB
+    fx_write($fx, 'notes/refs/refs_index.md',
+        "---\nupdated: 2026-08-01\n---\n"
+      . "## 2. Papers with notes\n"
+      . "| Citekey | Note | Venue | Why | Depth | Score | Model |\n"
+      . "| --- | --- | --- | --- | --- | --- | --- |\n"
+      . "| `2021_CLIP_Radford` | [CLIP.md](CLIP.md) | ICML 2021 | baseline | — | 9.5 | m |\n");
+    fx_write($fx, 'notes/refs/CLIP.md', "---\ntitle: CLIP\nbibkey: 2021_CLIP_Radford\n---\n## Citable facts\n- Zero-shot.\n");
+    fx_write($fx, 'notes/refs/SAM.md',  "---\ntitle: SAM\nbibkey: 2023_SAM_Kirillov\n---\n## Citable facts\n- Prompts.\n");
+    my $imp = fx_write($fx, 'mates/proj/metds/refs/Imported.md',
+        "---\ntitle: Imported\nbibkey: 2024_Imported_Doe\ndepth: method-and-results\n---\n## Citable facts\n- Fact.\n");
+    my $imp_sha = sha256_hex(read_bytes($imp));
+    fx_write($fx, 'mates/MANIFEST.md', "# Manifest\n\n## proj/metds/refs/Imported.md\n- source-type: star\n- sha256: $imp_sha\n");
+}
+
+sub cite_test_clean_scan_and_resolution_paths {
+    my $fx = new_fx();
+    seed_clean_cite_repo($fx);
+    my $res = fx_run_pl($fx, $CITE_CHECK, ['scan']);
+    assert_num_eq($res->{rc}, 0, $res->{stdout} . $res->{stderr});
+    assert_in('2021_CLIP_Radford (note=notes/refs/CLIP.md | origin=notes/refs (refs_index) | depth=native)', $res->{stdout});
+    assert_in('2023_SAM_Kirillov (note=notes/refs/SAM.md | origin=notes/refs (frontmatter) | depth=native)', $res->{stdout});
+    assert_in('2024_Imported_Doe (note=mates/proj/metds/refs/Imported.md | origin=mates (MANIFEST-registered) | depth=method-and-results)', $res->{stdout});
+    assert_in('4 cited key(s), 4 bib entry/entries, 0 undefined, 0 uncited', $res->{stdout});
+    assert_not_in('commented_ghost', $res->{stdout});
+    assert_not_in('### not_a_citation', $res->{stdout});
+    assert_not_in('- not_a_citation', $res->{stdout});
+    assert_not_in('sty_ghost', $res->{stdout});
+    assert_in('\nocite{*}', $res->{stdout});
+}
+
+sub cite_test_multiline_comment_in_cite_paren_bib_and_ref_scoping {
+    my $fx = new_fx();
+    fx_write($fx, 'manus/secs/01_intro.tex', "See \\tabref{tab:res}.\n");
+    fx_write($fx, 'manus/tabs/01_res.tex',
+        "\\begin{table}\\label{tab:res}\\caption{Uses \\citep[see\n"
+      . "  also][p.~2]{paren_key, % ignored_mid_cite\n"
+      . "  concat_key}.}\\end{table}\n");
+    fx_write($fx, 'manus/bibs/reference.bib', <<'BIB');
+@string{cvpr = {CVPR}}
+@inproceedings(paren_key,
+  author = {Ada},
+  title = {Paren Delimited},
+  booktitle = cvpr # " Workshop",
+  year = 2025
+)
+@article{concat_key,
+  author = {Ben},
+  title = {Concat Title},
+  journal = {JMLR},
+  year = {2024}
+}
+BIB
+    fx_write($fx, 'notes/refs/Paren.md',  "---\nbibkey: paren_key\n---\n");
+    fx_write($fx, 'notes/refs/Concat.md', "---\nbibkey: concat_key\n---\n");
+    my $res = fx_run_pl($fx, $CITE_CHECK, ['scan', '--section', 'manus/secs/01_intro.tex']);
+    assert_num_eq($res->{rc}, 0, $res->{stdout} . $res->{stderr});
+    assert_in('### paren_key', $res->{stdout});
+    assert_in('### concat_key', $res->{stdout});
+    assert_not_in('ignored_mid_cite', $res->{stdout});
+}
+
+sub cite_test_unclosed_bib_broken_index_and_unreadable_dir {
+    my $fx = new_fx();
+    fx_write($fx, 'manus/secs/01_intro.tex', "Ref \\cite{good_k}.\n");
+    fx_write($fx, 'manus/bibs/reference.bib', "\@article{good_k, author={A}, title={T}, journal={J}, year={2024}\n");
+    fx_write($fx, 'notes/refs/refs_index.md', "| Citekey | Note |\n|---|---|\n| `good_k` | [Missing.md](Missing.md) |\n");
+    my $res = fx_run_pl($fx, $CITE_CHECK, ['scan']);
+    assert_num_eq($res->{rc}, 2, $res->{stdout} . $res->{stderr});
+    assert_in('[parse-error]', $res->{stdout});
+    assert_in('[broken-note-link]', $res->{stdout});
+
+    if ($> != 0) {
+        my $locked = "$fx->{paper}/manus/secs/locked";
+        make_path($locked);
+        chmod 0, $locked;
+        push @CLEANUP_CHMODS, $locked;
+        my $r_lock = fx_run_pl($fx, $CITE_CHECK, ['snapshot']);
+        chmod 0755, $locked;
+        assert_num_eq($r_lock->{rc}, 1, $r_lock->{stdout} . $r_lock->{stderr});
+        assert_not_in('Traceback', $r_lock->{stderr});
+    }
+}
+
+sub cite_test_unregistered_mates_note_ignored_until_registered {
+    my $fx = new_fx();
+    seed_clean_cite_repo($fx);
+    fx_write($fx, 'mates/MANIFEST.md', "# Manifest\n");
+    my $res = fx_run_pl($fx, $CITE_CHECK, ['scan']);
+    assert_num_eq($res->{rc}, 2, $res->{stdout} . $res->{stderr});
+    assert_in('2024_Imported_Doe (note=MISSING | depth=none)', $res->{stdout});
+}
+
+sub cite_test_shallow_depth_and_section_scope {
+    my $fx = new_fx();
+    seed_clean_cite_repo($fx);
+    fx_write($fx, 'notes/refs/SAM.md', "---\ntitle: SAM\nbibkey: 2023_SAM_Kirillov\ndepth: abstract-and-intro\n---\n");
+    fx_write($fx, 'manus/secs/01_intro.tex', "Undefined \\cite{missing_in_intro} here.\n\\cite{2021_CLIP_Radford}\n");
+    my $res = fx_run_pl($fx, $CITE_CHECK, ['scan', '--section', 'manus/secs/02_related.tex']);
+    assert_num_eq($res->{rc}, 2, $res->{stdout} . $res->{stderr});
+    assert_in('- missing_in_intro: manus/secs/01_intro.tex:1', $res->{stdout});
+    assert_in('depth=abstract-and-intro', $res->{stdout});
+    assert_not_in('### 2021_CLIP_Radford', $res->{stdout});
+}
+
+sub cite_test_bib_hygiene_defects {
+    my $fx = new_fx();
+    fx_write($fx, 'manus/secs/01_intro.tex', "See \\cite{dup_key, arx2025, undef_key}.\n");
+    fx_write($fx, 'manus/bibs/reference.bib', <<'BIB');
+% src: https://api.crossref.org/works/1?mailto=a@b.com
+@article{dup_key,
+  author = {Alice},
+  title = {Exact Same Title!},
+  year = {2024},
+  doi = {https://doi.org/10.1000/ABC}
+}
+@article{dup_key,
+  author = {Alice},
+  title = {Exact {Same} Title},
+  journal = {TPAMI},
+  year = {2024},
+  doi = {10.1000/abc}
+}
+@misc{arx2025,
+  author = {Bob},
+  title = {Preprint Paper},
+  year = {2025},
+  eprint = {2501.00001},
+  archivePrefix = {arXiv}
+}
+@inproceedings{uncited_entry,
+  author = {Carol},
+  title = {Unused Work},
+  booktitle = {CVPR},
+  year = {2023}
+}
+%% Needs manual check — 1 paper
+% "Preprint Paper" — overlaps active entry
+BIB
+    my $res = fx_run_pl($fx, $CITE_CHECK, ['scan']);
+    assert_num_eq($res->{rc}, 2, $res->{stdout} . $res->{stderr});
+    for my $m (
+        '- undef_key:',
+        '- uncited_entry',
+        '[duplicate-key] dup_key',
+        '[duplicate-title]',
+        '[duplicate-doi]',
+        '[missing-required-fields] dup_key',
+        '[at-in-comment]',
+        '[manual-check-overlap]',
+        '- arx2025 (@misc',
+    ) {
+        assert_in($m, $res->{stdout});
+    }
+}
+
+sub cite_test_snapshot_and_check_protocol_with_has_current_all {
+    my $fx = new_fx();
+    seed_clean_cite_repo($fx);
+    my $snap = fx_run_pl($fx, $CITE_CHECK, ['snapshot']);
+    assert_num_eq($snap->{rc}, 0, $snap->{stdout} . $snap->{stderr});
+    (my $digest_line = $snap->{stdout}) =~ s/\s+\z//;
+    assert_regex($digest_line, qr/^inputs_sha256: v1:[0-9a-f]{64}$/);
+
+    my $r_cur    = fx_write($fx, 'wkdrs/reports/CITES_2026-08-02.md', "---  \nscope: all  # whole manuscript\n$digest_line  # generated\n---\t \nOK\n");
+    my $r_stale  = fx_write($fx, 'wkdrs/reports/CITES_2026-08-01.md', "---\nscope: all\ninputs_sha256: v1:" . ('0' x 64) . "\n---\nOld\n");
+    my $r_legacy = fx_write($fx, 'wkdrs/reports/CITES_2026-07-01.md', "---\nscope: all\n---\nLegacy\n");
+
+    my $chk1 = fx_run_pl($fx, $CITE_CHECK, ['check', $r_cur]);
+    assert_num_eq($chk1->{rc}, 0, $chk1->{stdout} . $chk1->{stderr});
+
+    my $chk_all = fx_run_pl($fx, $CITE_CHECK, ['check', '--has-current-all']);
+    assert_num_eq($chk_all->{rc}, 0, $chk_all->{stdout} . $chk_all->{stderr});
+    assert_in('has-current-all: yes', $chk_all->{stdout});
+
+    write_text($r_cur, "---\nscope: 02_related\n$digest_line\n---\n");
+    my $chk_partial = fx_run_pl($fx, $CITE_CHECK, ['check', '--has-current-all']);
+    assert_num_eq($chk_partial->{rc}, 2, $chk_partial->{stdout} . $chk_partial->{stderr});
+    assert_in('has-current-all: no', $chk_partial->{stdout});
+
+    write_text($r_cur, "---\nscope: all\n$digest_line\n---\n");
+    unlink $r_stale;
+    unlink $r_legacy;
+    my $imp = "$fx->{paper}/mates/proj/metds/refs/Imported.md";
+    my @st  = stat($imp);
+    write_text($imp, "---\nbibkey: 2024_Imported_Doe\n---\nChanged!\n");
+    utime($st[8], $st[9], $imp);
+    my $chk_mut = fx_run_pl($fx, $CITE_CHECK, ['check']);
+    assert_num_eq($chk_mut->{rc}, 2, $chk_mut->{stdout} . $chk_mut->{stderr});
+    assert_in(': stale', $chk_mut->{stdout});
+}
+
+sub cite_test_fifo_and_manifest_traversal_fail_fast {
+    my $fx = new_fx();
+    seed_clean_cite_repo($fx);
+    my $bib = "$fx->{paper}/manus/bibs/reference.bib";
+    unlink $bib;
+    mkfifo($bib, 0600) or die "mkfifo: $!\n";
+    my $res = fx_run_pl($fx, $CITE_CHECK, ['scan']);
+    assert_num_eq($res->{rc}, 1, $res->{stdout} . $res->{stderr});
+    unlink $bib;
+    write_text($bib, '');
+    fx_write($fx, 'mates/MANIFEST.md', "# Manifest\n\n## ../escape.md\n- sha256: deadbeef\n");
+    my $snap = fx_run_pl($fx, $CITE_CHECK, ['snapshot']);
+    assert_num_eq($snap->{rc}, 1, $snap->{stdout} . $snap->{stderr});
+}
+
+# =====================================================================
+# 2. CheckConservationTests
+# =====================================================================
+sub cons_test_conserved_prose_edit_and_cite_form_swap {
+    my $fx = new_fx();
+    my $before = fx_write($fx, 'manus/secs/01_intro.tex', <<'TEX');
+% src: mates/exp/res.md#tab1
+Our method achieves 54.6 mIoU (+1.3) at \$5 cost with $x_i + 1$ as in \citep{2021_CLIP_Radford}.
+See \figref{fig:arch} and \algref{alg:train}{ln:step} for details \todo{add runtime}.
+\begin{equation*}
+y = W x + b \label{eq:lin}
+\end{equation*}
+TEX
+    my $after = fx_write($fx, 'manus/secs/01_intro_after.tex', <<'TEX');
+Details appear in \figref{fig:arch} and \algref{alg:train}{ln:step} \todo{add runtime}.
+% src: mates/exp/res.md#tab1
+Following \citet{2021_CLIP_Radford}, our approach reaches 54.6 mIoU (+1.3) for \$5 using $x_i + 1$.
+\begin{equation*}
+y = W x + b \label{eq:lin}
+\end{equation*}
+TEX
+    my $res = fx_run_pl($fx, $CONSERVATION, [$before, $after]);
+    assert_num_eq($res->{rc}, 0, $res->{stdout} . $res->{stderr});
+}
+
+sub cons_test_detects_each_protected_violation {
+    my $fx = new_fx();
+    my $base_tex = <<'TEX';
+% src: mates/exp/res.md#tab1
+We reach 54.6 mIoU using $x + 1$ and \[a = b\] in \citep{k1}, \ref{sec:m}, \algref{alg:a}{ln:1}.
+\begin{align*} z &= 2 \label{eq:z} \end{align*}
+Pending \todo{import delta}.
+TEX
+    my @cases = (
+        ['numeric',       sub { my $s = shift; $s =~ s/54\.6/54.7/; $s },                                      'numeric tokens'],
+        ['inline-math',   sub { my $s = shift; $s =~ s/\$x \+ 1\$/\$x + 2\$/; $s },                            'math spans'],
+        ['bracket-math',  sub { my $s = shift; $s =~ s/\\\[a = b\\\]/\\[a = c\\]/; $s },                       'math spans'],
+        ['align-math',    sub { my $s = shift; $s =~ s/z &= 2/z &= 3/; $s },                                   'math spans'],
+        ['cite-key',      sub { my $s = shift; $s =~ s/\\citep\{k1\}/\\citep{k2}/; $s },                       'citation/ref/label keys'],
+        ['cite-page-opt', sub { my $s = shift; $s =~ s/\\citep\{k1\}/\\citep[p.~12]{k1}/; $s },                'numeric tokens'],
+        ['ref-key',       sub { my $s = shift; $s =~ s/\\ref\{sec:m\}/\\ref{sec:n}/; $s },                     'citation/ref/label keys'],
+        ['algref-line',   sub { my $s = shift; $s =~ s/\\algref\{alg:a\}\{ln:1\}/\\algref{alg:a}{ln:2}/; $s }, 'citation/ref/label keys'],
+        ['label-key',     sub { my $s = shift; $s =~ s/\\label\{eq:z\}/\\label{eq:w}/; $s },                   'citation/ref/label keys'],
+        ['src-comment',   sub { my $s = shift; $s =~ s/#tab1/#tab2/; $s },                                     '% src: comment lines'],
+        ['todo-arg',      sub { my $s = shift; $s =~ s/import delta/import gain/; $s },                        '\todo{...} markers'],
+    );
+    my $b = fx_write($fx, 'before.tex', $base_tex);
+    for my $c (@cases) {
+        my ($name, $mut_fn, $expected) = @$c;
+        my $a   = fx_write($fx, "after_$name.tex", $mut_fn->($base_tex));
+        my $res = fx_run_pl($fx, $CONSERVATION, [$b, $a]);
+        assert_num_eq($res->{rc}, 2, "case=$name " . $res->{stdout} . $res->{stderr});
+        assert_in($expected, $res->{stdout}, "case=$name");
+    }
+}
+
+sub cons_test_float_non_caption_byte_identity {
+    my $fx = new_fx();
+    my $table_before = <<'TEX';
+\begin{table}[t]
+\caption{Main results.
+% src: mates/exp/res.md#t1
+Our method gets 54.6 mIoU.}
+\label{tab:main}
+\begin{tabular}{lc}
+OVSeg & 53.3 \\ % src: mates/exp/res.md#t1
+Ours & 54.6 \\[2pt] % src: mates/exp/res.md#t1
+\end{tabular}
+\end{table}
+TEX
+    (my $table_caption_edit = $table_before) =~ s/Our method gets 54\.6 mIoU\./Our model attains 54.6 mIoU./;
+    (my $table_body_edit    = $table_before) =~ s/OVSeg & 53\.3/OV-Seg & 53.3/;
+
+    my $p_orig = fx_write($fx, 'manus/tabs/04_main.tex',     $table_before);
+    my $p_ok   = fx_write($fx, 'manus/tabs/04_main_ok.tex',  $table_caption_edit);
+    my $p_bad  = fx_write($fx, 'manus/tabs/04_main_bad.tex', $table_body_edit);
+
+    my $ok = fx_run_pl($fx, $CONSERVATION, [$p_orig, $p_ok]);
+    assert_num_eq($ok->{rc}, 0, $ok->{stdout} . $ok->{stderr});
+
+    my $bad = fx_run_pl($fx, $CONSERVATION, [$p_orig, $p_bad]);
+    assert_num_eq($bad->{rc}, 2, $bad->{stdout} . $bad->{stderr});
+    assert_in('non-\caption lines are not byte-identical', $bad->{stdout});
+}
+
+sub cons_test_git_mode {
+    my $fx = new_fx();
+    fx_git($fx, ['init', '-q']);
+    my $sec = fx_write($fx, 'manus/secs/01_intro.tex', "We achieve 54.6 mIoU \\citep{k1}.\n");
+    my $tab = fx_write($fx, 'manus/tabs/04_main.tex', "\\begin{table}\\caption{Gain is 1.2.}\\label{tab:m}\nA & 1.2 \\\\\n\\end{table}\n");
+    fx_git($fx, ['add', '--', 'manus/secs/01_intro.tex', 'manus/tabs/04_main.tex']);
+    fx_git($fx, ['commit', '-qm', 'init']);
+
+    write_text($sec, "Our approach achieves 54.6 mIoU \\citet{k1}.\n");
+    my $ok = fx_run_pl($fx, $CONSERVATION, ['--git']);
+    assert_num_eq($ok->{rc}, 0, $ok->{stdout} . $ok->{stderr});
+
+    write_text($tab, "\\begin{table}\\caption{Gain is 1.2.}\\label{tab:m}\nB & 1.2 \\\\\n\\end{table}\n");
+    my $bad = fx_run_pl($fx, $CONSERVATION, ['--git']);
+    assert_num_eq($bad->{rc}, 2, $bad->{stdout} . $bad->{stderr});
+    assert_in('manus/tabs/04_main.tex', $bad->{stdout});
+}
+
+sub cons_test_duplicate_number_deletion_and_fig_caption {
+    my $fx     = new_fx();
+    my $b      = fx_write($fx, 'b.tex', "Scores are 54.6 and 54.6 on ResNet-50 across 10--20 runs.\n");
+    my $a_drop = fx_write($fx, 'a_drop.tex', "Score is 54.6 on ResNet-50 across 10--20 runs.\n");
+    my $r1     = fx_run_pl($fx, $CONSERVATION, [$b, $a_drop]);
+    assert_num_eq($r1->{rc}, 2, $r1->{stdout} . $r1->{stderr});
+    assert_in('- 54.6', $r1->{stdout});
+
+    my $a_rn = fx_write($fx, 'a_rn.tex', "Scores are 54.6 and 54.6 on ResNet-101 across 10--20 runs.\n");
+    my $r2   = fx_run_pl($fx, $CONSERVATION, [$b, $a_rn]);
+    assert_num_eq($r2->{rc}, 2, $r2->{stdout} . $r2->{stderr});
+    assert_in('- 50', $r2->{stdout});
+    assert_in('+ 101', $r2->{stdout});
+
+    my $fig_b = fx_write($fx, 'manus/figs/03_arch.tex',
+        "\\begin{figure}[t]\n\\includegraphics[width=\\linewidth]{figs/srcs/03_arch}\n"
+      . "\\caption[Short]{Original caption with 3 layers.}\\label{fig:arch}\n\\end{figure}\n");
+    my $fig_ok = fx_write($fx, 'manus/figs/03_arch_ok.tex',
+        "\\begin{figure}[t]\n\\includegraphics[width=\\linewidth]{figs/srcs/03_arch}\n"
+      . "\\caption[Brief]{Polished caption with 3 layers.}\\label{fig:arch}\n\\end{figure}\n");
+    my $fig_bad = fx_write($fx, 'manus/figs/03_arch_bad.tex',
+        "\\begin{figure}[t]\n\\includegraphics[width=0.9\\linewidth]{figs/srcs/03_arch}\n"
+      . "\\caption[Short]{Original caption with 3 layers.}\\label{fig:arch}\n\\end{figure}\n");
+    assert_num_eq(fx_run_pl($fx, $CONSERVATION, [$fig_b, $fig_ok])->{rc}, 0);
+    assert_num_eq(fx_run_pl($fx, $CONSERVATION, [$fig_b, $fig_bad])->{rc}, 2);
+}
+
+sub cons_test_fifo_input_exits_1 {
+    my $fx   = new_fx();
+    my $fifo = "$fx->{paper}/p.tex";
+    mkfifo($fifo, 0600) or die "mkfifo: $!\n";
+    my $a   = fx_write($fx, 'a.tex', "Clean.\n");
+    my $res = fx_run_pl($fx, $CONSERVATION, [$fifo, $a]);
+    assert_num_eq($res->{rc}, 1, $res->{stdout} . $res->{stderr});
+}
+
+# =====================================================================
+# 3. StyleMetricsTests
+# =====================================================================
+sub style_test_all_six_bugs_fixed {
+    my $fx = new_fx();
+    fx_write($fx, 'notes/style.md', <<'MD');
+---
+updated: 2026-08-01
+source: preset:terse
+---
+## Dials
+| Dial | Setting | Notes |
+|---|---|---|
+| sentence length | short | |
+| voice | active, first-person plural | |
+
+## Never
+| Never | Use instead |
+|---|---|
+| Never before | rarely |
+| novel | drop |
+| delve into | examine |
+MD
+    fx_write($fx, 'notes/notation.md', <<'MD');
+---
+updated: 2026-08-01
+---
+## Terminology canon
+| Use | Never | Notes |
+|---|---|---|
+| bounding box | bbox, bounding-box | |
+MD
+    my $sec1 = fx_write($fx, 'manus/secs/01_intro.tex', <<'TEX');
+% \parahead{Commented} \begin{itemize} \begin{equation} delve into bbox Never before
+\parahead{Setup.} We train models fast.
+\item Our loss improves recall.
+The value $a + b + c + d = e$ matches \citep{us2024_NovelNet_Lee} in \label{sec:novel}.
+However, it seems this works.
+TEX
+    my $sec2 = fx_write($fx, 'manus/secs/02_method.tex',
+        "Never before has a bbox looked so novel.\n\\begin{equation}\nx = 1\n\\end{equation}\n");
+
+    my $r1 = fx_run_pl($fx, $STYLE_METRICS, [$sec1]);
+    assert_num_eq($r1->{rc}, 0, $r1->{stdout} . $r1->{stderr});
+    assert_in('Prose lines measured: 4', $r1->{stdout});
+    assert_in('50.0 per 100 sentences (2/4 we/our/us)', $r1->{stdout});
+    assert_in('25.0 per 100 sentences (1/4 hedged sentences)', $r1->{stdout});
+    assert_in('25.0 per 100 sentences (1/4 explicit connectives', $r1->{stdout});
+    assert_in('\parahead=1, lists=0', $r1->{stdout});
+    assert_in('not measured per page — scoped run', $r1->{stdout});
+
+    my $bindir = fx_make_stub_bin($fx, 'pdfinfo', "echo \"Pages:          2\"\n");
+    fx_write($fx, 'wkdrs/builds/main.pdf', "%PDF-1.4\n");
+    my %env = (%{ $fx->{env} }, PATH => "$bindir:" . ($fx->{env}{PATH} // ''));
+    my $r_all = fx_run_pl($fx, $STYLE_METRICS, [], env => \%env);
+    assert_num_eq($r_all->{rc}, 2, $r_all->{stdout} . $r_all->{stderr});
+    assert_in('"Never before"', $r_all->{stdout});
+    assert_in('"novel"', $r_all->{stdout});
+    assert_in('"bbox"', $r_all->{stdout});
+    assert_in('0.50 per page (1 display-math env(s) / 2 page(s)', $r_all->{stdout});
+    assert_not_in('"delve into"', $r_all->{stdout});
+    my (undef, $never_part) = split /## Never violations/, $r_all->{stdout}, 2;
+    assert_not_in('01_intro.tex', $never_part);
+    assert_true(-e $sec2);
+}
+
+sub style_test_missing_pdf_degrades_cleanly_and_missing_explicit_style_errors {
+    my $fx = new_fx();
+    fx_write($fx, 'manus/secs/01_intro.tex', "Simple direct sentence.\n");
+    my $r = fx_run_pl($fx, $STYLE_METRICS, []);
+    assert_num_eq($r->{rc}, 0, $r->{stdout} . $r->{stderr});
+    assert_in('not measured — PDF not found', $r->{stdout});
+
+    my $bad = fx_run_pl($fx, $STYLE_METRICS, ['--style', 'notes/no_such_style.md']);
+    assert_num_eq($bad->{rc}, 1, $bad->{stdout} . $bad->{stderr});
+}
+
+sub style_test_skeleton_zero_prose_display_math_and_fifo {
+    my $fx = new_fx();
+    my $skel = fx_write($fx, 'manus/secs/01_skel.tex', <<'TEX');
+\section{Introduction}
+\todo{Draft intro.}
+\[ a + b = c \]
+$$ d = e $$
+\begin{itemize}\end{itemize}
+\begin{enumerate}\end{enumerate}
+TEX
+    my $r = fx_run_pl($fx, $STYLE_METRICS, [$skel]);
+    assert_num_eq($r->{rc}, 0, $r->{stdout} . $r->{stderr});
+    assert_in('not measured — 0 prose lines', $r->{stdout});
+    assert_in('lists=2 (itemize=1, enumerate=1)', $r->{stdout});
+    assert_in('2 display-math env(s)', $r->{stdout});
+
+    my $ml   = fx_write($fx, 'manus/secs/02_multiline_math.tex', "One real sentence here.\n\$\$\nx + y = z\n\$\$\n");
+    my $r_ml = fx_run_pl($fx, $STYLE_METRICS, [$ml]);
+    assert_num_eq($r_ml->{rc}, 0, $r_ml->{stdout} . $r_ml->{stderr});
+    assert_in('Prose lines measured: 1', $r_ml->{stdout});
+    assert_in('1 display-math env(s)', $r_ml->{stdout});
+
+    my $fifo = "$fx->{paper}/manus/secs/02_fifo.tex";
+    mkfifo($fifo, 0600) or die "mkfifo: $!\n";
+    my $rf = fx_run_pl($fx, $STYLE_METRICS, [$fifo]);
+    assert_num_eq($rf->{rc}, 1, $rf->{stdout} . $rf->{stderr});
+}
+
+# =====================================================================
+# 4. AuditFigsTests
+# =====================================================================
+sub seed_clean_figs {
+    my ($fx) = @_;
+    my $ev      = fx_write($fx, 'mates/exp/results.md', "# Results\nmIoU: 54.6\n");
+    my $ev_sha  = sha256_hex(read_bytes($ev));
+    my $imp_fig = fx_write_bytes($fx, 'mates/exp/ext_plot.pdf', "%PDF-1.4 ext\n");
+    my $imp_sha = sha256_hex(read_bytes($imp_fig));
+    fx_write($fx, 'mates/MANIFEST.md',
+        "# Manifest\n\n## exp/results.md\n- sha256: $ev_sha\n\n## exp/ext_plot.pdf\n- sha256: $imp_sha\n");
+
+    my $pptx = fx_write_bytes($fx, 'manus/figs/srcs/00_teaser.pptx', 'PK-pptx-v1');
+    my $pdf1 = fx_write_bytes($fx, 'manus/figs/srcs/00_teaser.pdf',  '%PDF-1.4 teaser');
+    fx_write($fx, 'manus/figs/srcs/00_teaser.sources.md', "- Headline bar: % src: mates/exp/results.md#main sha256: $ev_sha\n");
+    fx_write($fx, 'manus/figs/srcs/00_teaser.render.yml',
+        "source_sha256: " . sha256_hex(read_bytes($pptx)) . "\n"
+      . "output_sha256: " . sha256_hex(read_bytes($pdf1)) . "\n"
+      . "renderer: soffice\nrendered: 2026-08-01\n");
+    fx_write($fx, 'manus/figs/00_teaser.tex',
+        "\\begin{figure}[htb]\n\\includegraphics{figs/srcs/00_teaser}\n% src: mates/exp/results.md#main\n\\caption{Teaser shows 54.6.}\\label{fig:teaser}\n\\end{figure}\n");
+
+    my $py_src = fx_write($fx, 'manus/figs/srcs/03_curve.py', "# src: mates/exp/results.md#curve sha256: $ev_sha\nprint('plot')\n");
+    my $pdf2   = fx_write_bytes($fx, 'manus/figs/srcs/03_curve.pdf', '%PDF-1.4 curve');
+    fx_write($fx, 'manus/figs/srcs/03_curve.render.yml',
+        "source_sha256: " . sha256_hex(read_bytes($py_src)) . "\n"
+      . "output_sha256: " . sha256_hex(read_bytes($pdf2)) . "\n");
+    fx_write($fx, 'manus/figs/03_curve.tex',
+        "\\begin{figure}\\includegraphics{figs/srcs/03_curve}\\caption{Curve.}\\label{fig:curve}\\end{figure}\n");
+
+    fx_write($fx, 'manus/figs/srcs/04_flow.drawio', "<mxfile><!-- src: mates/exp/results.md#flow sha256: $ev_sha --><diagram/></mxfile>\n");
+    fx_write_bytes($fx, 'manus/figs/srcs/04_flow.pdf', '%PDF-1.4 flow');
+    fx_write($fx, 'manus/figs/04_flow.tex',
+        "\\begin{figure}\\includegraphics{figs/srcs/04_flow}\\caption{Flow.}\\label{fig:flow}\\end{figure}\n");
+
+    fx_write_bytes($fx, 'manus/figs/srcs/04_imported.pdf', "%PDF-1.4 ext\n");
+    fx_write($fx, 'manus/figs/04_imported.tex',
+        "\\begin{figure}\\includegraphics{figs/srcs/04_imported}\\caption{Imp.}\\label{fig:imp}\\end{figure}\n");
+
+    fx_write($fx, 'notes/outline.md', <<'MD');
+---
+finalized: 2026-08-01
+---
+## Sections
+| # | File | Title | Budget (pages) | Claims | Status |
+|---|---|---|---|---|---|
+| 03 | 03_method.tex | Method | 2 | C1 | drafted |
+| 04 | 04_experiments.tex | Experiments | 3 | C2 | drafted |
+
+## Figures
+| ID | File | Purpose | Section | Source | Status |
+|---|---|---|---|---|---|
+| F1 | manus/figs/00_teaser.tex | Teaser | main.tex | manus/figs/srcs/00_teaser.pptx | final |
+| F2 | manus/figs/03_curve.tex | Curve | 03_method | manus/figs/srcs/03_curve.py | final |
+| F3 | manus/figs/04_flow.tex | Flow | Experiments | manus/figs/srcs/04_flow.drawio | final |
+| F4 | manus/figs/04_imported.tex | Imported | 04 | mates/exp/ext_plot.pdf | final |
+MD
+    fx_write($fx, 'manus/main.tex', "\\input{figs/00_teaser}\n\\input{secs/03_method}\n\\input{secs/04_experiments}\n");
+    fx_write($fx, 'manus/secs/03_method.tex', "\\input{figs/03_curve}\n");
+    fx_write($fx, 'manus/secs/04_experiments.tex', "\\input{figs/04_flow}\n\\input{figs/04_imported}\n");
+}
+
+sub figs_test_clean_audit {
+    my $fx = new_fx();
+    seed_clean_figs($fx);
+    my $res = fx_run_pl($fx, $AUDIT_FIGS, []);
+    assert_num_eq($res->{rc}, 0, $res->{stdout} . $res->{stderr});
+    assert_in('0 finding(s)', $res->{stdout});
+}
+
+sub figs_test_detects_orphans_hash_mismatches_unplanned_and_key_drift {
+    my $fx = new_fx();
+    seed_clean_figs($fx);
+    fx_write_bytes($fx, 'manus/figs/srcs/03_orphan.pdf', '%PDF-1.4 orphan');
+    fx_write_bytes($fx, 'manus/figs/srcs/00_teaser.pptx', 'PK-pptx-v2-edited');
+    fx_write($fx, 'manus/figs/srcs/03_curve.py', '# src: mates/exp/results.md#curve sha256: ' . ('a' x 64) . "\n");
+    fx_write($fx, 'mates/exp/results.md', "# Results\nmIoU: 99.9\n");
+    fx_write($fx, 'manus/secs/03_method.tex',
+        "\\input{figs/03_curve}\n\\input{figs/04_flow}\n\\input{figs/03_ghost}\n\\includegraphics{figs/srcs/03_orphan}\n");
+    my $outl = "$fx->{paper}/notes/outline.md";
+    write_text($outl, read_text($outl) . "| F5 | manus/figs/03_wrong-sec.tex | Wrong | 04_experiments | manus/figs/srcs/03_wrong-sec.pptx | draft |\n");
+
+    my $res = fx_run_pl($fx, $AUDIT_FIGS, []);
+    assert_num_eq($res->{rc}, 2, $res->{stdout} . $res->{stderr});
+    for my $m (
+        '[orphan-graphic]',
+        '[render-source-hash-mismatch]',
+        '[evidence-sha-mismatch]',
+        '[tampered-evidence]',
+        '[unplanned-input]',
+        '[unplanned-includegraphics]',
+        '[includer-key-mismatch]',
+        '[section-key-mismatch]',
+        '[missing-file]',
+    ) {
+        assert_in($m, $res->{stdout});
+    }
+}
+
+sub figs_test_legacy_leftover_pptx_and_planned_row_ok {
+    my $fx = new_fx();
+    seed_clean_figs($fx);
+    my $outl = "$fx->{paper}/notes/outline.md";
+    write_text($outl, read_text($outl) . "| F5 | manus/figs/03_future.tex | Future | 03_method | manus/figs/srcs/03_future.pptx | planned |\n");
+    assert_num_eq(fx_run_pl($fx, $AUDIT_FIGS, [])->{rc}, 0);
+
+    fx_write_bytes($fx, 'manus/figs/srcs/03_curve.pptx', 'old-pptx');
+    my $res = fx_run_pl($fx, $AUDIT_FIGS, []);
+    assert_num_eq($res->{rc}, 2, $res->{stdout} . $res->{stderr});
+    assert_in('[leftover-pptx]', $res->{stdout});
+    assert_not_in('[render-source-hash-mismatch]', $res->{stdout});
+}
+
+sub figs_test_fifo_exits_1 {
+    my $fx = new_fx();
+    seed_clean_figs($fx);
+    my $fifo = "$fx->{paper}/manus/figs/srcs/03_fifo.pdf";
+    mkfifo($fifo, 0600) or die "mkfifo: $!\n";
+    my $res = fx_run_pl($fx, $AUDIT_FIGS, []);
+    assert_num_eq($res->{rc}, 1, $res->{stdout} . $res->{stderr});
+}
+
+# =====================================================================
+# 5. PosterCheckTests
+# =====================================================================
+sub seed_poster {
+    my ($fx) = @_;
+    my $ev     = fx_write($fx, 'mates/exp/results.md', "mIoU: 54.6\n");
+    my $ev_sha = sha256_hex(read_bytes($ev));
+    fx_write($fx, 'mates/MANIFEST.md', "# Manifest\n\n## exp/results.md\n- sha256: $ev_sha\n");
+    fx_write($fx, 'notes/story.md', "---  \ncycle: cvpr_2027\n---\t\n# Story\n");
+    fx_write_bytes($fx, 'manus/figs/srcs/00_teaser.pdf', "%PDF-1.4 teaser\n");
+    fx_write_bytes($fx, 'manus/figs/srcs/03_arch.png',   "\x89PNG\r\n\x1a\n");
+    fx_write($fx, 'cycls/cvpr_2027/poster/POSTER_PLAN.md',
+        "--- \ncycle: cvpr_2027\nsize: A0\norientation: portrait\nsize_confirmed: 2026-08-01\nlayout: billboard\nstate: drafted\n---  \n## Evidence\n- mates/exp/results.md — sha256: $ev_sha\n");
+    fx_write($fx, 'cycls/cvpr_2027/poster/poster.tex', <<'TEX');
+\documentclass[a0paper, portrait, 25pt]{tikzposter}
+\begin{document}
+\maketitle
+% \todo{commented out is fine}
+\begin{columns}
+  \column{0.46}
+  \block{Takeaway}{
+    % src: mates/exp/results.md#main
+    Our method reaches 54.6 mIoU.
+    \includegraphics[width=0.9\linewidth]{../../../manus/figs/srcs/00_teaser}
+    \includegraphics[width=0.8\linewidth]{../../../manus/figs/srcs/03_arch.png}
+  }
+\end{columns}
+\end{document}
+TEX
+    fx_write($fx, 'wkdrs/builds/poster/poster.pdf', "%PDF-1.4 dummy\n");
+    return $ev_sha;
+}
+
+sub poster_test_clean_poster_with_stub_tools {
+    my $fx = new_fx();
+    seed_poster($fx);
+    my $bindir = fx_make_stub_bin($fx, 'pdfinfo',
+        "echo \"Pages:           1\"\necho \"Page size:       2383.94 x 3370.39 pts (A0)\"\necho \"Page rot:        0\"\n");
+    fx_make_stub_bin($fx, 'pdftotext', <<'SH');
+cat <<'EOF'
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "x">
+<html xmlns="http://www.w3.org/1999/xhtml"><body><doc><page width="2383" height="3370">
+  <word xMin="10" yMin="100" xMax="200" yMax="176">Takeaway</word>
+  <word xMin="10" yMin="200" xMax="80" yMax="228">BodyWord</word>
+  <word xMin="10" yMin="300" xMax="60" yMax="322">Footnote</word>
+</page></doc></body></html>
+EOF
+SH
+    my %env = (%{ $fx->{env} }, PATH => "$bindir:" . ($fx->{env}{PATH} // ''));
+    my $res = fx_run_pl($fx, $POSTER_CHECK, [], env => \%env);
+    assert_num_eq($res->{rc}, 0, $res->{stdout} . $res->{stderr});
+    assert_in("22.00 pt  'Footnote'", $res->{stdout});
+    assert_not_in('<word', $res->{stdout});
+    assert_not_in('<!DOCTYPE', $res->{stdout});
+}
+
+sub poster_test_catches_todo_unsourced_tamper_size_and_legibility {
+    my $fx = new_fx();
+    seed_poster($fx);
+    fx_write($fx, 'mates/exp/results.md', "mIoU: 59.9\n");
+    fx_write($fx, 'cycls/cvpr_2027/poster/poster.tex', <<'TEX');
+\documentclass[a0paper, portrait, 25pt]{tikzposter}
+\begin{document}
+\block{Bad}{
+  Naked gain 12.3 here and \todo{fix me}.
+  \includegraphics{../../../manus/figs/srcs/99_missing}
+}
+\end{document}
+TEX
+    my $bindir = fx_make_stub_bin($fx, 'pdfinfo',
+        "echo \"Pages:           2\"\necho \"Page size:       2000.0 x 3000.0 pts\"\n");
+    fx_make_stub_bin($fx, 'pdftotext', <<'SH');
+cat <<'EOF'
+<html xmlns="http://www.w3.org/1999/xhtml"><body><doc><page width="2000" height="3000">
+  <word xMin="10" yMin="10" xMax="50" yMax="24.5">TinyAxis</word>
+</page></doc></body></html>
+EOF
+SH
+    my %env = (%{ $fx->{env} }, PATH => "$bindir:" . ($fx->{env}{PATH} // ''));
+    my $res = fx_run_pl($fx, $POSTER_CHECK, [], env => \%env);
+    assert_num_eq($res->{rc}, 2, $res->{stdout} . $res->{stderr});
+    for my $m (
+        '[tampered-evidence]',
+        '[evidence-disk-sha-mismatch]',
+        '[todo-found]',
+        '[unsourced-number]',
+        '[missing-poster-graphic]',
+        '[pdf-page-count]',
+        '[pdf-size-mismatch]',
+        '[legibility-below-floor]',
+        "14.50 pt  'TinyAxis'",
+    ) {
+        assert_in($m, $res->{stdout});
+    }
+}
+
+sub poster_test_explicit_cycle_landscape_rotation_and_outlined_pdf {
+    my $fx = new_fx();
+    seed_poster($fx);
+    unlink "$fx->{paper}/notes/story.md";
+    my $plan_p = "$fx->{paper}/cycls/cvpr_2027/poster/POSTER_PLAN.md";
+    my $txt    = read_text($plan_p);
+    $txt =~ s/size: A0/size: 48 x 36 in/;
+    $txt =~ s/orientation: portrait/orientation: landscape/;
+    write_text($plan_p, $txt);
+
+    my $bindir = fx_make_stub_bin($fx, 'pdfinfo',
+        "echo \"Pages:           1\"\necho \"Page size:       2592.0 x 3456.0 pts\"\necho \"Page rot:        90\"\n");
+    fx_make_stub_bin($fx, 'pdftotext', "echo '<html><body><doc><page width=\"3456\" height=\"2592\"></page></doc></body></html>'\n");
+    my %env = (%{ $fx->{env} }, PATH => "$bindir:" . ($fx->{env}{PATH} // ''));
+    my $res = fx_run_pl($fx, $POSTER_CHECK, ['--cycle', 'cvpr_2027'], env => \%env);
+    assert_num_eq($res->{rc}, 0, $res->{stdout} . $res->{stderr});
+    assert_in('DEGRADED: pdftotext -bbox extracted 0 words', $res->{stdout});
+}
+
+sub poster_test_degrades_gracefully_without_pdf_tools {
+    my $fx = new_fx();
+    seed_poster($fx);
+    my %env = (%{ $fx->{env} }, PATH => '/nonexistent-bin-only');
+    my $res = fx_run_pl($fx, $POSTER_CHECK, [], env => \%env);
+    assert_num_eq($res->{rc}, 0, $res->{stdout} . $res->{stderr});
+    assert_in('DEGRADED: pdfinfo not installed', $res->{stdout});
+    assert_in('DEGRADED: pdftotext not installed', $res->{stdout});
+}
+
+sub poster_test_real_compiled_pdf_check {
+    return 'SKIP: pdflatex/pdfinfo/pdftotext required'
+        unless defined(which_exe('pdflatex')) && defined(which_exe('pdfinfo')) && defined(which_exe('pdftotext'));
+    my $fx      = new_fx();
+    seed_poster($fx);
+    my $tmp_tex = "$fx->{base}/real_poster.tex";
+    write_text($tmp_tex, <<'TEX');
+\documentclass{article}
+\usepackage[paperwidth=841mm,paperheight=1189mm]{geometry}
+\pagestyle{empty}
+\begin{document}
+\fontsize{72}{84}\selectfont BigTitle
+\fontsize{12}{14}\selectfont tinyword
+\end{document}
+TEX
+    run_proc(cmd => ['pdflatex', '-interaction=nonstopmode', $tmp_tex], cwd => $fx->{base}, timeout => 60, check => 1);
+    my $res = fx_run_pl($fx, $POSTER_CHECK, ['--pdf', "$fx->{base}/real_poster.pdf"]);
+    assert_num_eq($res->{rc}, 2, $res->{stdout} . $res->{stderr});
+    assert_in('[legibility-below-floor]', $res->{stdout});
+    assert_in('tinyword', $res->{stdout});
+    assert_not_in('[pdf-size-mismatch]', $res->{stdout});
+    assert_not_in('[pdf-page-count]', $res->{stdout});
+}
+
+# =====================================================================
+# 6. PreflightTests
+# =====================================================================
+sub seed_clean_git_repo {
+    my ($fx, $anon) = @_;
+    $anon //= 'true';
+    fx_git($fx, ['init', '-q']);
+    fx_write($fx, '.gitignore', ".env\nwkdrs/\n");
+    fx_write($fx, 'manus/main.tex',
+        "\\documentclass[twocolumn]{stys/stage}\n\\title{Real Paper Title}\n\\author{Alice Smith}\n\\begin{document}\n\\input{secs/01_intro}\n\\end{document}\n");
+    fx_write($fx, 'manus/secs/01_intro.tex', "Intro prose.\n");
+    fx_write($fx, 'notes/story.md', "---  \ncycle: cvpr_2027\n---\t \n# Story\n");
+    fx_write($fx, 'notes/adopt.md', "--- \nadopted: 2026-07-01\nbackfilled: 2026-08-01\n---  \n");
+    fx_write($fx, 'notes/claims.md',
+        "---\nupdated: 2026-08-01\n---\n"
+      . "| ID | Claim | Type | Stated in | Evidence | Status |\n"
+      . "|---|---|---|---|---|---|\n"
+      . "| C1 | Main claim | performance | `01_intro` | `mates/exp/r.md#t1` | verified |\n");
+    my $ev = fx_write($fx, 'mates/exp/r.md', "score: 1.0\n");
+    fx_write($fx, 'mates/MANIFEST.md', "# Manifest\n\n## exp/r.md\n- sha256: " . sha256_hex(read_bytes($ev)) . "\n");
+    fx_write($fx, 'cycls/cvpr_2027/venue.yml', <<'YML');
+venue: CVPR
+year: 2027
+cycle: cvpr_2027
+template: arxiv
+page_limit_main: 8
+references_in_limit: false
+anonymized: true
+response_type: rebuttal
+checklist: none
+confirmed: 2026-08-01
+YML
+    fx_write($fx, 'tasks/cvpr_2027_promises.md', "---\ncycle: cvpr_2027\n---\n- [x] P1 kept\n");
+    fx_write($fx, 'tasks/claims_followups.md',   "---\nupdated: 2026-08-01\n---\n- [x] Fixed\n");
+    fx_write($fx, 'tasks/cites_followups.md',    "---\nupdated: 2026-08-01\n---\n- [x] Fixed\n");
+    fx_write($fx, '.env', "ANON=$anon\nLATEX_ENGINE=pdflatex\n");
+    fx_git($fx, [
+        'add', '--',
+        '.gitignore', 'manus/main.tex', 'manus/secs/01_intro.tex',
+        'notes/story.md', 'notes/adopt.md', 'notes/claims.md',
+        'mates/exp/r.md', 'mates/MANIFEST.md',
+        'cycls/cvpr_2027/venue.yml',
+        'tasks/cvpr_2027_promises.md', 'tasks/claims_followups.md', 'tasks/cites_followups.md',
+    ]);
+    fx_git($fx, ['commit', '-qm', 'clean repo']);
+}
+
+sub preflight_test_gate_clean_review_and_camera {
+    my $fx = new_fx();
+    seed_clean_git_repo($fx, 'true');
+    my $r_rev = fx_run_pl($fx, $PREFLIGHT, ['gate', '--mode', 'review']);
+    assert_num_eq($r_rev->{rc}, 0, $r_rev->{stdout} . $r_rev->{stderr});
+    assert_in('0 blocker(s), 0 soft finding(s)', $r_rev->{stdout});
+
+    fx_write($fx, '.env', "ANON=false\nLATEX_ENGINE=pdflatex\n");
+    my $r_cam = fx_run_pl($fx, $PREFLIGHT, ['gate', '--mode', 'camera']);
+    assert_num_eq($r_cam->{rc}, 0, $r_cam->{stdout} . $r_cam->{stderr});
+}
+
+sub preflight_test_gate_detects_all_blockers_and_soft_findings {
+    my $fx = new_fx();
+    seed_clean_git_repo($fx, 'false');
+    my $today = today_iso();
+    fx_git($fx, ['tag', "freeze/cvpr_2027_$today"]);
+
+    fx_write($fx, 'manus/secs/01_intro.tex', "Dirty edit.\n");
+    fx_write($fx, 'tasks/cvpr_2027_venue.md', "- [ ] V1 pending\n");
+    fx_write($fx, 'cycls/cvpr_2027/venue.yml',
+        "venue: CVPR\npage_limit_main: \nanonymized: true\nresponse_type: response-letter\nchecklist: \nconfirmed: \n");
+    fx_write($fx, 'cycls/cvpr_2027/response/RESPONSE_2026-08-02.md', "---\ncycle: cvpr_2027\nsources: received_r1.md\n---\n");
+    fx_write($fx, 'notes/adopt.md', "---\nadopted: 2026-07-01\nbackfilled:\n---\n");
+    fx_write($fx, 'tasks/cvpr_2027_promises.md', "---\ncycle: cvpr_2027\n---\n- [ ] R1.W1 add ablation\n");
+    fx_write($fx, 'notes/claims.md', <<'MD');
+| ID | Claim | Type | Stated in | Evidence | Status |
+|---|---|---|---|---|---|
+| C1 | Unsourced | performance | `01_intro` | — | unsourced |
+| C2 | Weakened | performance | `01_intro` | `mates/exp/r.md` | weakened |
+| C3 | Dropped | factual | `01_intro` | `mates/exp/r.md` | dropped |
+| C4 | Drafted | performance | `01_intro` | `mates/exp/r.md` | drafted |
+MD
+    fx_write($fx, 'tasks/claims_followups.md',
+        "- [ ] manus/secs/01_intro.tex:5 naked value (unsourced)\n"
+      . "- [ ] manus/tabs/04_main.tex:3 54.6 vs 54.3 (mismatched)\n");
+    fx_write($fx, 'tasks/cites_followups.md', "- [ ] missing note for 2021_CLIP_Radford\n");
+
+    my $res = fx_run_pl($fx, $PREFLIGHT, ['gate', '--mode', 'review']);
+    assert_num_eq($res->{rc}, 2, $res->{stdout} . $res->{stderr});
+    for my $m (
+        '[dirty-tree]',
+        'tasks/cvpr_2027_venue.md',
+        '[freeze-tag-exists]',
+        '[venue-unconfirmed]',
+        '[venue-missing-field]',
+        '[anon-mismatch]',
+        '[adopt-not-backfilled]',
+        '[open-promise]',
+        '[claim-unsourced]',
+        '[claim-weakened]',
+        '[claim-dropped]',
+        '[claim-unverified]',
+        '[claims-followup-unsourced]',
+        '[claims-followup-mismatched]',
+        '[cites-followup]',
+    ) {
+        assert_in($m, $res->{stdout});
+    }
+}
+
+sub preflight_test_convert_scan_all_packages_and_graphics {
+    my $fx = new_fx();
+    fx_write_bytes($fx, 'manus/figs/srcs/00_teaser.pdf', "%PDF-1.4\n");
+    fx_write_bytes($fx, 'manus/figs/srcs/03_arch.png',   "\x89PNG\r\n\x1a\n");
+    fx_write($fx, 'manus/main.tex',
+        "\\documentclass{stys/stage}\n\\paperstyle{fancy}\\keywords{vision}\n\\begin{document}\n\\includegraphics{00_teaser}\n\\end{document}\n");
+    fx_write($fx, 'manus/secs/01_intro.tex', <<'TEX');
+% \FloatBarrier commented out should not trigger if absent elsewhere
+Cite \citep{k1}, link \href{https://example.org}{site} and \url{https://example.org}.
+Math $x \coloneqq \bm{w}$ and \cref{fig:arch}.
+\begin{itemize}[leftmargin=*]\item A\end{itemize}
+\begin{algorithm}\State $x \leftarrow 1$\end{algorithm}
+\begin{tcolorbox}Box\end{tcolorbox}
+\FloatBarrier
+TEX
+    fx_write($fx, 'manus/tabs/04_main.tex', "\\begin{NiceTabular}{cc}\\SI{12}{ms} & \\num{1000}\\end{NiceTabular}\n");
+    fx_write($fx, 'manus/figs/03_arch.tex', "\\begin{figure}\\includegraphics[width=\\linewidth]{figs/srcs/03_arch}\\end{figure}\n");
+
+    my $res = fx_run_pl($fx, $PREFLIGHT, ['convert-scan']);
+    assert_num_eq($res->{rc}, 0, $res->{stdout} . $res->{stderr});
+    for my $pkg (qw(algorithm bm cleveref enumitem hyperref mathtools natbib nicematrix placeins siunitx tcolorbox url)) {
+        assert_in("- $pkg:", $res->{stdout});
+    }
+    assert_in('- manus/figs/srcs/00_teaser.pdf', $res->{stdout});
+    assert_in('- manus/figs/srcs/03_arch.png',   $res->{stdout});
+
+    fx_write($fx, 'manus/figs/04_missing.tex', "\\includegraphics{figs/srcs/04_missing}\n");
+    my $res2 = fx_run_pl($fx, $PREFLIGHT, ['convert-scan']);
+    assert_num_eq($res2->{rc}, 2, $res2->{stdout} . $res2->{stderr});
+    assert_in('MISSING manus/figs/04_missing.tex:1: figs/srcs/04_missing', $res2->{stdout});
+}
+
+sub preflight_test_verify_pkg_forbidden_leaks_and_anon {
+    my $fx  = new_fx();
+    my $pkg = "$fx->{base}/pkg_clean";
+    make_path($pkg);
+    write_text("$pkg/main.tex",
+        "\\documentclass[anon]{stys/stage}\n% \\author{Alice Smith}\n% src: mates/exp/results.md#tab1\n\\begin{document}\nHello.\n\\end{document}\n");
+    write_text("$pkg/main.bbl", "\\begin{thebibliography}{1}\\end{thebibliography}\n");
+
+    my $ok = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
+    assert_num_eq($ok->{rc}, 0, $ok->{stdout} . $ok->{stderr});
+    assert_in('WARN [anon-comment]', $ok->{stdout});
+    assert_in('WARN [anon-src-comment]', $ok->{stdout});
+
+    write_text("$pkg/.build/x.log", "log\n");
+    write_bytes("$pkg/01_plot.assets/bg.png", "\x89PNG\x00\x00");
+    for my $bf (qw(a.aux a.log a.fls f.pptx f.py f.drawio f.sources.md f.render.yml)) {
+        write_text("$pkg/$bf", "bad\n");
+    }
+    write_text("$pkg/secs/01.tex", "\\author{Real Person}\nPath /Users/alice/secret and /home/bob/data.\n");
+
+    my $bad = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
+    assert_num_eq($bad->{rc}, 2, $bad->{stdout} . $bad->{stderr});
+    for my $m (
+        '[forbidden-dir] .build/',
+        '[forbidden-dir] 01_plot.assets/',
+        '[forbidden-file] a.aux',
+        '[forbidden-file] a.log',
+        '[forbidden-file] a.fls',
+        '[forbidden-file] f.pptx',
+        '[forbidden-file] f.py',
+        '[forbidden-file] f.drawio',
+        '[forbidden-file] f.sources.md',
+        '[forbidden-file] f.render.yml',
+        "[path-leak] secs/01.tex:2: local path '/Users/alice/secret'",
+        '[anon-leak] secs/01.tex:1:',
+    ) {
+        assert_in($m, $bad->{stdout});
+    }
+}
+
+sub preflight_test_gate_camera_placeholders_manifest_tamper_and_template {
+    my $fx = new_fx();
+    seed_clean_git_repo($fx, 'false');
+    fx_write($fx, 'manus/main.tex',
+        "\\documentclass[anon]{stys/stage}\n\\title{Untitled STAGE Manuscript}\n\\author{Anonymous Authors}\n\\begin{document}\\end{document}\n");
+    fx_write($fx, 'mates/exp/r.md', "tampered: 9.9\n");
+    my $venue_p = "$fx->{paper}/cycls/cvpr_2027/venue.yml";
+    (my $venue = read_text($venue_p)) =~ s/template: arxiv/template: cvpr/;
+    write_text($venue_p, $venue);
+    fx_git($fx, ['add', '--', 'manus/main.tex', 'mates/exp/r.md', 'cycls/cvpr_2027/venue.yml']);
+    fx_git($fx, ['commit', '-qm', 'camera issues']);
+
+    my $res = fx_run_pl($fx, $PREFLIGHT, ['gate', '--mode', 'camera']);
+    assert_num_eq($res->{rc}, 2, $res->{stdout} . $res->{stderr});
+    for my $m ('[camera-placeholder]', '[camera-anon-option]', '[manifest-tampered]', '[template-missing]') {
+        assert_in($m, $res->{stdout});
+    }
+}
+
+sub preflight_test_verify_pkg_anon_no_false_positives_and_fifo {
+    my $fx  = new_fx();
+    my $pkg = "$fx->{base}/pkg_anon_ok";
+    make_path($pkg);
+    write_text("$pkg/main.tex",
+        "\\documentclass[anon]{stys/stage}\n% \\author{Anonymous Authors}\n\\begin{document}\n\\includegraphics{figs/srcs/01_teaser\@2x.png}\n\\end{document}\n");
+    my $ok = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
+    assert_num_eq($ok->{rc}, 0, $ok->{stdout} . $ok->{stderr});
+    assert_not_in('WARN', $ok->{stdout});
+
+    write_text("$pkg/main.tex", "\\documentclass[twocolumn]{stys/stage}\n\\begin{document}Hi\\end{document}\n");
+    my $bad_doc = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
+    assert_num_eq($bad_doc->{rc}, 2, $bad_doc->{stdout} . $bad_doc->{stderr});
+    assert_in("lacks 'anon' option", $bad_doc->{stdout});
+
+    write_text("$pkg/main.tex", <<'TEX');
+\documentclass[anon]{stys/stage}
+\author{Anonymous Authors} \email{alice@uni.edu}
+\begin{document}
+\parahead{Acknowledgments.} We thank collaborators.
+% \author{Anonymous Authors} \email{bob@uni.edu}
+% \parahead{Acknowledgments.}
+\end{document}
+TEX
+    my $bad_multi = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
+    assert_num_eq($bad_multi->{rc}, 2, $bad_multi->{stdout} . $bad_multi->{stderr});
+    assert_in("typeset \\email without 'anonymous'", $bad_multi->{stdout});
+    assert_in('typeset email address (alice@uni.edu)', $bad_multi->{stdout});
+    assert_in('typeset acknowledgments heading (\parahead)', $bad_multi->{stdout});
+    assert_in('WARN [anon-comment] main.tex:5:', $bad_multi->{stdout});
+    assert_in('WARN [anon-comment] main.tex:6:', $bad_multi->{stdout});
+
+    mkfifo("$pkg/fifo.tex", 0600) or die "mkfifo: $!\n";
+    my $res_fifo = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg]);
+    assert_num_eq($res_fifo->{rc}, 1, $res_fifo->{stdout} . $res_fifo->{stderr});
+}
+
+sub preflight_test_verify_pkg_compile_catches_stys_texinputs_bug {
+    return 'SKIP: latexmk required' unless defined which_exe('latexmk');
+    my $fx      = new_fx();
+    my $pkg_bad = "$fx->{base}/pkg_texinputs_bad";
+    write_text("$pkg_bad/stys/custompkg.sty", "\\ProvidesPackage{custompkg}\n\\newcommand{\\myhello}{Hello}\n");
+    write_text("$pkg_bad/main.tex", "\\documentclass{article}\n\\usepackage{custompkg}\n\\begin{document}\\myhello\\end{document}\n");
+    my $res_bad = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg_bad, '--compile']);
+    assert_num_eq($res_bad->{rc}, 2, $res_bad->{stdout} . $res_bad->{stderr});
+    assert_in('[compile-failed]', $res_bad->{stdout});
+    assert_eq(list_dir_names($pkg_bad), 'main.tex,stys');
+
+    my $pkg_ok = "$fx->{base}/pkg_texinputs_ok";
+    write_text("$pkg_ok/stys/custompkg.sty", "\\ProvidesPackage{stys/custompkg}\n\\newcommand{\\myhello}{Hello}\n");
+    write_text("$pkg_ok/main.tex", "\\documentclass{article}\n\\usepackage{stys/custompkg}\n\\begin{document}\\myhello\\end{document}\n");
+    my $res_ok = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg_ok, '--compile']);
+    assert_num_eq($res_ok->{rc}, 0, $res_ok->{stdout} . $res_ok->{stderr});
+    assert_in('compile=ok', $res_ok->{stdout});
+    assert_eq(list_dir_names($pkg_ok), 'main.tex,stys');
+}
+
+# =====================================================================
+# Suite Registry & Runner
+# =====================================================================
+my @SUITES = (
+    ['CiteCheckTests', [
+        ['test_clean_scan_and_resolution_paths', \&cite_test_clean_scan_and_resolution_paths],
+        ['test_multiline_comment_in_cite_paren_bib_and_ref_scoping', \&cite_test_multiline_comment_in_cite_paren_bib_and_ref_scoping],
+        ['test_unclosed_bib_broken_index_and_unreadable_dir', \&cite_test_unclosed_bib_broken_index_and_unreadable_dir],
+        ['test_unregistered_mates_note_ignored_until_registered', \&cite_test_unregistered_mates_note_ignored_until_registered],
+        ['test_shallow_depth_and_section_scope', \&cite_test_shallow_depth_and_section_scope],
+        ['test_bib_hygiene_defects', \&cite_test_bib_hygiene_defects],
+        ['test_snapshot_and_check_protocol_with_has_current_all', \&cite_test_snapshot_and_check_protocol_with_has_current_all],
+        ['test_fifo_and_manifest_traversal_fail_fast', \&cite_test_fifo_and_manifest_traversal_fail_fast],
+    ]],
+    ['CheckConservationTests', [
+        ['test_conserved_prose_edit_and_cite_form_swap', \&cons_test_conserved_prose_edit_and_cite_form_swap],
+        ['test_detects_each_protected_violation', \&cons_test_detects_each_protected_violation],
+        ['test_float_non_caption_byte_identity', \&cons_test_float_non_caption_byte_identity],
+        ['test_git_mode', \&cons_test_git_mode],
+        ['test_duplicate_number_deletion_and_fig_caption', \&cons_test_duplicate_number_deletion_and_fig_caption],
+        ['test_fifo_input_exits_1', \&cons_test_fifo_input_exits_1],
+    ]],
+    ['StyleMetricsTests', [
+        ['test_all_six_bugs_fixed', \&style_test_all_six_bugs_fixed],
+        ['test_missing_pdf_degrades_cleanly_and_missing_explicit_style_errors', \&style_test_missing_pdf_degrades_cleanly_and_missing_explicit_style_errors],
+        ['test_skeleton_zero_prose_display_math_and_fifo', \&style_test_skeleton_zero_prose_display_math_and_fifo],
+    ]],
+    ['AuditFigsTests', [
+        ['test_clean_audit', \&figs_test_clean_audit],
+        ['test_detects_orphans_hash_mismatches_unplanned_and_key_drift', \&figs_test_detects_orphans_hash_mismatches_unplanned_and_key_drift],
+        ['test_legacy_leftover_pptx_and_planned_row_ok', \&figs_test_legacy_leftover_pptx_and_planned_row_ok],
+        ['test_fifo_exits_1', \&figs_test_fifo_exits_1],
+    ]],
+    ['PosterCheckTests', [
+        ['test_clean_poster_with_stub_tools', \&poster_test_clean_poster_with_stub_tools],
+        ['test_catches_todo_unsourced_tamper_size_and_legibility', \&poster_test_catches_todo_unsourced_tamper_size_and_legibility],
+        ['test_explicit_cycle_landscape_rotation_and_outlined_pdf', \&poster_test_explicit_cycle_landscape_rotation_and_outlined_pdf],
+        ['test_degrades_gracefully_without_pdf_tools', \&poster_test_degrades_gracefully_without_pdf_tools],
+        ['test_real_compiled_pdf_check', \&poster_test_real_compiled_pdf_check],
+    ]],
+    ['PreflightTests', [
+        ['test_gate_clean_review_and_camera', \&preflight_test_gate_clean_review_and_camera],
+        ['test_gate_detects_all_blockers_and_soft_findings', \&preflight_test_gate_detects_all_blockers_and_soft_findings],
+        ['test_convert_scan_all_packages_and_graphics', \&preflight_test_convert_scan_all_packages_and_graphics],
+        ['test_verify_pkg_forbidden_leaks_and_anon', \&preflight_test_verify_pkg_forbidden_leaks_and_anon],
+        ['test_gate_camera_placeholders_manifest_tamper_and_template', \&preflight_test_gate_camera_placeholders_manifest_tamper_and_template],
+        ['test_verify_pkg_anon_no_false_positives_and_fifo', \&preflight_test_verify_pkg_anon_no_false_positives_and_fifo],
+        ['test_verify_pkg_compile_catches_stys_texinputs_bug', \&preflight_test_verify_pkg_compile_catches_stys_texinputs_bug],
+    ]],
+);
+
+my %filter = map { $_ => 1 } @ARGV;
+my ($ran, $passed, $skipped, $failed) = (0, 0, 0, 0);
+my @failures;
+
+for my $suite (@SUITES) {
+    my ($sname, $tests) = @$suite;
+    for my $t (@$tests) {
+        my ($tname, $fn) = @$t;
+        my $full = "$sname.$tname";
+        if (%filter && !$filter{$sname} && !$filter{$tname} && !$filter{$full}) {
+            next;
+        }
+        $ran++;
+        my $ret = eval { $fn->() };
+        my $err = $@;
+        if ($err) {
+            $failed++;
+            printf "FAIL  %s\n", $full;
+            push @failures, [$full, $err];
+        } elsif (defined($ret) && $ret =~ /^SKIP:\s*(.*)$/) {
+            $skipped++;
+            printf "skip  %s (%s)\n", $full, $1;
+        } else {
+            $passed++;
+            printf "ok    %s\n", $full;
+        }
+    }
+}
+
+if ($ran == 0) {
+    print STDERR "error: no matching tests for filter: @ARGV\n";
+    exit 1;
+}
+
+if (@failures) {
+    print STDERR "\n=== FAILURES ===\n";
+    for my $f (@failures) {
+        print STDERR "--- $f->[0] ---\n$f->[1]\n";
+    }
+}
+
+printf "\nRan %d test(s): %d passed, %d skipped, %d failed\n", $ran, $passed, $skipped, $failed;
+exit($failed ? 1 : 0);

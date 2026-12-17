@@ -166,7 +166,7 @@ and recompute `tikzposter`'s layout dimensions right after `\documentclass`:
 \makeatother
 ```
 
-(Verify the resulting PDF with `poster_check.py` / `pdfinfo`: `36 × 48 in` must measure
+(Verify the resulting PDF with `poster_check.pl` / `pdfinfo`: `36 × 48 in` must measure
 `914.4 × 1219.2 mm` within 1 mm.)
 
 Rules that hold whichever class is in play:
@@ -206,7 +206,7 @@ compile locally is wrong in a way that surfaces at the print shop.
 ## 6. Checks that need a command
 
 - **Automated check suite.** Run
-  `python3 .agents/skills/stage-pstr-builder/scripts/poster_check.py --cycle <cycle> --pdf wkdrs/builds/poster_<cycle>/poster.pdf`:
+  `perl .agents/skills/stage-pstr-builder/scripts/poster_check.pl --cycle <cycle> --pdf wkdrs/builds/poster_<cycle>/poster.pdf`:
   it runs the `POSTER_PLAN.md` SHA-256 check against `mates/MANIFEST.md` and disk, the `poster.tex`
   `\todo`/number/graphic scan, `pdfinfo`, and `pdftotext -bbox` in one pass, printing the 10
   smallest words with exact point heights against §3's floors.
@@ -214,7 +214,7 @@ compile locally is wrong in a way that surfaces at the print shop.
   `pdfinfo wkdrs/builds/poster_<cycle>/poster.pdf` reports `Page size` in points (1 in = 72 pt) and
   `Pages`, which must be exactly 1. Compare against the confirmed sheet within a millimeter.
 - **Smallest text.** `pdftotext -bbox wkdrs/builds/poster_<cycle>/poster.pdf -` (parsed by
-  `poster_check.py`) lists every word on the sheet, vector figure text included at its placed
+  `poster_check.pl`) lists every word on the sheet, vector figure text included at its placed
   scale. A word box's height (`yMax − yMin`, pt) reads slightly under the set size, so it errs
   toward failing. Text a figure carries as outlines or rasters is invisible to it: where `label_pt`
   can be read neither from the figure source nor from box heights, report Legible as degraded

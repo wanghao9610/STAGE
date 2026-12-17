@@ -131,7 +131,7 @@
 \makeatother
 ```
 
-（用 `poster_check.py` / `pdfinfo` 核验输出 PDF：`36 × 48 in` 实测须在 `914.4 × 1219.2 mm` 的 1 mm 误差内。）
+（用 `poster_check.pl` / `pdfinfo` 核验输出 PDF：`36 × 48 in` 实测须在 `914.4 × 1219.2 mm` 的 1 mm 误差内。）
 
 无论用哪个文档类都成立的规则：
 
@@ -149,8 +149,8 @@
 
 ## 6. 需要跑命令的检查
 
-- **自动化检查套件。** 运行 `python3 .agents/skills/stage-pstr-builder/scripts/poster_check.py --cycle <cycle> --pdf wkdrs/builds/poster_<cycle>/poster.pdf`：一次完成 `POSTER_PLAN.md` 的 SHA-256（对照 `mates/MANIFEST.md` 与磁盘）、`poster.tex` 的 `\todo`/数字/插图扫描、`pdfinfo` 以及 `pdftotext -bbox`，并按 §3 下限输出最小的 10 个词及其精确字号。
+- **自动化检查套件。** 运行 `perl .agents/skills/stage-pstr-builder/scripts/poster_check.pl --cycle <cycle> --pdf wkdrs/builds/poster_<cycle>/poster.pdf`：一次完成 `POSTER_PLAN.md` 的 SHA-256（对照 `mates/MANIFEST.md` 与磁盘）、`poster.tex` 的 `\todo`/数字/插图扫描、`pdfinfo` 以及 `pdftotext -bbox`，并按 §3 下限输出最小的 10 个词及其精确字号。
 - **页面尺寸与页数。** 从渲染产物上读，而不是信任文档类：`pdfinfo wkdrs/builds/poster_<cycle>/poster.pdf` 报出以点为单位的 `Page size`（1 in = 72 pt）与 `Pages`，后者必须恰好是 1。与已确认纸张尺寸比对到毫米。
-- **最小文字。** `pdftotext -bbox wkdrs/builds/poster_<cycle>/poster.pdf -`（由 `poster_check.py` 解析）列出纸面上的每个词，矢量图内文字按其被放置后的比例一并列出。词框高度（`yMax − yMin`，pt）读数略小于设定字号，所以偏向判不达标。图里转成轮廓或位图的文字它看不见：`label_pt` 从图的源文件和框高都读不出来时，把 Legible 一项报为降级（规约 §3.5），绝不报为通过。
+- **最小文字。** `pdftotext -bbox wkdrs/builds/poster_<cycle>/poster.pdf -`（由 `poster_check.pl` 解析）列出纸面上的每个词，矢量图内文字按其被放置后的比例一并列出。词框高度（`yMax − yMin`，pt）读数略小于设定字号，所以偏向判不达标。图里转成轮廓或位图的文字它看不见：`label_pt` 从图的源文件和框高都读不出来时，把 Legible 一项报为降级（规约 §3.5），绝不报为通过。
 - **灰度。** 转一份副本出来看——海报所依赖的每一处区分（数据系列、高亮、面板分组）都必须存活。工具链转不了时，如实说明，并点名改用推敲配色的方式核对了什么；绝不汇报一项没有真正跑过的检查。
 - **二维码目标。** URL 或 DOI 是用户的，由其提供并记进计划的 frontmatter。不抓取任何东西来拼出它，也绝不凭记忆写一个 arXiv id——错的二维码会把一整个展厅送到别人的论文上。

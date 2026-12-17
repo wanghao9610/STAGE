@@ -43,7 +43,7 @@ jobs:
       - name: Build out of the box
         run: bash execs/run.sh
       - name: Editor build remains usable by read-only lint
-        run: python3 .github/scripts/test_runtime.py BuildTests
+        run: bash .github/scripts/tests/test_runtime.sh BuildTests
       - name: Lint fails on exactly the demonstration todo
         run: |
           out="$(bash execs/scpts/lint.sh)" && rc=0 || rc=$?

@@ -65,10 +65,10 @@ writes, and never present a guess as a state.
 3. **Deterministic signals come from scripts, in their read-only modes only.** Each runs once, in
    step 1's message, and writes nothing: `execs/scpts/import.sh --diff` for evidence
    freshness — staleness is stamp comparison, never mtime (§8) — `execs/scpts/lint.sh
-   --no-build` for the gate signal, and both audit-freshness checkers (`inputs.py check
-   --has-current-all` for `CLAIMS_*` and `cite_check.py check --has-current-all` for `CITES_*`;
+   --no-build` for the gate signal, and both audit-freshness checkers (`audit_inputs.pl check
+   --has-current-all` for `CLAIMS_*` and `cite_check.pl check --has-current-all` for `CITES_*`;
    conventions §8).
-   A missing checker or Python is `unknown`, never a current audit. Each says what it cannot
+   A missing checker or Perl is `unknown`, never a current audit. Each says what it cannot
    check: with `RESEARCH_HOME` unset `import.sh` prints that it has no evidence source, which is the
    `unknown` verdict, and with nothing under `wkdrs/builds/` `lint.sh` prints that there is no
    finished build, which is `build: none`; after a build that failed it prints that the last
@@ -106,10 +106,10 @@ writes, and never present a guess as a state.
    bash execs/scpts/import.sh --diff
    ```
    ```bash
-   python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check --has-current-all
+   perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl check --has-current-all
    ```
    ```bash
-   python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py check --has-current-all
+   perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl check --has-current-all
    ```
 
    Keep `lint.sh --no-build` and `import.sh --diff` as separate commands (or print explicit exit-code
@@ -174,7 +174,7 @@ writes, and never present a guess as a state.
 5. **Evidence, refs, and style.** MANIFEST entry count and newest `imported:`; `import.sh --diff`
    verdict (clean / drifted / unknown); bib keys against the refs-index Provenance rows (§8.7:
    every entry has one) — a key with no row is stage-refs-curator's — and whether a `scope: all`
-   `CITES_*` report has current input fingerprints (`cite_check.py check --has-current-all`);
+   `CITES_*` report has current input fingerprints (`cite_check.pl check --has-current-all`);
    whether a cited work is backed by a reading note is stage-cite-auditor's check (§9b), never a
    gap line here. Then one line for the style profile (§8.11): present with its `source:` and
    `updated:`, or absent — absent is the default state of a repository, not a gap, and it never
@@ -224,14 +224,14 @@ writes, and never present a guess as a state.
    polished section); (9) whole-manuscript audits and their follow-ups, cleanly gated behind their
    own freshness checks: first, if claims sit at `unsourced`, `drafted`, or `verified`, or
    `notes/adopt.md` still has an empty `backfilled:` (neither a date nor `n/a`), while
-   `inputs.py check --has-current-all` does not exit `0` (no `scope: all` `CLAIMS_*` report is
+   `audit_inputs.pl check --has-current-all` does not exit `0` (no `scope: all` `CLAIMS_*` report is
    `current`) → `stage-clms-auditor` with no argument (this includes an all-`verified` ledger
    after an evidence refresh and any same-day change; dates and a clean `import.sh --diff` cannot
-   establish audit freshness); once `inputs.py check --has-current-all` exits `0`, the first open
+   establish audit freshness); once `audit_inputs.pl check --has-current-all` exits `0`, the first open
    box of `tasks/claims_followups.md` → the owner that box names, with the box quoted as its
-   description (§7.13). Next, while `cite_check.py check --has-current-all` does not exit `0` (no
+   description (§7.13). Next, while `cite_check.pl check --has-current-all` does not exit `0` (no
    `scope: all` `CITES_*` report is `current`; dates cannot establish citation-audit freshness
-   either) → `stage-cite-auditor` with no argument; once `cite_check.py check --has-current-all`
+   either) → `stage-cite-auditor` with no argument; once `cite_check.pl check --has-current-all`
    exits `0`, the first open box of `tasks/cites_followups.md` → the owner that box names, with
    the box quoted as its description (§7.13). An open `tasks/polish_followups.md` box is a gap
    line only; (10) the active cycle packed, not frozen (judged only from the **newest**

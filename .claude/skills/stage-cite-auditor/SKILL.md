@@ -9,7 +9,7 @@ description: >-
 argument-hint: "[SECTION] [DESCRIPTION] [involve=<level>]"
 allowed-tools: >-
   Read, Grep, Glob, Write, Edit,
-  Bash(python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py:*),
+  Bash(perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl:*),
   Bash(bash execs/scpts/import.sh --verify:*), Bash(execs/scpts/import.sh --verify:*),
   Bash(date +%Y-%m-%d), Bash(date +%F), Agent,
   Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
@@ -92,7 +92,7 @@ re-reading routes to `stage-refs-curator`.
    already decides its sentences `unverifiable` and a delegate would have nothing to read (§6.7),
    so they are verdicted here. Two checks stay whole because splitting them would blind them: key
    resolution scans the whole manuscript against the whole bib, and Principle 5's hygiene needs
-   the entire bib in one view to see a duplicate at all — `cite_check.py scan` performs both
+   the entire bib in one view to see a duplicate at all — `cite_check.pl scan` performs both
    deterministically in one call. Nothing a delegate returns is fixed anywhere — Principle 2 binds
    it too (§6.4).
 
@@ -108,7 +108,7 @@ re-reading routes to `stage-refs-curator`.
    section); none → all of `manus/main.tex`, `manus/secs/`, `manus/tabs/`, and `manus/figs/*.tex`
    (excluding `manus/stys/`).
 3. **Deterministic scan (keys, bib hygiene, note resolution).** Run
-   `python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py scan` (Bash) from the paper
+   `perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl scan` (Bash) from the paper
    root — adding `--section <in-scope-tex-path> ...` on a scoped run (filtering out any `\ref`-only
    table or figure not `\input` by the target section so assertion scope strictly matches Step 2).
    The script scans `manus/main.tex`, `manus/secs/`, `manus/tabs/`, and `manus/figs/*.tex`
@@ -120,10 +120,10 @@ re-reading routes to `stage-refs-curator`.
    resolves reading notes across `notes/refs/refs_index.md`, `notes/refs/*.md` `bibkey:`
    frontmatter fallback, and `mates/MANIFEST.md`-registered `mates/*/metds/refs/**` (ignoring
    unregistered `mates/` files), grouping citing sentences by bibkey with note path and `depth:`.
-   Exit 0 = clean scan, exit 2 = findings present, exit 1 = error (missing Python or unreadable
+   Exit 0 = clean scan, exit 2 = findings present, exit 1 = error (missing Perl or unreadable
    input is a degraded check, §3.5: fall back to reading the files directly and note the
    degradation in the report).
-4. **Audit assertions.** Whenever `cite_check.py scan` resolves any in-scope key to an imported
+4. **Audit assertions.** Whenever `cite_check.pl scan` resolves any in-scope key to an imported
    note under `mates/*/metds/refs/`, run `bash execs/scpts/import.sh --verify` (Bash) first to
    verify every `mates/` ref file's disk SHA-256 matches `mates/MANIFEST.md`; a `tampered` or
    `missing` imported note cannot back an assertion (verdict `unverifiable`, routed to
@@ -167,15 +167,15 @@ re-reading routes to `stage-refs-curator`.
    inside this run's `\input` scope (plus whole-manuscript key-resolution and bib-hygiene boxes,
    which always run whole) may be closed here; out-of-scope open boxes stay untouched.
 8. **Report.** Confirm the manuscript, bib, and notes read in this run have not changed, then run
-   `python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py snapshot` (Bash) from the
+   `perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl snapshot` (Bash) from the
    paper root. Reserve `wkdrs/reports/CITES_<date>.md` exclusively for `scope: all`; write any
    scoped run (`SECTION`) to `wkdrs/reports/CITES_<date>_<scope-slug>.md` (lowercase
    alphanumeric/underscore/hyphen slug, e.g. `CITES_2026-08-05_02_related.md`) so a quick section
    check never overwrites today's whole-manuscript report (`mkdir -p` first). Copy
-   `cite_check.py snapshot`'s `inputs_sha256:` line into frontmatter per Output (`inputs_sha256:
-   unknown` if Python or the snapshot failed — degraded check, §3.5, never copy an older digest).
+   `cite_check.pl snapshot`'s `inputs_sha256:` line into frontmatter per Output (`inputs_sha256:
+   unknown` if Perl or the snapshot failed — degraded check, §3.5, never copy an older digest).
    After writing the report, run
-   `python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py check <report>` (and on
+   `perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl check <report>` (and on
    `scope: all` runs, `--has-current-all` confirms a current whole-manuscript citation audit is on
    disk); a mismatch requires re-reading changed inputs and re-auditing, never merely refreshing
    the digest.
@@ -190,7 +190,7 @@ re-reading routes to `stage-refs-curator`.
 - `wkdrs/reports/CITES_<date>.md` (`scope: all`) or `wkdrs/reports/CITES_<date>_<scope-slug>.md`
   (scoped run) — output-table row: Audit reports, producer `stage-cite-auditor`,
   ephemeral, date in filename. Frontmatter `date:`, `scope:` (`all` for the whole manuscript,
-  otherwise the resolved section), `inputs_sha256:` (from `cite_check.py snapshot`, conventions
+  otherwise the resolved section), `inputs_sha256:` (from `cite_check.pl snapshot`, conventions
   §8); sections: `## Verdict` (keys checked / undefined; assertions supported / unsupported /
   unverifiable; missing-citation and hygiene counts; `import.sh --verify` state when imported
   `mates/` notes were used), `## Keys` (undefined with locations; uncited entries),

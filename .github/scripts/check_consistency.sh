@@ -349,7 +349,15 @@ section "Kimi STAGE command plugin layout"
 kimi_plugin_errors=0
 KIMI_MARKETPLACE=".kimi-code/plugins/marketplace.json"
 KIMI_PLUGIN_ROOT=".kimi-code/plugins/stage"
-if ! python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); p=json.load(open(sys.argv[2])); e=m["plugins"]; assert m["version"] == "2" and len(e) == 1 and e[0] == {"id": "stage", "displayName": "STAGE", "source": "./.kimi-code/plugins/stage"}; assert p["name"] == "stage" and p["skills"] == "./skills/"' "${KIMI_MARKETPLACE}" "${KIMI_PLUGIN_ROOT}/.kimi-plugin/plugin.json"; then
+if ! perl -MJSON::PP=decode_json -e '
+    sub load { local $/; open my $f, "<:raw", $_[0] or die; decode_json(<$f>) }
+    my ($m, $p) = (load($ARGV[0]), load($ARGV[1]));
+    my $e = $m->{plugins};
+    die unless ($m->{version} // "") eq "2" && ref($e) eq "ARRAY" && @$e == 1;
+    my $x = $e->[0];
+    die unless keys(%$x) == 3 && ($x->{id} // "") eq "stage" && ($x->{displayName} // "") eq "STAGE" && ($x->{source} // "") eq "./.kimi-code/plugins/stage";
+    die unless ($p->{name} // "") eq "stage" && ($p->{skills} // "") eq "./skills/";
+' "${KIMI_MARKETPLACE}" "${KIMI_PLUGIN_ROOT}/.kimi-plugin/plugin.json" 2>/dev/null; then
     fail "Kimi STAGE plugin or marketplace metadata is invalid"
     kimi_plugin_errors=1
 fi
@@ -378,7 +386,11 @@ fi
 section "DSH STAGE command bundle layout"
 dsh_command_errors=0
 DSH_COMMAND_ROOT=".dsh/commands/stage"
-if ! python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["name"] == "stage" and p["private"] is True and p["type"] == "module" and p["main"] == "lib/index.js" and p["dsh"]["bundle"]["patch"] == "./cordis.patch.yml"' "${DSH_COMMAND_ROOT}/package.json"; then
+if ! perl -MJSON::PP=decode_json -e '
+    local $/; open my $f, "<:raw", $ARGV[0] or die; my $p = decode_json(<$f>);
+    die unless ($p->{name} // "") eq "stage" && $p->{private} && ($p->{type} // "") eq "module"
+        && ($p->{main} // "") eq "lib/index.js" && (($p->{dsh}{bundle}{patch} // "") eq "./cordis.patch.yml");
+' "${DSH_COMMAND_ROOT}/package.json" 2>/dev/null; then
     fail "${DSH_COMMAND_ROOT}/package.json is not a DSH command bundle"
     dsh_command_errors=1
 fi
@@ -421,7 +433,17 @@ elif ! cmp -s "${DISCOVERY}" "${MARKETPLACE}"; then
     fail "${DISCOVERY} does not resolve to ${MARKETPLACE}"
     plugin_errors=1
 fi
-if ! python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); p=json.load(open(sys.argv[2])); e=m["plugins"]; assert m["name"] == "stage" and len(e) == 1 and e[0]["name"] == "stage" and e[0]["source"] == {"source": "local", "path": "./.codex/plugins/stage"}; assert e[0]["policy"] == {"installation": "AVAILABLE", "authentication": "ON_INSTALL"} and e[0]["category"] == "Productivity"; assert p["name"] == "stage" and p["skills"] == "./skills/"' "${MARKETPLACE}" "${PLUGIN_ROOT}/.codex-plugin/plugin.json"; then
+if ! perl -MJSON::PP=decode_json -e '
+    sub load { local $/; open my $f, "<:raw", $_[0] or die; decode_json(<$f>) }
+    my ($m, $p) = (load($ARGV[0]), load($ARGV[1]));
+    my $e = $m->{plugins};
+    die unless ($m->{name} // "") eq "stage" && ref($e) eq "ARRAY" && @$e == 1;
+    my $x = $e->[0];
+    my $src = $x->{source} || {}; my $pol = $x->{policy} || {};
+    die unless ($x->{name} // "") eq "stage" && keys(%$src) == 2 && ($src->{source} // "") eq "local" && ($src->{path} // "") eq "./.codex/plugins/stage";
+    die unless keys(%$pol) == 2 && ($pol->{installation} // "") eq "AVAILABLE" && ($pol->{authentication} // "") eq "ON_INSTALL" && ($x->{category} // "") eq "Productivity";
+    die unless ($p->{name} // "") eq "stage" && ($p->{skills} // "") eq "./skills/";
+' "${MARKETPLACE}" "${PLUGIN_ROOT}/.codex-plugin/plugin.json" 2>/dev/null; then
     fail "Codex STAGE plugin or marketplace metadata is invalid"
     plugin_errors=1
 fi
@@ -707,7 +729,7 @@ for sample in '/stage-clms-auditor' '$stage-clms-auditor' '/skill:stage-clms-aud
         fail "invocation check missed ${sample}"; token_errors=1;
     }
 done
-if grep -qE "${PREFIXED_SKILL_RE}" <<< 'python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check'; then
+if grep -qE "${PREFIXED_SKILL_RE}" <<< 'perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl check'; then
     fail "invocation check mistook a helper path for a command"; token_errors=1
 fi
 while IFS= read -r skill; do
@@ -1283,7 +1305,7 @@ done
 for f in .agents/hooks.json .agents/skills.json .claude/settings.json .codex/hooks.json \
          .cursor/hooks.json .devin/hooks.v1.json .devin/config.json .dsh/hooks.json \
          .pi/settings.json .qwen/settings.json; do
-    if ! python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "${f}" 2>/dev/null; then
+    if ! perl -MJSON::PP=decode_json -e 'local $/; open my $f, "<:raw", $ARGV[0] or die; decode_json(<$f>)' "${f}" 2>/dev/null; then
         fail "${f} is missing or not valid JSON"
         hook_errors=1
     fi
@@ -1496,80 +1518,118 @@ if [[ -n "${guard_dir}" ]]; then
         fail "${err}"
         guard_errors=1
         hook_errors=1
-    done < <(python3 -c '
-import json, subprocess, sys
+    done < <(perl -MJSON::PP=encode_json,decode_json -MFile::Temp=tempdir -MPOSIX -e '
+use strict; use warnings;
+my $guard_dir = shift @ARGV;
+my @guards = @ARGV;
 
-guard_dir = sys.argv[1]
-guards = sys.argv[2:]
+sub decode_escapes {
+    my ($s) = @_;
+    my @out;
+    my $i = 0; my $n = length($s);
+    while ($i < $n) {
+        if (substr($s, $i, 1) eq "\\" && $i + 1 < $n) {
+            my $nxt = substr($s, $i + 1, 1);
+            if ($nxt eq "n")  { push @out, "\n"; $i += 2; next; }
+            if ($nxt eq "t")  { push @out, "\t"; $i += 2; next; }
+            if ($nxt eq "\\") { push @out, "\\"; $i += 2; next; }
+        }
+        push @out, substr($s, $i, 1);
+        $i++;
+    }
+    return join("", @out);
+}
 
-def decode_escapes(s):
-    out = []
-    i = 0
-    while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s):
-            nxt = s[i + 1]
-            if nxt == "n": out.append("\n"); i += 2; continue
-            if nxt == "t": out.append("\t"); i += 2; continue
-            if nxt == "\\": out.append("\\"); i += 2; continue
-        out.append(s[i])
-        i += 1
-    return "".join(out)
+sub run_guard {
+    my ($cmd_ref, $cwd, $stdin_data) = @_;
+    my $td = tempdir("sg-XXXXXX", TMPDIR => 1, CLEANUP => 1);
+    my ($of, $ef, $if) = ("$td/out", "$td/err", "$td/in");
+    if (defined $stdin_data) {
+        open my $fh, ">:raw", $if or die $!; print {$fh} $stdin_data; close $fh;
+    }
+    my $pid = fork(); die $! unless defined $pid;
+    if ($pid == 0) {
+        chdir($cwd) or POSIX::_exit(127);
+        open STDIN, "<", (defined($stdin_data) ? $if : "/dev/null") or POSIX::_exit(127);
+        open STDOUT, ">", $of or POSIX::_exit(127);
+        open STDERR, ">", $ef or POSIX::_exit(127);
+        { exec { $cmd_ref->[0] } @$cmd_ref; }
+        POSIX::_exit(127);
+    }
+    waitpid($pid, 0);
+    my $rc = $? >> 8;
+    my $slurp = sub { open my $f, "<:raw", $_[0] or return ""; local $/; my $d = <$f>; close $f; defined($d) ? $d : "" };
+    return ($slurp->($of), $slurp->($ef), $rc);
+}
 
-def check_one(guard, cmd, want):
-    if guard.startswith(".pi/"):
-        proc = subprocess.run(["bash", guard, cmd], cwd=guard_dir, stdin=subprocess.DEVNULL, text=True, capture_output=True)
-    else:
-        if guard.startswith(".cursor/"):
-            payload = json.dumps({"command": cmd})
-        elif guard.startswith(".agy/"):
-            payload = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}})
-        else:
-            payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}})
-        proc = subprocess.run(["bash", guard], cwd=guard_dir, input=payload, text=True, capture_output=True)
+sub check_one {
+    my ($guard, $cmd, $want) = @_;
+    my ($out, $err, $rc);
+    if ($guard =~ m{^\.pi/}) {
+        ($out, $err, $rc) = run_guard(["bash", $guard, $cmd], $guard_dir, undef);
+    } else {
+        my $payload;
+        if ($guard =~ m{^\.cursor/}) {
+            $payload = encode_json({ command => $cmd });
+        } elsif ($guard =~ m{^\.agy/}) {
+            $payload = encode_json({ toolCall => { name => "run_command", args => { CommandLine => $cmd } } });
+        } else {
+            $payload = encode_json({ tool_name => "Bash", tool_input => { command => $cmd } });
+        }
+        ($out, $err, $rc) = run_guard(["bash", $guard], $guard_dir, $payload);
+    }
+    if ($want eq "pass") {
+        if ($rc != 0 || $out ne "" || $err ne "") {
+            return "$guard: expected pass (rc=0, empty output), got rc=$rc stdout=[$out] stderr=[$err], for: [$cmd]";
+        }
+        return undef;
+    }
+    if ($guard =~ m{^\.pi/}) {
+        if ($rc != 1 || index($out, "declined") < 0) {
+            return "$guard: expected deny (rc=1, declined), got rc=$rc stdout=[$out] stderr=[$err], for: [$cmd]";
+        }
+        return undef;
+    }
+    my $expected_rc = ($guard =~ m{^\.(?:cursor|devin)/}) ? 2 : 0;
+    if ($rc != $expected_rc) {
+        return "$guard: expected deny rc=$expected_rc, got rc=$rc stdout=[$out] stderr=[$err], for: [$cmd]";
+    }
+    my $data = eval { decode_json($out) };
+    if ($@ || ref($data) ne "HASH") {
+        return "$guard: expected JSON deny output, got invalid JSON ($@): [$out], for: [$cmd]";
+    }
+    my $ok = 0;
+    if ($guard =~ m{^\.cursor/}) {
+        $ok = (($data->{permission} // "") eq "deny" && length($data->{agent_message} // "") > 0);
+    } elsif ($guard =~ m{^\.devin/}) {
+        $ok = (($data->{decision} // "") eq "block" && length($data->{reason} // "") > 0);
+    } elsif ($guard =~ m{^\.agy/}) {
+        $ok = (($data->{decision} // "") eq "deny" && length($data->{reason} // "") > 0);
+    } elsif ($guard =~ m{^\.kimi-code/}) {
+        my $hso = ref($data->{hookSpecificOutput}) eq "HASH" ? $data->{hookSpecificOutput} : {};
+        $ok = (($hso->{permissionDecision} // "") eq "deny");
+    } else {
+        my $hso = ref($data->{hookSpecificOutput}) eq "HASH" ? $data->{hookSpecificOutput} : {};
+        $ok = (($hso->{hookEventName} // "") eq "PreToolUse" && ($hso->{permissionDecision} // "") eq "deny");
+    }
+    if (!$ok) {
+        return "$guard: JSON envelope did not match harness deny contract: [$out], for: [$cmd]";
+    }
+    return undef;
+}
 
-    out, err, rc = proc.stdout, proc.stderr, proc.returncode
-    if want == "pass":
-        if rc != 0 or out != "" or err != "":
-            return f"{guard}: expected pass (rc=0, empty output), got rc={rc} stdout={out!r} stderr={err!r}, for: {cmd!r}"
-        return None
-
-    if guard.startswith(".pi/"):
-        if rc != 1 or "declined" not in out:
-            return f"{guard}: expected deny (rc=1, declined), got rc={rc} stdout={out!r} stderr={err!r}, for: {cmd!r}"
-        return None
-
-    expected_rc = 2 if (guard.startswith(".cursor/") or guard.startswith(".devin/")) else 0
-    if rc != expected_rc:
-        return f"{guard}: expected deny rc={expected_rc}, got rc={rc} stdout={out!r} stderr={err!r}, for: {cmd!r}"
-    try:
-        data = json.loads(out)
-    except Exception as exc:
-        return f"{guard}: expected JSON deny output, got invalid JSON ({exc}): {out!r}, for: {cmd!r}"
-    if guard.startswith(".cursor/"):
-        ok = data.get("permission") == "deny" and bool(data.get("agent_message"))
-    elif guard.startswith(".devin/"):
-        ok = data.get("decision") == "block" and bool(data.get("reason"))
-    elif guard.startswith(".agy/"):
-        ok = data.get("decision") == "deny" and bool(data.get("reason"))
-    elif guard.startswith(".kimi-code/"):
-        ok = data.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
-    else:
-        hso = data.get("hookSpecificOutput", {})
-        ok = hso.get("hookEventName") == "PreToolUse" and hso.get("permissionDecision") == "deny"
-    if not ok:
-        return f"{guard}: JSON envelope did not match harness deny contract: {data!r}, for: {cmd!r}"
-    return None
-
-for raw in sys.stdin:
-    line = raw.rstrip("\r\n")
-    if not line or "|" not in line:
-        continue
-    want, raw_cmd = line.split("|", 1)
-    cmd = decode_escapes(raw_cmd)
-    for guard in guards:
-        msg = check_one(guard, cmd, want)
-        if msg:
-            print(msg)
+my @cases = <STDIN>;
+close STDIN;
+for my $raw (@cases) {
+    $raw =~ s/[\r\n]+\z//;
+    next if $raw eq "" || index($raw, "|") < 0;
+    my ($want, $raw_cmd) = split(/\|/, $raw, 2);
+    my $cmd = decode_escapes($raw_cmd);
+    for my $guard (@guards) {
+        my $msg = check_one($guard, $cmd, $want);
+        print "$msg\n" if defined $msg;
+    }
+}
 ' "${guard_dir}" "${GUARDS[@]}" <<'CASES'
 deny|git add -A
 deny|\\git add -A
@@ -1691,18 +1751,18 @@ if [[ -n "${edit_dir}" ]]; then
         local out
         case "$1" in
             claude|qwen)
-                out="$(python3 -c 'import json, sys; print(json.dumps({"tool_name": "Write", "tool_input": {"file_path": sys.argv[1]}}))' "$2" \
+                out="$(perl -MJSON::PP=encode_json -e 'print encode_json({tool_name=>"Write",tool_input=>{file_path=>$ARGV[0]}})' "$2" \
                     | CLAUDE_PROJECT_DIR="${edit_dir}" QWEN_PROJECT_DIR="${edit_dir}" bash ".$1/hooks/stage_involve_gate.sh" 2>/dev/null)" ;;
             codex)
                 # Codex's gate resolves the project root from its own script path, so it runs from a copy.
-                out="$(python3 -c 'import json, sys; print(json.dumps({"tool_name": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Update File: " + sys.argv[1] + "\n*** End Patch\n"}}))' "$2" \
+                out="$(perl -MJSON::PP=encode_json -e 'print encode_json({tool_name=>"apply_patch",tool_input=>{command=>"*** Begin Patch\n*** Update File: $ARGV[0]\n*** End Patch\n"}})' "$2" \
                     | (cd "${edit_dir}" && bash "${edit_dir}/.codex/hooks/stage_involve_gate.sh") 2>/dev/null)" ;;
             devin)
-                out="$(python3 -c 'import json, sys; print(json.dumps({"tool_name": "write", "tool_input": {"file_path": sys.argv[1]}}))' "$2" \
+                out="$(perl -MJSON::PP=encode_json -e 'print encode_json({tool_name=>"write",tool_input=>{file_path=>$ARGV[0]}})' "$2" \
                     | DEVIN_PROJECT_DIR="${edit_dir}" bash .devin/hooks/stage_involve_gate.sh 2>/dev/null)" ;;
             agy)
                 # Antigravity's gate finds the project from its own path, so it runs from a copy.
-                out="$(python3 -c 'import json, sys; print(json.dumps({"toolCall": {"name": "write_file", "args": {"Path": sys.argv[1]}}}))' "$2" \
+                out="$(perl -MJSON::PP=encode_json -e 'print encode_json({toolCall=>{name=>"write_file",args=>{Path=>$ARGV[0]}}})' "$2" \
                     | bash "${edit_dir}/.agy/hooks/stage_involve_gate.sh" 2>/dev/null)" ;;
         esac
         [[ "${out}" == *'allow'* || "${out}" == *'approve'* ]] && printf 'allow' || printf 'prompt'
@@ -1767,67 +1827,103 @@ if [[ -n "${gate_dir}" ]]; then
         fail "${err}"
         gate_errors=1
         hook_errors=1
-    done < <(python3 -c '
-import json, os, subprocess, sys
+    done < <(perl -MJSON::PP=encode_json,decode_json -MFile::Temp=tempdir -MPOSIX -e '
+use strict; use warnings;
+my $gate_dir = shift @ARGV;
+my @gates = (
+    ["claude", ".claude/hooks/stage_bash_gate.sh"],
+    ["devin",  ".devin/hooks/stage_bash_gate.sh"],
+);
 
-gate_dir = sys.argv[1]
-gates = (
-    ("claude", ".claude/hooks/stage_bash_gate.sh"),
-    ("devin", ".devin/hooks/stage_bash_gate.sh"),
-)
+sub decode_escapes {
+    my ($s) = @_;
+    my @out;
+    my $i = 0; my $n = length($s);
+    while ($i < $n) {
+        if (substr($s, $i, 1) eq "\\" && $i + 1 < $n) {
+            my $nxt = substr($s, $i + 1, 1);
+            if ($nxt eq "n")  { push @out, "\n"; $i += 2; next; }
+            if ($nxt eq "t")  { push @out, "\t"; $i += 2; next; }
+            if ($nxt eq "\\") { push @out, "\\"; $i += 2; next; }
+        }
+        push @out, substr($s, $i, 1);
+        $i++;
+    }
+    return join("", @out);
+}
 
-def decode_escapes(s):
-    out = []
-    i = 0
-    while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s):
-            nxt = s[i + 1]
-            if nxt == "n": out.append("\n"); i += 2; continue
-            if nxt == "t": out.append("\t"); i += 2; continue
-            if nxt == "\\": out.append("\\"); i += 2; continue
-        out.append(s[i])
-        i += 1
-    return "".join(out)
+sub run_gate {
+    my ($script, $payload, $env_ref) = @_;
+    my $td = tempdir("bg-XXXXXX", TMPDIR => 1, CLEANUP => 1);
+    my ($of, $ef, $if) = ("$td/out", "$td/err", "$td/in");
+    open my $fh, ">:raw", $if or die $!; print {$fh} $payload; close $fh;
+    my $pid = fork(); die $! unless defined $pid;
+    if ($pid == 0) {
+        %ENV = %$env_ref;
+        open STDIN,  "<", $if or POSIX::_exit(127);
+        open STDOUT, ">", $of or POSIX::_exit(127);
+        open STDERR, ">", $ef or POSIX::_exit(127);
+        { exec { "bash" } "bash", $script; }
+        POSIX::_exit(127);
+    }
+    waitpid($pid, 0);
+    my $rc = $? >> 8;
+    my $slurp = sub { open my $f, "<:raw", $_[0] or return ""; local $/; my $d = <$f>; close $f; defined($d) ? $d : "" };
+    return ($slurp->($of), $slurp->($ef), $rc);
+}
 
-for raw in sys.stdin:
-    line = raw.rstrip("\r\n")
-    if not line or "|" not in line:
-        continue
-    want, raw_cmd = line.split("|", 1)
-    cwd = gate_dir
-    if "@" in want:
-        want, sub = want.split("@", 1)
-        cwd = os.path.join(gate_dir, sub)
-    cmd = decode_escapes(raw_cmd)
-    for host, script in gates:
-        env = os.environ.copy()
-        if host == "claude":
-            env["CLAUDE_PROJECT_DIR"] = gate_dir
-            payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": cwd})
-        else:
-            env["DEVIN_PROJECT_DIR"] = gate_dir
-            payload = json.dumps({"tool_name": "exec", "tool_input": {"command": cmd, "workdir": cwd}})
-        proc = subprocess.run(["bash", script], input=payload, env=env, text=True, capture_output=True)
-        out, err, rc = proc.stdout, proc.stderr, proc.returncode
-        if want == "prompt":
-            if rc != 0 or out != "" or err != "":
-                print(f"{script}: expected prompt (empty output), got rc={rc} stdout={out!r} stderr={err!r}, for: {cmd!r}")
-        else:
-            if rc != 0 or err != "":
-                print(f"{script}: expected allow (rc=0), got rc={rc} stdout={out!r} stderr={err!r}, for: {cmd!r}")
-                continue
-            try:
-                data = json.loads(out)
-            except Exception as exc:
-                print(f"{script}: expected JSON allow output, got invalid JSON ({exc}): {out!r}, for: {cmd!r}")
-                continue
-            if host == "claude":
-                hso = data.get("hookSpecificOutput", {})
-                ok = hso.get("hookEventName") == "PreToolUse" and hso.get("permissionDecision") == "allow"
-            else:
-                ok = data.get("decision") == "approve"
-            if not ok:
-                print(f"{script}: JSON envelope did not match {host} allow contract: {data!r}, for: {cmd!r}")
+my @cases = <STDIN>;
+close STDIN;
+for my $raw (@cases) {
+    $raw =~ s/[\r\n]+\z//;
+    next if $raw eq "" || index($raw, "|") < 0;
+    my ($want, $raw_cmd) = split(/\|/, $raw, 2);
+    my $cwd = $gate_dir;
+    if (index($want, "@") >= 0) {
+        (my $sub);
+        ($want, $sub) = split(/@/, $want, 2);
+        $cwd = "$gate_dir/$sub";
+    }
+    my $cmd = decode_escapes($raw_cmd);
+    for my $g (@gates) {
+        my ($host, $script) = @$g;
+        my %env = %ENV;
+        my $payload;
+        if ($host eq "claude") {
+            $env{CLAUDE_PROJECT_DIR} = $gate_dir;
+            $payload = encode_json({ tool_name => "Bash", tool_input => { command => $cmd }, cwd => $cwd });
+        } else {
+            $env{DEVIN_PROJECT_DIR} = $gate_dir;
+            $payload = encode_json({ tool_name => "exec", tool_input => { command => $cmd, workdir => $cwd } });
+        }
+        my ($out, $err, $rc) = run_gate($script, $payload, \%env);
+        if ($want eq "prompt") {
+            if ($rc != 0 || $out ne "" || $err ne "") {
+                print "$script: expected prompt (empty output), got rc=$rc stdout=[$out] stderr=[$err], for: [$cmd]\n";
+            }
+        } else {
+            if ($rc != 0 || $err ne "") {
+                print "$script: expected allow (rc=0), got rc=$rc stdout=[$out] stderr=[$err], for: [$cmd]\n";
+                next;
+            }
+            my $data = eval { decode_json($out) };
+            if ($@ || ref($data) ne "HASH") {
+                print "$script: expected JSON allow output, got invalid JSON ($@): [$out], for: [$cmd]\n";
+                next;
+            }
+            my $ok = 0;
+            if ($host eq "claude") {
+                my $hso = ref($data->{hookSpecificOutput}) eq "HASH" ? $data->{hookSpecificOutput} : {};
+                $ok = (($hso->{hookEventName} // "") eq "PreToolUse" && ($hso->{permissionDecision} // "") eq "allow");
+            } else {
+                $ok = (($data->{decision} // "") eq "approve");
+            }
+            if (!$ok) {
+                print "$script: JSON envelope did not match $host allow contract: [$out], for: [$cmd]\n";
+            }
+        }
+    }
+}
 ' "${gate_dir}" <<'CASES'
 allow|bash execs/scpts/lint.sh && git add notes/claims.md
 allow|grep -c acc mates/MANIFEST.md
@@ -1984,17 +2080,17 @@ if [[ -n "${space_dir}" ]]; then
         cp ".${space_tree}/hooks/stage_model_id.sh" "${space_proj}/.${space_tree}/hooks/"
         printf '%s\n' "${space_jsonl}" > "${space_proj}/t_${space_tree}.jsonl"
         if [[ "${space_tree}" == "agy" ]]; then
-            space_payload="$(python3 -c 'import json, sys; print(json.dumps({"modelName": "stale-model", "transcriptPath": sys.argv[1]}))' "${space_proj}/t_${space_tree}.jsonl")"
+            space_payload="$(perl -MJSON::PP=encode_json -e 'print encode_json({modelName=>"stale-model",transcriptPath=>$ARGV[0]})' "${space_proj}/t_${space_tree}.jsonl")"
         else
-            space_payload="$(python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "SessionStart", "session_id": "s", "model": "stale-model", "transcript_path": sys.argv[1]}))' "${space_proj}/t_${space_tree}.jsonl")"
+            space_payload="$(perl -MJSON::PP=encode_json -e 'print encode_json({hook_event_name=>"SessionStart",session_id=>"s",model=>"stale-model",transcript_path=>$ARGV[0]})' "${space_proj}/t_${space_tree}.jsonl")"
         fi
         space_cmd="$(printf '%s' "${space_payload}" \
             | (cd "${space_proj}" && CLAUDE_PROJECT_DIR="${space_proj}" QWEN_PROJECT_DIR="${space_proj}" bash ".${space_tree}/hooks/stage_model_id.sh" 2>/dev/null) \
-            | python3 -c 'import json, re, sys
-d = json.load(sys.stdin)
-txt = d["injectSteps"][0]["systemMessage"]["systemMessage"] if "injectSteps" in d else d["hookSpecificOutput"]["additionalContext"]
-m = re.search(r"(?:run|try): (bash .*?)(?: \u2014 |\. Copy)", txt)
-print(m.group(1) if m else "")' 2>/dev/null)"
+            | perl -MJSON::PP=decode_json -e '
+                local $/; my $raw = <STDIN>; my $d = decode_json($raw);
+                my $txt = exists($d->{injectSteps}) ? $d->{injectSteps}[0]{systemMessage}{systemMessage} : $d->{hookSpecificOutput}{additionalContext};
+                print($txt =~ /(?:run|try): (bash .*?)(?: \x{2014} |\. Copy)/ ? "$1\n" : "\n");
+            ' 2>/dev/null)"
         if [[ -z "${space_cmd}" ]]; then
             fail ".${space_tree}/hooks/stage_model_id.sh injected no resolver command for a project path with a space"
             hook_errors=1
@@ -2825,12 +2921,12 @@ fi
 
 printf '\n'
 section "Runtime regressions"
-if python3 .github/scripts/test_runtime.py; then
+if bash .github/scripts/tests/test_runtime.sh; then
     note "evidence provenance, audit freshness, updater settings, and build reuse regressions pass"
 else
     fail "runtime regression fixtures failed"
 fi
-if python3 .github/scripts/test_skill_helpers.py; then
+if bash .github/scripts/tests/test_skill_helpers.sh; then
     note "skill helper script regressions pass"
 else
     fail "skill helper script regression fixtures failed"

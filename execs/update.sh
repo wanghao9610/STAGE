@@ -207,6 +207,18 @@ RETIRED_STAGE_PATHS=(
     ".agents/scripts/commit_guard_core.sh"
     ".agents/scripts/memory_index.sh"
 )
+for _retired_root in .agents/skills .claude/skills .cursor/skills .dsh/skills .kimi-code/skills .pi/skills .qwen/skills; do
+    RETIRED_STAGE_PATHS+=(
+        "${_retired_root}/stage-cite-auditor/scripts/cite_check.py"
+        "${_retired_root}/stage-clms-auditor/scripts/inputs.py"
+        "${_retired_root}/stage-copy-editor/scripts/check_conservation.py"
+        "${_retired_root}/stage-copy-editor/scripts/style_metrics.py"
+        "${_retired_root}/stage-figs-designer/scripts/audit_figs.py"
+        "${_retired_root}/stage-pstr-builder/scripts/poster_check.py"
+        "${_retired_root}/stage-subm-packer/scripts/preflight.py"
+    )
+done
+unset _retired_root
 
 FOUND_RETIRED=()
 detect_retired_paths() {
@@ -1128,7 +1140,7 @@ if [[ "${ADOPT}" == false ]]; then
         if (( ${#FOUND_RETIRED[@]} > 0 )); then
             if [[ "${PRUNE_RETIRED}" == true ]]; then
                 for rel in "${FOUND_RETIRED[@]}"; do
-                    rm -rf -- "${ROOT_DIR}/${rel}"
+                    rm -rf -- "${ROOT_DIR:?}/${rel}"
                     log "Removed retired STAGE path: ${rel}"
                 done
             else

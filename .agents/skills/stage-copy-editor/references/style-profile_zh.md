@@ -36,7 +36,7 @@
 
 **1. `interview`。** 一个档位问一个问题，标出推荐项、陈述后果（规约 §7.3）——绝不九个一起问。从 venue 起手：一篇 8 页的视觉会议论文和一篇期刊投稿想要的 `sentence length` 与 `math density` 默认值不一样，而该周期的 `venue.yml` 本来就已经装载了。作者在乎的档位定下来就停止提问，其余取下面预设的默认值并记录在案（规约 §7.8）。
 
-**2. `sample`。** 作者指定 1–3 段——他们自己早先的论文、一篇他们欣赏的论文、他们为这篇写的一段。用下面的 `style_metrics.py` 量这些样例，提出这些测量所蕴含的档位表，把数字和表一起摆出来，然后问。把样例当作单独的文件来量：把样例的文本写进 `wkdrs/reports/.sample.tex`，运行 `bash execs/scpts/fmt.sh wkdrs/reports/.sample.tex` 让每句各占一行，再运行 `python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py wkdrs/reports/.sample.tex`；`fmt.sh` 以非零状态退出时，句长那个档位报成未测量。`enumeration` 与 `math density` 描述整篇稿件（`math density` 还要除以本稿编译出的 PDF 页数），所以对样例而言这两个档位凭判断提出，并报成未测量。作者说得出"就照这个"却懒得回答九个问题时，这一条最值得优先。
+**2. `sample`。** 作者指定 1–3 段——他们自己早先的论文、一篇他们欣赏的论文、他们为这篇写的一段。用下面的 `style_metrics.pl` 量这些样例，提出这些测量所蕴含的档位表，把数字和表一起摆出来，然后问。把样例当作单独的文件来量：把样例的文本写进 `wkdrs/reports/.sample.tex`，运行 `bash execs/scpts/fmt.sh wkdrs/reports/.sample.tex` 让每句各占一行，再运行 `perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl wkdrs/reports/.sample.tex`；`fmt.sh` 以非零状态退出时，句长那个档位报成未测量。`enumeration` 与 `math density` 描述整篇稿件（`math density` 还要除以本稿编译出的 PDF 页数），所以对样例而言这两个档位凭判断提出，并报成未测量。作者说得出"就照这个"却懒得回答九个问题时，这一条最值得优先。
 
 **样例给什么，绝不给什么。** 它给的是档位设定、一种句式模式所蕴含的 `Prefer / Avoid` 行，别的都不给。措辞不从样例跨进 `manus/`——一个短语不行，一个原样搬过来的句式框架也不行。这对作者自己早先的论文同样适用：查重不问源文是谁写的。不是作者自己写的样例，存指针加短摘录，绝不存整段——仓库可能公开，档案要留的是档位，不是原文。每份样例连同出处存进 `## Samples`，并用一行说清该从中取走什么，好让之后的运行不必重读源文就能重新推出档位。
 
@@ -98,19 +98,19 @@ model_trail:
 
 ```bash
 # 全稿测量（所有 manus/secs/*.tex；math density 默认读取 wkdrs/builds/main.pdf 或最新 PDF）：
-python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py
+perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl
 
 # 指定范围测量（单个章节、若干文件或格式化后的样例文件）：
-python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py manus/secs/03_method.tex
-python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py wkdrs/reports/.sample.tex
+perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl manus/secs/03_method.tex
+perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl wkdrs/reports/.sample.tex
 
 # 可选显式参数覆盖：
-python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py \
+perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl \
   --style notes/style.md --notation notes/notation.md --pdf wkdrs/builds/main.pdf \
   manus/secs/*.tex
 ```
 
-`style_metrics.py` 严格只读（无 `Never` 命中时退出 `0`，存在 `Never` 命中时退出 `2`，报错退出 `1`）。它在计算任何档位或扫描 `Never` 词表前都会按与 `lint.sh` 一致的偶数反斜杠规则剥离 TeX `%` 注释，保留 `\parahead{...}` 与 `\item`/`\item[...]` 之后的正文，跳过行间公式、表格与代码环境，并剥离行内公式、`\cite*`、`\ref`/`\figref`/`\tabref`/`\eqnref`/`\algref`、`\label` 与 `\todo{...}` 键名，避免 LaTeX 标识符扭曲词数统计或造成 `Never` 误报。脚本输出：
+`style_metrics.pl` 严格只读（无 `Never` 命中时退出 `0`，存在 `Never` 命中时退出 `2`，报错退出 `1`）。它在计算任何档位或扫描 `Never` 词表前都会按与 `lint.sh` 一致的偶数反斜杠规则剥离 TeX `%` 注释，保留 `\parahead{...}` 与 `\item`/`\item[...]` 之后的正文，跳过行间公式、表格与代码环境，并剥离行内公式、`\cite*`、`\ref`/`\figref`/`\tabref`/`\eqnref`/`\algref`、`\label` 与 `\todo{...}` 键名，避免 LaTeX 标识符扭曲词数统计或造成 `Never` 误报。脚本输出：
 
 - `sentence length`（中位数、均值、最小、最大及 `[short|medium|long]` 区间），
 - `sentence rhythm` 离散度参考（IQR、p25/p75、标准差、CV 与短/中/长句计数——辅助判断），

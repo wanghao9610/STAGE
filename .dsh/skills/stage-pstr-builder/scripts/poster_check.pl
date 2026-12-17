@@ -1,0 +1,1 @@
+../../../../.agents/skills/stage-pstr-builder/scripts/poster_check.pl

@@ -114,7 +114,7 @@ from the same ones instead of each session inventing a voice.
    splits: the budget arithmetic, which compares sections against each other; Principle 6's
    systematic patterns, which are only visible across the whole return set; caption prose in
    `manus/tabs/` and `manus/figs/*.tex`, which no section delegate owns; Step 6's deterministic
-   conservation check (`check_conservation.py`) over ALL edited files — including post-fan-out
+   conservation check (`check_conservation.pl`) over ALL edited files — including post-fan-out
    caption and budget edits — and Step 7's single build + lint gate, style measurement, and
    `notes/outline.md` Sections row updates (§6.2, §6.3).
 
@@ -143,7 +143,7 @@ from the same ones instead of each session inventing a voice.
 
    **The profile branch (`style`).** Follow `references/style-profile.md`, which holds the dial
    vocabulary, the three ways in — interview, samples the user points at, or a named preset — and
-   the `style_metrics.py` measurement command. A way in named on the invocation — `preset:<name>`,
+   the `style_metrics.pl` measurement command. A way in named on the invocation — `preset:<name>`,
    `sample=<path>` — settles that choice; bare `style` asks. Build the tables, show them in full in the reply that
    asks about them (conventions §7.12: an option states a consequence, the draft itself is quoted
    above it), and write `notes/style.md` to the conventions §8.11 schema only after the user
@@ -163,7 +163,7 @@ from the same ones instead of each session inventing a voice.
    citation/reference/label keys, `% src:` anchors, `\todo{}` markers, claim strength,
    attribution, and evidence-required qualifiers that the pass may not change. For any in-scope
    file not clean against git `HEAD` (untracked or already modified before this run), save a
-   pre-edit snapshot under `wkdrs/reports/` so Step 6 can run `check_conservation.py <before> <after>`.
+   pre-edit snapshot under `wkdrs/reports/` so Step 6 can run `check_conservation.pl <before> <after>`.
 4. **Diagnose and edit in place.** Inspect paragraphs for clusters from the human-writing contract:
    inflated significance, vague attribution, shallow analysis tails, formulaic contrast,
    over-signposting, forced symmetry or triads, terminology drift, uniform rhythm, generic outlooks,
@@ -191,8 +191,8 @@ from the same ones instead of each session inventing a voice.
    `stage-stry-coach` as the closing route ONLY when a hard venue page-limit check or venue-limit
    trim was explicitly requested. No `cycle:` → outline budgets only.
 6. **Verify conservation across ALL edited files.** Before compiling, run
-   `python3 .agents/skills/stage-copy-editor/scripts/check_conservation.py --git <edited files>`
-   (shell) — or `check_conservation.py <before-tex> <after-tex>` for any file not clean against
+   `perl .agents/skills/stage-copy-editor/scripts/check_conservation.pl --git <edited files>`
+   (shell) — or `check_conservation.pl <before-tex> <after-tex>` for any file not clean against
    git `HEAD` (Step 3) — covering EVERY `.tex` file modified in Steps 4 and 5, including every
    fanned-out section, every post-fan-out caption edit in `manus/tabs/` and `manus/figs/`, and
    every Step 5 budget trim. It verifies exact conservation of numeric tokens, math spans,
@@ -201,22 +201,22 @@ from the same ones instead of each session inventing a voice.
    verify semantic invariants syntax alone cannot check (claim strength, attribution,
    evidence-required qualifiers) against `notes/claims.md` and the Step 3 inventory. Restore any
    changed protected item (or revert the offending edit and report it) and re-run
-   `check_conservation.py` until it exits `0`.
+   `check_conservation.pl` until it exits `0`.
 7. **Verify the build, measure style, review warnings, and update the outline.** Compile once and
    lint in a single pass via `bash execs/scpts/lint.sh` (shell), which runs `execs/run.sh` once
    and checks undefined citations/references, `\todo`, page count, `ANON=true` leaks,
    `fmt.sh --check` drift, file names, and advisory prose-pattern warnings. On build failure,
-   bisect this run's edits, revert the breaker, re-run `check_conservation.py` if any file changed,
+   bisect this run's edits, revert the breaker, re-run `check_conservation.pl` if any file changed,
    and rebuild once with `bash execs/run.sh && bash execs/scpts/lint.sh --no-build` — only a
    compiling manuscript leaves this skill, unless the failure persists with every edit of this pass
    reverted: then it was pre-existing, so restore this pass's edits, report it with `file:line`
    and the skill that owns that file, state that the build and lint did not verify this pass, and
    do NOT flip `notes/outline.md` to `polished`. ONLY after both Step 6 conservation
-   (`check_conservation.py` exit `0`) AND Step 7's build succeed, set each Sections row this pass
+   (`check_conservation.pl` exit `0`) AND Step 7's build succeed, set each Sections row this pass
    polished to `polished` in `notes/outline.md` — a section read through with nothing to change
    included — bumping `updated:`, `model_id:`, and `model_trail:` (conventions §8). When
    `notes/style.md` or `notes/notation.md` exists, run
-   `python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py` over the in-scope files
+   `perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl` over the in-scope files
    (omit file arguments on a whole-manuscript run so it measures all `manus/secs/*.tex` against
    the fresh PDF in `wkdrs/builds/`) to populate the report's style dials and verify zero `Never`
    violations. Re-read paragraph openings, sentence-length variation, transitions, and paragraph
@@ -228,7 +228,7 @@ from the same ones instead of each session inventing a voice.
    `## <date>` heading — location(s), issue, route; a re-run checks off items the new pass shows
    resolved and files only what has no open box (conventions §8.12).
 9. **Digest in chat.** Sections polished, edit counts by kind, conservation verdict
-   (`check_conservation.py`), build and lint verdicts, canon violations fixed and style
+   (`check_conservation.pl`), build and lint verdicts, canon violations fixed and style
    measurements, budget state per section, findings routed, and report path. Close a polish run
    on one next command, first match wins: (1) a hard venue page-limit check or cut was explicitly
    requested and `venue.yml` lacks `confirmed:` or `page_limit_main` → `stage-stry-coach`;

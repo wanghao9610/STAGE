@@ -180,7 +180,7 @@ Missing story, ledger, or venue profile → stop and route to `stage-stry-coach`
 → `stage-outl-planner`. A manuscript that is still skeletons → stop and route to
 `stage-sect-drafter`; a review of empty sections is noise.
 On self-reviews, run a quick **non-blocking pre-check** (`bash`):
-`python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check --has-current-all` and
+`perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl check --has-current-all` and
 `bash execs/scpts/lint.sh --no-build` (when `wkdrs/builds/main.pdf` already exists; otherwise run
 `lint.sh --no-build` immediately after Step 2's build). Never block the review on this check,
 but surface any `\todo{` count, identity leaks, or stale/missing `scope: all` claims audit in the

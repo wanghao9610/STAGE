@@ -34,7 +34,7 @@ Pick one per run — an invocation token (`style preset:<name>`, `style sample=<
 
 **1. `interview`.** Ask the dials in one question each, recommendation marked, consequence stated (conventions §7.3) — and never all nine at once. Start from the venue: an 8-page vision paper and a journal submission want different `sentence length` and `math density` defaults, and the cycle's `venue.yml` is already loaded. Stop asking once the author has settled the dials they care about; the rest take the preset defaults below and are logged as such (conventions §7.8).
 
-**2. `sample`.** The author points at 1–3 paragraphs — their own earlier paper, a paper they admire, a paragraph they wrote for this one. Measure the sample with `style_metrics.py` below, propose the dial table those measurements imply, show both the numbers and the table, and ask. Measure it as a file of its own: write the sample's text to `wkdrs/reports/.sample.tex`, run `bash execs/scpts/fmt.sh wkdrs/reports/.sample.tex` so each sentence sits on its own line, and run `python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py wkdrs/reports/.sample.tex`; where `fmt.sh` exits non-zero, sentence length is reported as not measured. Enumeration and math density describe the full manuscript (and math density divides by the manuscript's compiled PDF), so on a sample they are proposed by judgment and reported as not measured. This is the mode worth preferring when the author can say "like this" faster than they can answer nine questions.
+**2. `sample`.** The author points at 1–3 paragraphs — their own earlier paper, a paper they admire, a paragraph they wrote for this one. Measure the sample with `style_metrics.pl` below, propose the dial table those measurements imply, show both the numbers and the table, and ask. Measure it as a file of its own: write the sample's text to `wkdrs/reports/.sample.tex`, run `bash execs/scpts/fmt.sh wkdrs/reports/.sample.tex` so each sentence sits on its own line, and run `perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl wkdrs/reports/.sample.tex`; where `fmt.sh` exits non-zero, sentence length is reported as not measured. Enumeration and math density describe the full manuscript (and math density divides by the manuscript's compiled PDF), so on a sample they are proposed by judgment and reported as not measured. This is the mode worth preferring when the author can say "like this" faster than they can answer nine questions.
 
 **What a sample gives, and what it never gives.** It gives dial settings, the two-column `Prefer / Avoid` rows a construction pattern implies, and nothing else. Wording does not cross from a sample into `manus/` — not a phrase, not a sentence frame carried over intact. This holds for the author's own earlier papers too: a similarity check does not ask who wrote the source. A sample the author did not write is stored as a pointer plus a short excerpt, never the whole paragraph — the repository may go public, and the dials, not the text, are what the profile keeps. Store each sample under `## Samples` with its attribution and one line naming what to take from it, so a later run can re-derive the dials without re-reading the source.
 
@@ -96,19 +96,19 @@ model_trail:
 
 ```bash
 # Whole-manuscript measurement (all manus/secs/*.tex; uses wkdrs/builds/main.pdf or newest PDF for math density):
-python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py
+perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl
 
 # Scoped measurement (one section, a subset of files, or a formatted sample file):
-python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py manus/secs/03_method.tex
-python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py wkdrs/reports/.sample.tex
+perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl manus/secs/03_method.tex
+perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl wkdrs/reports/.sample.tex
 
 # Optional explicit overrides:
-python3 .agents/skills/stage-copy-editor/scripts/style_metrics.py \
+perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl \
   --style notes/style.md --notation notes/notation.md --pdf wkdrs/builds/main.pdf \
   manus/secs/*.tex
 ```
 
-`style_metrics.py` is strictly read-only (exit `0` when measured cleanly with no `Never` hits, `2` when `Never` violations are found, `1` on error). Before computing any dial or scanning `Never` terms, it strips TeX `%` comments (even-backslash rule, matching `lint.sh`), preserves prose following `\parahead{...}` and `\item`/`\item[...]`, skips display-math / tabular / code environments for prose counts, and strips inline math, `\cite*`, `\ref`/`\figref`/`\tabref`/`\eqnref`/`\algref`, `\label`, and `\todo{...}` keys so LaTeX identifiers never skew word counts or trigger false `Never` matches. It reports:
+`style_metrics.pl` is strictly read-only (exit `0` when measured cleanly with no `Never` hits, `2` when `Never` violations are found, `1` on error). Before computing any dial or scanning `Never` terms, it strips TeX `%` comments (even-backslash rule, matching `lint.sh`), preserves prose following `\parahead{...}` and `\item`/`\item[...]`, skips display-math / tabular / code environments for prose counts, and strips inline math, `\cite*`, `\ref`/`\figref`/`\tabref`/`\eqnref`/`\algref`, `\label`, and `\todo{...}` keys so LaTeX identifiers never skew word counts or trigger false `Never` matches. It reports:
 
 - `sentence length` (median, mean, min, max, and `[short|medium|long]` band),
 - `sentence rhythm` dispersion diagnostics (IQR, p25/p75, stdev, CV, short/medium/long counts — judgment-assisted),

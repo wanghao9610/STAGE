@@ -96,7 +96,7 @@ Output directory: `wkdrs/builds/<cycle>_<template>_<date>/` in `convert` mode; t
 package's `source/` directory (`wkdrs/builds/<cycle>_<date>/source/`) in a pack run. Either way
 it is regenerated whole.
 
-Run `python3 .agents/skills/stage-subm-packer/scripts/preflight.py convert-scan` first to
+Run `perl .agents/skills/stage-subm-packer/scripts/preflight.pl convert-scan` first to
 deterministically inventory every needed `compat.sty` package, every `stage.cls`-only command in
 `manus/main.tex`, and every `\includegraphics` graphic referenced anywhere across `manus/main.tex`,
 `manus/secs/`, `manus/tabs/`, and `manus/figs/*.tex` (not only `figs/*.tex`, since adopted drafts
@@ -109,7 +109,7 @@ Copy in, byte-for-byte and unedited:
   copy's **root** `<copy>/` (leaving behind the kit's example `.tex`, README, and sample paper
   figures). Root placement guarantees `\documentclass{<template>}` and
   `\bibliographystyle{<kit-bst>}` resolve cleanly under `TEXINPUTS="" BSTINPUTS=""` (which arXiv
-  and submission portals enforce, and which `preflight.py verify-pkg --compile` tests). For a
+  and submission portals enforce, and which `preflight.pl verify-pkg --compile` tests). For a
   preprint/arXiv pack without conversion, copy `manus/stys/stage.bst` to `<copy>/stage.bst` at
   root alongside `stys/` for the same reason.
 - `manus/stys/stage.sty` → the copy's `stys/stage.sty` — **the authoring layer ships
@@ -121,7 +121,7 @@ Copy in, byte-for-byte and unedited:
   the layer that was designed to survive the swap; do not re-implement any of it in `compat.sty`.
 - `manus/secs/`, `manus/tabs/` → unedited
 - `manus/figs/*.tex` → the copy's `figs/`, unedited, and from `manus/figs/srcs/`
-  only each graphic reported by `preflight.py convert-scan` (referenced by `\includegraphics` in
+  only each graphic reported by `preflight.pl convert-scan` (referenced by `\includegraphics` in
   `manus/main.tex`, `secs/`, `tabs/`, or `figs/*.tex`) → the copy's `figs/srcs/`.
   **Nothing else under `figs/srcs/`**: rendered graphics are what the paper needs,
   and a `.pptx`, plotting script, `.drawio` file, `.sources.md`, `.render.yml`, or
@@ -165,7 +165,7 @@ expands to `Algorithm~\ref{alg:x}.\ref{ln:y}`). Redefining `\theALG@line` to inc
 (`Algorithm 2.2.3`) under `stage.sty`. Leave `algpseudocode`'s default `\theALG@line` intact and
 let `stage.sty`'s built-in `\algref` handle both forms cleanly.
 
-**Add only what the copied body files actually use.** Start from `preflight.py convert-scan`'s
+**Add only what the copied body files actually use.** Start from `preflight.pl convert-scan`'s
 needed-package list (plus checking `textcomp`, `hyphenat`, `setspace`, `etoolbox` if used) and
 include each package only on a hit — and never duplicate a package the venue class already loads
 with options (especially `natbib`, `hyperref`, `geometry`, `caption`). Copying `stage.cls`'s

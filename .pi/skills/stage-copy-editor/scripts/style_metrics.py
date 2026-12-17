@@ -1,1 +1,0 @@
-../../../../.agents/skills/stage-copy-editor/scripts/style_metrics.py

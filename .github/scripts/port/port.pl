@@ -6,7 +6,7 @@
 # A Markdown body is adapted in two stages.  The Claude rules and overrides turn
 # the neutral source into Claude wording; another harness then applies its own
 # existing Claude-to-harness rules and overrides.  Frontmatter stays owned by
-# each harness.  Helper scripts (.sh, .py) are copied without prose substitutions.
+# each harness.  Helper scripts (.sh, .pl) are copied without prose substitutions.
 use strict;
 use warnings;
 use File::Basename qw(dirname);
@@ -53,7 +53,7 @@ sub write_file {
     open my $fh, '>:encoding(UTF-8)', $path or die "cannot write $path\n";
     print {$fh} $text;
     close $fh;
-    chmod 0755, $path if -x "$ROOT/$SOURCE_ROOT/$rel" || $rel =~ /\.sh\z/;
+    chmod 0755, $path if -x "$ROOT/$SOURCE_ROOT/$rel" || $rel =~ /\.(?:sh|pl)\z/;
 }
 
 sub rel_list {
@@ -67,7 +67,7 @@ sub rel_list {
             my $path = "$dir/$entry";
             if (-d $path) {
                 push @stack, $path;
-            } elsif ($entry =~ /\.(?:md|sh|py)\z/) {
+            } elsif ($entry =~ /\.(?:md|sh|pl)\z/) {
                 push @out, $path;
             }
         }

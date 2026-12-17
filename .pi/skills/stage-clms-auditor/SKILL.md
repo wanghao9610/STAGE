@@ -185,7 +185,7 @@ read-only, conventions §10 — numbers are fixed upstream in STAR and re-import
    such withdrawn row) — or a cited-work prose row handed to `stage-cite-auditor` (Principle 4)
    whose citation audit has actually verified it. Do **not** set `backfilled:` while any
    cited-work prose backlog row remains unverified by `stage-cite-auditor`: check
-   `python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py check --has-current-all`
+   `perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl check --has-current-all`
    (`bash`) and confirm no open box in `tasks/cites_followups.md` remains for those rows; if no
    current `scope: all` `CITES_*` report verifies them yet, leave `backfilled:` empty, list those
    rows under `## Handoffs`, and route to `stage-cite-auditor`. Only when every backlog row —
@@ -214,18 +214,18 @@ read-only, conventions §10 — numbers are fixed upstream in STAR and re-import
    this run's resolved scope may be closed here; out-of-scope open boxes stay untouched.
 9. **Report.** After the ledger and adoption updates, confirm the manuscript and evidence read
    in this run have not changed, then run
-   `python3 .agents/skills/stage-clms-auditor/scripts/inputs.py snapshot` from the project root.
+   `perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl snapshot` from the project root.
    Reserve `wkdrs/reports/CLAIMS_<date>.md` exclusively for `scope: all`; write any scoped run
    (`SECTION` or `CLAIM_ID`) to `wkdrs/reports/CLAIMS_<date>_<scope-slug>.md` (lowercase
    alphanumeric/underscore/hyphen slug, e.g. `CLAIMS_2026-08-05_04_experiments.md` or
    `CLAIMS_2026-08-05_c7.md`) so a quick scoped check never overwrites today's whole-manuscript
-   audit (`mkdir -p` first). Copy `inputs.py snapshot`'s `inputs_sha256:` line into frontmatter,
+   audit (`mkdir -p` first). Copy `audit_inputs.pl snapshot`'s `inputs_sha256:` line into frontmatter,
    per Output; use `scope: all` only for a whole-manuscript audit. The digest covers project-wide
    inputs even for a scoped run (conventions §8), so it establishes freshness, never broader
-   coverage. A missing Python or failed snapshot is a degraded check: report
+   coverage. A missing Perl or failed snapshot is a degraded check: report
    `inputs_sha256: unknown`, never copy an older digest. After writing the report, run
-   `python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check <report>` (and for
-   `scope: all` runs, `inputs.py check --has-current-all` confirms a current whole-manuscript
+   `perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl check <report>` (and for
+   `scope: all` runs, `audit_inputs.pl check --has-current-all` confirms a current whole-manuscript
    report is on disk); a mismatch requires re-reading changed inputs and re-auditing, never merely
    refreshing the digest on an old verdict. Same-day replacement follows conventions §4.4 per
    report path (same scope replaces that scope's file for today; never retain an older broader
