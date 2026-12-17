@@ -179,11 +179,12 @@ HARNESS_FILES=(
     # SessionStart hooks .devin/hooks.v1.json registers its own copy of.
     ".devin/config.json"
     # Not a harness's, but kept the same way: the line-break rule fmt.sh and
-    # lint.sh read, the editor-side half of it, and latexmkrc (so every build
+    # lint.sh read, the editor-side halves of it, and latexmkrc (so every build
     # writes SyncTeX). Without these an updated paper gets the scripts and never
     # the rule, and lint skips the check for good.
     ".latexindent.yaml"
     ".editorconfig"
+    ".vscode/settings.json"
     "latexmkrc"
 )
 HOOK_CONFIGS=(
@@ -362,8 +363,8 @@ note_codex_memory_group() { # $1 = config path relative to the project root
 # or partially updated relative path, which filename checks alone would not catch.
 note_agy_hooks() { # $1 = config path relative to the project root
     [[ "$1" == ".agents/hooks.json" && -e "${ROOT_DIR}/$1" ]] || return 0
-    if grep -qF '../.agy/hooks/' "${ROOT_DIR}/$1" 2>/dev/null && \
-       ! grep -qE '(^|[^./])\.agy/hooks/' "${ROOT_DIR}/$1" 2>/dev/null && \
+    if grep -qE '(^|[[:space:]"'"'"'])\.\./\.agy/hooks/' "${ROOT_DIR}/$1" 2>/dev/null && \
+       ! LC_ALL=C sed -E 's/(^|[[:space:]"'"'"'])\.\.\/\.agy\/hooks\//\1/g' "${ROOT_DIR}/$1" 2>/dev/null | grep -qF '.agy/hooks/' && \
        ! grep -qF '.gemini/antigravity-cli/hooks/' "${ROOT_DIR}/$1" 2>/dev/null; then
         return 0
     fi
@@ -496,10 +497,10 @@ Harness configuration an instance may have edited — .cursorignore, the six hoo
 registrations (.agents/hooks.json, .claude/settings.json, .codex/hooks.json,
 .cursor/hooks.json, .devin/hooks.v1.json, .qwen/settings.json), and the project
 configs .pi/settings.json, .agents/skills.json and .devin/config.json — plus
-.latexindent.yaml, .editorconfig, and latexmkrc, are installed when absent and
-otherwise kept, however far they have drifted from upstream; only --force
-overwrites them. A kept registration that does not name a hook is reported,
-since a hook nobody registers never fires.
+.latexindent.yaml, .editorconfig, .vscode/settings.json, and latexmkrc, are
+installed when absent and otherwise kept, however far they have drifted from
+upstream; only --force overwrites them. A kept registration that does not name
+a hook is reported, since a hook nobody registers never fires.
 
 --harnesses limits the run to named harness trees, comma separated: agy, claude,
 codex, cursor, devin, dsh, kimi, pi or qwen — or all, which is the default, or
@@ -826,6 +827,7 @@ else
         ".agents/scripts"
         ".codex/skills"
         "${DOCS_TREE}"
+        ".vscode"
         "execs"
     )
     for harness in ${SELECTED_HARNESSES[@]+"${SELECTED_HARNESSES[@]}"}; do

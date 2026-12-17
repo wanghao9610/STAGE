@@ -15,6 +15,21 @@
 # file that reformats one way on save and the other way in the script, forever.
 defaultIndent: "    "
 
+# Tables and multi-line display-math environments are row-oriented, not prose
+# sentences: treating them as verbatim prevents oneSentencePerLine from
+# splitting cells on abbreviations ("Smith et al.") or pulling trailing
+# `% src:` comments across `\end{tabular}\caption{...}` boundaries.
+verbatimEnvironments:
+  tabular: 1
+  tabular*: 1
+  tabularx: 1
+  align: 1
+  align*: 1
+  gather: 1
+  gather*: 1
+  multline: 1
+  multline*: 1
+
 modifyLineBreaks:
   oneSentencePerLine:
     manipulateSentences: 1
@@ -22,10 +37,21 @@ modifyLineBreaks:
     # splitting it, so the convention applies to old prose and new alike.
     removeSentenceLineBreaks: 1
     multipleSpacesToSingle: 1
+    sentencesFollow:
+      par: 1
+      blankLine: 1
+      fullStop: 1
+      exclamationMark: 1
+      questionMark: 1
+      rightBrace: 1
+      commentOnPreviousLine: 1
+      # Let a sentence immediately following an exempt environment start fresh.
+      other: '(?:LTXIN-TK-VERBATIM|latexindentverbatim)\d+-END'
     sentencesBeginWith:
       A-Z: 1
       a-z: 0
-      other: 0
+      # Common sentence-opening macros, LaTeX quotes, and inline math.
+      other: '(?:\\(?:citet|figref|tabref|eqnref|algref|cref|Cref|autoref|textbf|emph|method)(?![A-Za-z])|``|\$(?!\$))'
     sentencesEndWith:
       # basicFullStop breaks at every period, `0.5` and `Fig.` included.
       # betterFullStop knows e.g. / i.e. / etc. / w.r.t. and leaves a period
@@ -35,3 +61,6 @@ modifyLineBreaks:
       exclamationMark: 1
       questionMark: 1
       other: 0
+    sentencesDoNOTcontain:
+      # Keep prose before an exempt table/math block from merging into it.
+      other: '\\begin|(?:LTXIN-TK-VERBATIM|latexindentverbatim)\d+'

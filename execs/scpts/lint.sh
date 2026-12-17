@@ -20,6 +20,7 @@ LOG_FILE="${BUILD_DIR}/main.log"
 PDF_FILE="${BUILD_DIR}/main.pdf"
 
 NO_BUILD=false
+SKIP_PAGE_LIMIT=false
 HARD=0
 WARNS=0
 
@@ -39,7 +40,7 @@ fail() {
 
 usage() {
     cat <<'EOF'
-Usage: bash execs/scpts/lint.sh [--no-build]
+Usage: bash execs/scpts/lint.sh [--no-build] [--skip-page-limit]
 
 Build the manuscript (execs/run.sh), then run the deterministic checks:
 
@@ -80,13 +81,15 @@ comment opens at a % that an even run of backslashes precedes: \% is a percent
 sign, and \\% is a line break followed by a comment.
 
 Options:
-  --no-build    Reuse the latest wkdrs/builds/ output instead of rebuilding;
-                a last build that failed is a hard error.
-  -h, --help    Show this help message.
+  --no-build         Reuse the latest wkdrs/builds/ output instead of rebuilding;
+                     a last build that failed is a hard error.
+  --skip-page-limit  Skip the page_limit_main check with a note (used when a
+                     venue template build, not the preprint, carries the gate).
+  -h, --help         Show this help message.
 
 The active cycle is `cycle:` in notes/story.md frontmatter; when it, its
-venue.yml, or page_limit_main cannot be resolved, the page-limit check is
-skipped with a note.
+venue.yml, `confirmed:`, or `page_limit_main` cannot be resolved, the
+page-limit check is skipped with a note (conventions §9c).
 EOF
 }
 
@@ -98,6 +101,9 @@ while (( $# > 0 )); do
             ;;
         --no-build)
             NO_BUILD=true
+            ;;
+        --skip-page-limit)
+            SKIP_PAGE_LIMIT=true
             ;;
         *)
             fail "Unknown argument: $1. Run 'bash execs/scpts/lint.sh --help' for usage."
@@ -240,7 +246,7 @@ PROSE_AWK='
             paragraph ~ /(不仅[^。；;.]*而且|不仅[^。；;.]*还|不仅[^。；;.]*更|不只是[^。；;.]*而是|不是[^。；;.]*而是)/) {
             add_pattern("formulaic-contrast")
         }
-        if (lower ~ /(it is (important|worth) to note|it should be noted|this (section|chapter) (delves into|explores|examines)|in order to|the following section)/ ||
+        if (lower ~ /(it is (important|worth) to note|it is worth noting|it should be noted|this (section|chapter) (delves into|explores|examines)|in order to|the following section)/ ||
             paragraph ~ /(值得注意的是|需要指出的是|不难发现|本(节|章|文)将(深入)?(探讨|分析|研究)|为了实现这一(目标|目的))/) {
             add_pattern("stock-signposting")
         }
@@ -305,6 +311,15 @@ PROSE_AWK='
         trimmed = line
         sub(/^[[:space:]]+/, "", trimmed)
         sub(/[[:space:]]+$/, "", trimmed)
+
+        if (trimmed ~ /^\\parahead[[:space:]]*\{/) {
+            flush_paragraph()
+            sub(/^[[:space:]]*\\parahead[[:space:]]*\{([^{}]|\{[^{}]*\})*\}[[:space:]]*/, "", line)
+            trimmed = line
+            sub(/^[[:space:]]+/, "", trimmed)
+            sub(/[[:space:]]+$/, "", trimmed)
+            if (trimmed == "") next
+        }
 
         if (trimmed == "" || trimmed ~ /^\\(begin|end|section|subsection|subsubsection|paragraph|label|input|include|bibliography|bibliographystyle)[*]?[[:space:]]*\{/) {
             flush_paragraph()
@@ -821,43 +836,105 @@ else
     WARNS=$(( WARNS + 1 ))
 fi
 
+aux_page() { # $1 = label name -> page number from main.aux, or empty
+    [[ -f "${BUILD_DIR}/main.aux" ]] || return 0
+    LC_ALL=C awk -v lbl="$1" '
+        index($0, "\\newlabel{" lbl "}{{") == 1 {
+            rest = substr($0, length("\\newlabel{" lbl "}{{") + 1)
+            if (match(rest, /^[^}]*\}\{[0-9]+\}/)) {
+                s = substr(rest, RSTART, RLENGTH)
+                sub(/^[^}]*\}\{/, "", s)
+                sub(/\}$/, "", s)
+                print s
+                exit
+            }
+        }
+    ' "${BUILD_DIR}/main.aux" || true
+}
+
 STORY="${ROOT_DIR}/notes/story.md"
 CYCLE=""
 if [[ -f "${STORY}" ]]; then
     CYCLE="$(LC_ALL=C awk -F': *' '/^cycle:/ {print $2; exit}' "${STORY}" | LC_ALL=C sed 's/#.*//' | LC_ALL=C tr -d ' \t\r"'"'" || true)"
 fi
-if [[ ! -f "${STORY}" ]]; then
+if [[ "${SKIP_PAGE_LIMIT}" == true ]]; then
+    log "note: page-limit check skipped (--skip-page-limit)."
+elif [[ ! -f "${STORY}" ]]; then
     log "note: page-limit check skipped — notes/story.md absent (no active cycle yet)."
 elif [[ -z "${CYCLE}" ]]; then
     log "note: page-limit check skipped — no 'cycle:' in notes/story.md frontmatter."
 elif [[ ! -f "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" ]]; then
     log "note: page-limit check skipped — cycls/${CYCLE}/venue.yml absent."
 else
+    CONFIRMED="$(LC_ALL=C awk -F': *' '/^confirmed:/ {print $2; exit}' "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" | LC_ALL=C sed 's/#.*//' | LC_ALL=C tr -d ' \t\r"'"'" || true)"
     LIMIT="$(LC_ALL=C awk -F': *' '/^page_limit_main:/ {print $2; exit}' "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" | LC_ALL=C sed 's/#.*//' | LC_ALL=C tr -d ' \t\r"'"'" || true)"
     REFS_IN="$(LC_ALL=C awk -F': *' '/^references_in_limit:/ {print $2; exit}' "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" | LC_ALL=C sed 's/#.*//' | LC_ALL=C tr -d ' \t\r"'"'" || true)"
-    # stage.cls labels the page the reference list starts on (stage@refs).
-    # Counting that page as content is the conservative reading. No label — no
-    # bibliography yet, or a stage.cls or kernel without the hook — means total pages.
-    COUNT="${PAGES}"
-    COUNTED="${PAGES} pages"
-    TOTAL_NOTE="; count is total PDF pages, references included"
-    if [[ "${REFS_IN}" != "true" && -f "${BUILD_DIR}/main.aux" ]]; then
-        REFS_PAGE="$(LC_ALL=C sed -n 's/^\\newlabel{stage@refs}{{[^}]*}{\([0-9][0-9]*\)}.*/\1/p' "${BUILD_DIR}/main.aux" | head -1 || true)"
-        if [[ -n "${REFS_PAGE}" ]]; then
-            COUNT="${REFS_PAGE}"
-            COUNTED="${REFS_PAGE} content pages (through the page the references start on; ${PAGES:-?} total)"
-            TOTAL_NOTE=""
-        fi
-    fi
-    if ! [[ "${LIMIT}" =~ ^[0-9]+$ ]]; then
-        log "note: page-limit check skipped — no numeric page_limit_main in cycls/${CYCLE}/venue.yml."
-    elif [[ -z "${COUNT}" ]]; then
-        log "note: page-limit check skipped — page count unknown."
-    elif (( COUNT > LIMIT )); then
-        log "FAIL: ${COUNTED} exceeds page_limit_main ${LIMIT} (cycle ${CYCLE}${TOTAL_NOTE})."
-        HARD=$(( HARD + 1 ))
+    if [[ -z "${CONFIRMED}" ]]; then
+        log "note: page-limit check skipped — confirmed: is unset in cycls/${CYCLE}/venue.yml (conventions §9c; unconfirmed limits bind nothing)."
     else
-        log "ok: ${COUNTED} within page_limit_main ${LIMIT} (cycle ${CYCLE})."
+        # stage.cls labels the main-body end (stage@bodyend), top-of-page
+        # references (stage@refs@top), reference list start (stage@refs), and
+        # appendix start (stage@appx). No labels — no bibliography/appendix yet,
+        # or a class/kernel without hooks — means total pages.
+        COUNT="${PAGES}"
+        COUNTED="${PAGES} pages"
+        TOTAL_NOTE="; count is total PDF pages, references included"
+        if [[ -f "${BUILD_DIR}/main.aux" ]]; then
+            REFS_PAGE="$(aux_page 'stage@refs')"
+            BODYEND_PAGE="$(aux_page 'stage@bodyend')"
+            REFS_TOP_PAGE="$(aux_page 'stage@refs@top')"
+            APPX_PAGE="$(aux_page 'stage@appx')"
+            if [[ "${REFS_IN}" != "true" ]]; then
+                if [[ -n "${APPX_PAGE}" && ( -z "${REFS_PAGE}" || "${APPX_PAGE}" -le "${REFS_PAGE}" ) ]]; then
+                    if (( APPX_PAGE > 1 )); then
+                        COUNT=$(( APPX_PAGE - 1 ))
+                    else
+                        COUNT="${APPX_PAGE}"
+                    fi
+                    COUNTED="${COUNT} content pages (before the appendix on page ${APPX_PAGE}; ${PAGES:-?} total)"
+                    TOTAL_NOTE=""
+                elif [[ -n "${REFS_PAGE}" ]]; then
+                    if [[ -n "${BODYEND_PAGE}" && "${BODYEND_PAGE}" -lt "${REFS_PAGE}" ]]; then
+                        COUNT="${BODYEND_PAGE}"
+                        COUNTED="${COUNT} content pages (references start on page ${REFS_PAGE}; ${PAGES:-?} total)"
+                    elif [[ -n "${REFS_TOP_PAGE}" && "${REFS_TOP_PAGE}" -eq "${REFS_PAGE}" && "${REFS_PAGE}" -gt 1 ]]; then
+                        COUNT=$(( REFS_PAGE - 1 ))
+                        COUNTED="${COUNT} content pages (references start at top of page ${REFS_PAGE}; ${PAGES:-?} total)"
+                    elif [[ -z "${BODYEND_PAGE}" && "${REFS_PAGE}" -gt 1 ]] && command -v pdftotext >/dev/null 2>&1; then
+                        FIRST_LINE="$(pdftotext -f "${REFS_PAGE}" -l "${REFS_PAGE}" "${PDF_FILE}" - 2>/dev/null | LC_ALL=C awk 'NF { gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }' || true)"
+                        if [[ "${FIRST_LINE}" == "References" || "${FIRST_LINE}" == "REFERENCES" ]]; then
+                            COUNT=$(( REFS_PAGE - 1 ))
+                            COUNTED="${COUNT} content pages (references start at top of page ${REFS_PAGE}; ${PAGES:-?} total)"
+                        else
+                            COUNT="${REFS_PAGE}"
+                            COUNTED="${REFS_PAGE} content pages (through the page the references start on; ${PAGES:-?} total)"
+                        fi
+                    else
+                        COUNT="${REFS_PAGE}"
+                        COUNTED="${REFS_PAGE} content pages (through the page the references start on; ${PAGES:-?} total)"
+                    fi
+                    TOTAL_NOTE=""
+                fi
+            elif [[ -n "${APPX_PAGE}" && ( -z "${REFS_PAGE}" || "${APPX_PAGE}" -gt "${REFS_PAGE}" ) ]]; then
+                if (( APPX_PAGE > 1 )); then
+                    COUNT=$(( APPX_PAGE - 1 ))
+                else
+                    COUNT="${APPX_PAGE}"
+                fi
+                COUNTED="${COUNT} content pages including references (before the appendix on page ${APPX_PAGE}; ${PAGES:-?} total)"
+                TOTAL_NOTE=""
+            fi
+        fi
+        if ! [[ "${LIMIT}" =~ ^[0-9]+$ ]]; then
+            log "note: page-limit check skipped — no numeric page_limit_main in cycls/${CYCLE}/venue.yml."
+        elif [[ -z "${COUNT}" ]]; then
+            log "note: page-limit check skipped — page count unknown."
+        elif (( COUNT > LIMIT )); then
+            log "FAIL: ${COUNTED} exceeds page_limit_main ${LIMIT} (cycle ${CYCLE}${TOTAL_NOTE})."
+            HARD=$(( HARD + 1 ))
+        else
+            log "ok: ${COUNTED} within page_limit_main ${LIMIT} (cycle ${CYCLE})."
+        fi
     fi
 fi
 
@@ -888,30 +965,181 @@ if [[ "${ANON}" == "true" ]]; then
     ANON_OUT=""
     if (( ${#MANU_TEX[@]} > 0 )); then
         ANON_OUT="$(LC_ALL=C awk "${TEX_AWK}"'
-            # An address anywhere on the line; a match ending in a file
-            # extension is a density-suffixed file name (teaser@2x.png) and
-            # is skipped.
-            function has_addr(s,   m) {
+            # An address anywhere on the line; density-suffixed file names
+            # (teaser@2x.png) are skipped, and an address passes only when the
+            # address itself contains "anonymous" (never because "anonymous"
+            # appeared elsewhere on the line).
+            function has_non_anon_addr(s,   m) {
                 while (match(s, /[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z]+/)) {
                     m = tolower(substr(s, RSTART, RLENGTH))
-                    if (m !~ /\.(png|jpe?g|pdf|eps|svg|tex)$/) return 1
+                    if (m !~ /\.(png|jpe?g|pdf|eps|svg|tex)$/ && m !~ /anonymous/) return 1
                     s = substr(s, RSTART + RLENGTH)
                 }
                 return 0
+            }
+            # Each segment of an \author{...} body (split on \\, \and, or
+            # newline) must contain "anonymous" if it has non-empty text.
+            function author_text_leaks(body,   segs, n, i, seg, cleaned, found) {
+                gsub(/\\and([^[:alpha:]]|$)/, "\n", body)
+                gsub(/\001/, "\n", body)
+                n = split(body, segs, /\n/)
+                found = 0
+                for (i = 1; i <= n; i++) {
+                    seg = segs[i]
+                    cleaned = seg
+                    gsub(/\\(texttt|textbf|textit|emph|small|normalsize|large|centering|thanks|affil|inst|orcidlink|textsuperscript)[[:space:]]*/, " ", cleaned)
+                    gsub(/[{}~,;[:space:]]+/, " ", cleaned)
+                    sub(/^ /, "", cleaned); sub(/ $/, "", cleaned)
+                    if (cleaned == "") continue
+                    found = 1
+                    if (tolower(seg) !~ /anonymous/) return 1
+                }
+                return found ? 0 : 1
+            }
+            function flush_unclosed() {
+                if (in_kind != "") {
+                    if (in_kind == "author") {
+                        if (in_wait_brace || author_text_leaks(in_buf)) print "H " in_file ":" in_start ":" in_start_line
+                    } else if (in_wait_brace || tolower(in_buf) !~ /anonymous/) {
+                        print "H " in_file ":" in_start ":" in_start_line
+                    }
+                }
+                in_kind = ""; in_depth = 0; in_wait_brace = 0; in_buf = ""
+            }
+            function check_macro_body(kind, body,   leak) {
+                if (kind == "author") {
+                    if (author_text_leaks(body)) return 1
+                } else {
+                    if (tolower(body) !~ /anonymous/) return 1
+                }
+                if (body ~ /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|metadata)([^[:alpha:]]|$)/) {
+                    leak = scan_inline_macros(body)
+                    if (leak) return 1
+                }
+                return 0
+            }
+            # Stateless scan of nested macros inside an already-closed argument.
+            function scan_inline_macros(str,   m, kind, pos, rest, len, j, d, ch, arg) {
+                while (match(str, /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|metadata)([^[:alpha:]]|$)/)) {
+                    m = substr(str, RSTART, RLENGTH)
+                    kind = m; sub(/^\\/, "", kind); sub(/[^[:alpha:]].*$/, "", kind)
+                    pos = RSTART + 1 + length(kind)
+                    rest = substr(str, pos)
+                    if (match(rest, /^[[:space:]]*(\[[^]]*\][[:space:]]*)*\{/)) {
+                        rest = substr(rest, RSTART + RLENGTH)
+                        len = length(rest); d = 1; arg = ""
+                        for (j = 1; j <= len; j++) {
+                            ch = substr(rest, j, 1)
+                            if (ch == "{") { d++; arg = arg ch }
+                            else if (ch == "}") {
+                                d--
+                                if (d == 0) break
+                                arg = arg ch
+                            } else arg = arg ch
+                        }
+                        if (d == 0) {
+                            if (check_macro_body(kind, arg)) return 1
+                            str = substr(rest, j + 1)
+                        } else {
+                            return 1
+                        }
+                    } else {
+                        str = rest
+                    }
+                }
+                return 0
+            }
+            function scan_macro_arg(str,   len, j, ch, body, kind, rem) {
+                len = length(str)
+                for (j = 1; j <= len; j++) {
+                    ch = substr(str, j, 1)
+                    if (ch == "{") {
+                        in_depth++
+                        if (in_depth > 1) in_buf = in_buf ch
+                    } else if (ch == "}") {
+                        in_depth--
+                        if (in_depth == 0) {
+                            body = in_buf; kind = in_kind
+                            in_kind = ""; in_buf = ""
+                            rem = substr(str, j + 1)
+                            if (check_macro_body(kind, body)) {
+                                print "H " in_file ":" in_start ":" in_start_line
+                            }
+                            scan_line_macros(rem)
+                            return
+                        } else {
+                            in_buf = in_buf ch
+                        }
+                    } else {
+                        in_buf = in_buf ch
+                    }
+                }
+                in_buf = in_buf "\n"
+            }
+            function scan_line_macros(str,   m, kind, pos, rest) {
+                while (1) {
+                    if (in_depth > 0) {
+                        scan_macro_arg(str)
+                        return
+                    }
+                    if (in_wait_brace) {
+                        if (match(str, /^[[:space:]]*(\[[^]]*\][[:space:]]*)*\{/)) {
+                            in_wait_brace = 0
+                            in_depth = 1
+                            in_buf = ""
+                            scan_macro_arg(substr(str, RSTART + RLENGTH))
+                            return
+                        }
+                        if (str ~ /^[[:space:]]*$/) return
+                        print "H " in_file ":" in_start ":" in_start_line
+                        in_kind = ""; in_wait_brace = 0
+                    }
+                    if (!match(str, /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|metadata)([^[:alpha:]]|$)/)) {
+                        return
+                    }
+                    m = substr(str, RSTART, RLENGTH)
+                    kind = m; sub(/^\\/, "", kind); sub(/[^[:alpha:]].*$/, "", kind)
+                    pos = RSTART + 1 + length(kind)
+                    rest = substr(str, pos)
+                    if (match(rest, /^[[:space:]]*(\[[^]]*\][[:space:]]*)*\{/)) {
+                        in_kind = kind; in_file = FILENAME; in_start = FNR; in_start_line = $0
+                        in_depth = 1; in_buf = ""
+                        scan_macro_arg(substr(rest, RSTART + RLENGTH))
+                        return
+                    }
+                    if (kind == "author") {
+                        if (rest ~ /^[[:space:]]*(\[[^]]*\][[:space:]]*)*$/) {
+                            in_kind = "author"; in_file = FILENAME; in_start = FNR; in_start_line = $0
+                            in_wait_brace = 1
+                            return
+                        }
+                        if (tolower(rest) !~ /anonymous/) {
+                            print "H " FILENAME ":" FNR ":" $0
+                            return
+                        }
+                    }
+                    str = rest
+                }
+            }
+            FNR == 1 {
+                if (NR > 1) flush_unclosed()
+                in_kind = ""; in_depth = 0; in_wait_brace = 0; in_buf = ""
             }
             {
                 code = tex_code($0)
                 masked = code
                 gsub(/\\\\/, "\001", masked)
+                gsub(/\\\{/, "\002", masked)
+                gsub(/\\\}/, "\003", masked)
                 low = tolower(masked)
                 loc = FILENAME ":" FNR ":"
-                if (masked ~ /\\author/ && low !~ /anonymous/) print "H " loc $0
-                else if (masked ~ /\\(affiliation|contribution|correspondence|email|code|project|dataset|demo|metadata)(\[[^]]*\])?[[:space:]]*\{/ && low !~ /anonymous/) print "H " loc $0
-                else if (has_addr(code) && low !~ /anonymous/) print "H " loc $0
+                scan_line_macros(masked)
+                if (has_non_anon_addr(code)) print "H " loc $0
                 else if (masked ~ /\\thanks[[:space:]]*\{/) print "H " loc $0
-                else if (low ~ /\\((sub)*section|paragraph)\*?\{[^}]*acknowledg/ || low ~ /\\begin\{ack/ || low ~ /\\acks/) print "H " loc $0
+                else if (low ~ /\\((sub)*section|paragraph|parahead)\*?[[:space:]]*\{[^}]*acknowledg/ || low ~ /\\begin\{ack/ || low ~ /\\acks/) print "H " loc $0
                 if (code ~ /github\.com\/[A-Za-z0-9_.-]+/) print "W " loc $0
-            }' "${MANU_TEX[@]}" 2>/dev/null | LC_ALL=C sort -u || true)"
+            }
+            END { flush_unclosed() }' "${MANU_TEX[@]}" 2>/dev/null | LC_ALL=C sort -u || true)"
     fi
     LEAKS="$(printf '%s\n' "${ANON_OUT}" | LC_ALL=C sed -n 's/^H //p')"
     LINKS="$(printf '%s\n' "${ANON_OUT}" | LC_ALL=C sed -n 's/^W //p')"

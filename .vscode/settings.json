@@ -34,12 +34,16 @@
         // file — the formatter would undo a hard wrap on the next save anyway.
         "editor.wordWrap": "on"
     },
-    // Root search: a **/ glob so detection also works when the window is not
-    // opened at the repo root. A workspace-relative "manus/main.tex" matches
-    // nothing in that case and the extension refuses to build.
+    // Root search: match manus/main.tex whether the window is opened at the
+    // repo root, a parent directory, or manus/ itself, while excluding venue
+    // kits, converted copies, and out-of-tree packages under cycls/ and wkdrs/.
     "latex-workshop.latex.search.rootFiles.include": [
-        "**/main.tex",
-        "**/main-zh.tex"
+        "**/manus/main.tex",
+        "main.tex"
+    ],
+    "latex-workshop.latex.search.rootFiles.exclude": [
+        "**/cycls/**",
+        "**/wkdrs/**"
     ],
     "latex-workshop.hover.preview.mathjax.extensions": [
         "boldsymbol"
@@ -91,13 +95,15 @@
     // when -g points into a directory that does not exist yet — which surfaces
     // as a "Formatting failed" popup on the first save, before any build.
     // -m lets latexindent move line breaks, which is what one-sentence-per-line
-    // needs; the rule itself comes from .latexindent.yaml at the repo root, the
-    // same file execs/scpts/fmt.sh reads, so a save and a script run cannot
-    // disagree. defaultIndent is repeated literally rather than as %INDENT% so
-    // an editor whose tab settings differ cannot fight fmt.sh on every save.
+    // needs; the rule itself comes from .latexindent.yaml at the repo root
+    // (derived from %DIR%/.. like outDir and external.build.args so multi-root
+    // windows do not depend on %WORKSPACE_FOLDER%), the same file
+    // execs/scpts/fmt.sh reads, so a save and a script run cannot disagree.
+    // defaultIndent is repeated literally rather than as %INDENT% so an editor
+    // whose tab settings differ cannot fight fmt.sh on every save.
     "latex-workshop.formatting.latexindent.args": [
         "-m",
-        "-l=%WORKSPACE_FOLDER%/.latexindent.yaml",
+        "-l=%DIR%/../.latexindent.yaml",
         "-c",
         "%TMPDIR%/",
         "-g",
@@ -107,11 +113,10 @@
     ],
     // PdfLaTeX first, because "first" is the recipe LaTeX Workshop builds with
     // when latex-workshop.latex.recipe.default is unset — which matches .env's
-    // LATEX_ENGINE=pdflatex and execs/run.sh for manus/main.tex.
-    // main-zh.tex selects XeLaTeX via % !LW recipe / % !TeX program. Magic
-    // comments otherwise spawn xelatex with no -output-directory, so logs land
-    // in manus/ instead of wkdrs/builds. magic.args and the XeLaTeX recipe both
-    // pass the configured outDir; LuaLaTeX remains available.
+    // LATEX_ENGINE=pdflatex and execs/run.sh for manus/main.tex. Magic
+    // comments otherwise spawn an engine with no -output-directory, so logs
+    // land in manus/ instead of wkdrs/builds. magic.args and the XeLaTeX and
+    // LuaLaTeX recipes all pass the configured outDir.
     "latex-workshop.latex.magic.args": [
         "-synctex=1",
         "-interaction=nonstopmode",

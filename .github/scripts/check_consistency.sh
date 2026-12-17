@@ -2642,7 +2642,7 @@ printf 'Caf\351 box\nLaTeX Warning: Citation `jos\351'"'"' on page 1 undefined o
 printf '\\@writefile{toc}{\\contentsline {section}{Caf\351}{1}}\n\\newlabel{stage@refs}{{}{4}}\n' \
     > "${BYTES_TEST_DIR}/wkdrs/builds/main.aux"
 printf '%s\n' '---' 'cycle: c1' '---' > "${BYTES_TEST_DIR}/notes/story.md"
-printf '%s\n' 'page_limit_main: 5' > "${BYTES_TEST_DIR}/cycls/c1/venue.yml"
+printf '%s\n' 'page_limit_main: 5' 'confirmed: 2026-01-01' > "${BYTES_TEST_DIR}/cycls/c1/venue.yml"
 printf '\\newcommand{\\cafe}{Caf\351}\\documentclass[twocolumn]{stys/stage}\\title{Caf\351}\n' \
     > "${BYTES_TEST_DIR}/manus/main.tex"
 printf 'Caf\351 au lait \\todo{latin}.\n\\author{Jos\351 Doe}\n\nI hope this helps.\n' \

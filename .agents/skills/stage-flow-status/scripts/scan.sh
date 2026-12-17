@@ -99,15 +99,118 @@ frontmatter() {
     ' "$1"
 }
 
-# Every table row in the file, capped. A row is any line starting with `|`, which
-# is the ledger, the outline boards, the notation table, and the response point
-# ledger alike — the script does not know which is which, and does not need to.
+# Every table row in the file, preserving ## section headings and capped per
+# section/table so one large table (e.g. refs_index.md §2) never truncates a
+# later table (e.g. §4 Provenance). Skips the leading YAML frontmatter block.
 rows() {
     awk -v cap="$ROW_CAP" '
+        function flush_omitted() {
+            if (omitted > 0) {
+                printf "… (%d more table rows)\n", omitted
+                omitted = 0
+            }
+            shown = 0
+        }
         { sub(/\r$/, "") }
-        /^[ \t]*\|/ { if (++shown <= cap) print; else omitted++ }
-        END { if (omitted) printf "… (%d more table rows)\n", omitted }
+        NR == 1 && $0 == "---" { infm = 1; next }
+        infm && /^---[ \t]*$/ { infm = 0; next }
+        infm { next }
+        /^##[ \t]+/ {
+            flush_omitted()
+            print
+            next
+        }
+        /^[ \t]*\|/ {
+            if (++shown <= cap) print
+            else omitted++
+        }
+        END { flush_omitted() }
     ' "$1"
+}
+
+# Latest model_trail date per scope from a file's YAML frontmatter (used on
+# notes/outline.md so stage-auto Step 6 can compare unit run dates against
+# mates/MANIFEST.md newest_imported without re-opening the file).
+trail_scopes() {
+    LC_ALL=C awk -v sq="'" '
+        function trim(s,    first, last) {
+            sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s)
+            first = substr(s, 1, 1); last = substr(s, length(s), 1)
+            if (length(s) >= 2 && ((first == "\"" && last == "\"") || (first == sq && last == sq))) {
+                s = substr(s, 2, length(s) - 2)
+            }
+            return s
+        }
+        function record(d, sk, sc) {
+            d = trim(d); sk = trim(sk); sc = trim(sc)
+            if (sc == "" || d == "") return
+            if (!(sc in best_date) || d >= best_date[sc]) {
+                best_date[sc] = d
+                best_skill[sc] = sk
+            }
+        }
+        function extract_flow(line, key,    rest, q, p, val) {
+            if (match(line, "(^|[{, \t])" key ":[ \t]*")) {
+                rest = substr(line, RSTART + RLENGTH)
+                q = substr(rest, 1, 1)
+                if (q == "\"" || q == sq) {
+                    rest = substr(rest, 2)
+                    p = index(rest, q)
+                    return p > 0 ? substr(rest, 1, p - 1) : rest
+                }
+                val = rest
+                if (key == "scope") {
+                    sub(/\}.*$/, "", val)
+                    sub(/,[ \t]*(date|model|skill):.*$/, "", val)
+                } else {
+                    sub(/[,}].*$/, "", val)
+                }
+                return trim(val)
+            }
+            return ""
+        }
+        function flush_block() {
+            if (in_item) {
+                record(b_date, b_skill, b_scope)
+                in_item = 0; b_date = ""; b_skill = ""; b_scope = ""
+            }
+        }
+        { sub(/\r$/, "") }
+        NR == 1 && $0 != "---" { exit }
+        NR == 1 { next }
+        /^---[ \t]*$/ { closed = 1; flush_block(); exit }
+        /^model_trail:/ { intrail = 1; next }
+        intrail && /^[^ \t]/ { flush_block(); intrail = 0; next }
+        !intrail { next }
+        /^[ \t]*-[ \t]*\{/ {
+            flush_block()
+            record(extract_flow($0, "date"), extract_flow($0, "skill"), extract_flow($0, "scope"))
+            next
+        }
+        /^[ \t]*-[ \t]+[A-Za-z_]+:/ {
+            flush_block()
+            in_item = 1
+            line = $0; sub(/^[ \t]*-[ \t]+/, "", line)
+            if (line ~ /^date:/)  { sub(/^date:[ \t]*/, "", line);  sub(/[ \t]+#.*$/, "", line); b_date = line }
+            if (line ~ /^skill:/) { sub(/^skill:[ \t]*/, "", line); sub(/[ \t]+#.*$/, "", line); b_skill = line }
+            if (line ~ /^scope:/) { sub(/^scope:[ \t]*/, "", line); sub(/[ \t]+#.*$/, "", line); b_scope = line }
+            next
+        }
+        in_item && /^[ \t]+[A-Za-z_]+:/ {
+            line = $0; sub(/^[ \t]+/, "", line)
+            if (line ~ /^date:/)  { sub(/^date:[ \t]*/, "", line);  sub(/[ \t]+#.*$/, "", line); b_date = line }
+            if (line ~ /^skill:/) { sub(/^skill:[ \t]*/, "", line); sub(/[ \t]+#.*$/, "", line); b_skill = line }
+            if (line ~ /^scope:/) { sub(/^scope:[ \t]*/, "", line); sub(/[ \t]+#.*$/, "", line); b_scope = line }
+            next
+        }
+        END {
+            if (!closed) exit
+            for (sc in best_date) {
+                if (best_skill[sc] != "") printf "  %s: %s (%s)\n", sc, best_date[sc], best_skill[sc]
+                else printf "  %s: %s\n", sc, best_date[sc]
+            }
+        }
+    ' "$1" | LC_ALL=C sort
 }
 
 # `- [ ]` / `- [x]` lines: the promise lists, where the open boxes are what gates
@@ -210,17 +313,71 @@ say ""
 say "## NOTES — the writing metadata (§8.1, §8.4–§8.11)"
 for f in notes/story.md notes/outline.md notes/claims.md notes/notation.md notes/style.md notes/adopt.md; do
     dump_file "$f"
+    if [ "$f" = "notes/outline.md" ] && [ -f "$f" ]; then
+        scopes_out=$(trail_scopes "$f")
+        if [ -n "$scopes_out" ]; then
+            say "-- model_trail latest date by scope --"
+            printf '%s\n' "$scopes_out" | cap_list
+        fi
+    fi
 done
 
 # ------------------------------------------------------------------ evidence
-# One `##` heading per registered file, with the `imported:` and fingerprint
-# lines under it. The entry bodies are what a freshness question reads; the file
-# contents under mates/ are never touched here.
+# Compact 1-line summary per registered entry, capped by entry count (ROW_CAP)
+# rather than raw lines, plus total entry count and newest `imported:` date
+# computed across all entries before capping.
 say ""
 say "## MATES — mates/MANIFEST.md entries (§8.2)"
 if [ -f mates/MANIFEST.md ]; then
     say "### mates/MANIFEST.md — mtime $(mtime mates/MANIFEST.md)"
-    grep -nE '^## |^- (source-type|source|source-commit|source-stamp|sha256|imported|covers):' mates/MANIFEST.md | cap_list
+    LC_ALL=C awk -v cap="$ROW_CAP" '
+        function flush_entry() {
+            if (key == "") return
+            total++
+            if (imported ~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ && (newest == "" || imported > newest)) {
+                newest = imported
+            }
+            if (total <= cap) {
+                entries[total] = sprintf("- %s | type=%s | imported=%s | stamp=%s | commit=%s | sha256=%s | covers=%s",
+                    key,
+                    (stype != "" ? stype : "?"),
+                    (imported != "" ? imported : "?"),
+                    (stamp != "" ? stamp : "n/a"),
+                    (commit != "" ? commit : "n/a"),
+                    (sha != "" ? sha : "?"),
+                    (covers != "" ? covers : ""))
+            } else {
+                omitted++
+            }
+            key = ""; stype = ""; src = ""; commit = ""; stamp = ""; sha = ""; imported = ""; covers = ""
+        }
+        { sub(/\r$/, "") }
+        /^## / {
+            flush_entry()
+            key = substr($0, 4)
+            sub(/^[ \t]+/, "", key); sub(/[ \t]+$/, "", key)
+            next
+        }
+        key != "" {
+            if ($0 ~ /^- source-type:/)        { stype = $0;    sub(/^- source-type:[ \t]*/, "", stype);    sub(/[ \t]+$/, "", stype) }
+            else if ($0 ~ /^- source:/)        { src = $0;      sub(/^- source:[ \t]*/, "", src);           sub(/[ \t]+$/, "", src) }
+            else if ($0 ~ /^- source-commit:/) { commit = $0;   sub(/^- source-commit:[ \t]*/, "", commit); sub(/[ \t]+$/, "", commit) }
+            else if ($0 ~ /^- source-stamp:/)  { stamp = $0;    sub(/^- source-stamp:[ \t]*/, "", stamp);   sub(/[ \t]+$/, "", stamp) }
+            else if ($0 ~ /^- sha256:/)        { sha = $0;      sub(/^- sha256:[ \t]*/, "", sha);           sub(/[ \t]+$/, "", sha) }
+            else if ($0 ~ /^- imported:/)      { imported = $0; sub(/^- imported:[ \t]*/, "", imported);    sub(/[ \t]+$/, "", imported) }
+            else if ($0 ~ /^- covers:/)        { covers = $0;   sub(/^- covers:[ \t]*/, "", covers);        sub(/[ \t]+$/, "", covers) }
+        }
+        END {
+            flush_entry()
+            printf "entries: %d; newest_imported: %s\n", total + 0, (newest != "" ? newest : "(none)")
+            if (total == 0) {
+                print "(none)"
+            } else {
+                for (i = 1; i <= total && i <= cap; i++) print entries[i]
+                if (omitted > 0) printf "… (%d more entries)\n", omitted
+            }
+        }
+    ' mates/MANIFEST.md
 else
     say "(absent)"
 fi
@@ -253,6 +410,80 @@ if [ -f manus/bibs/reference.bib ]; then
     ' manus/bibs/reference.bib | LC_ALL=C sort | cap_list
 else
     say "(absent)"
+fi
+say ""
+say "### reference.bib <-> refs_index.md §4 key diff"
+if [ -f manus/bibs/reference.bib ] && [ -f notes/refs/refs_index.md ]; then
+    LC_ALL=C awk -v cap="$ROW_CAP" '
+        FNR == 1 { file_idx++ }
+        file_idx == 1 {
+            sub(/\r$/, "")
+            if (match($0, /^[[:space:]]*@[A-Za-z]+[[:space:]]*\{[[:space:]]*[^,[:space:]\}]+/)) {
+                entry = substr($0, RSTART, RLENGTH)
+                sub(/^[[:space:]]*@/, "", entry)
+                type = entry; sub(/[[:space:]]*\{.*/, "", type)
+                low = tolower(type)
+                if (low == "string" || low == "preamble" || low == "comment") next
+                sub(/^[A-Za-z]+[[:space:]]*\{[[:space:]]*/, "", entry)
+                if (!(entry in bib)) { bib[entry] = 1; bib_n++ }
+            }
+            next
+        }
+        file_idx == 2 {
+            sub(/\r$/, "")
+            if (FNR == 1 && $0 == "---") { infm = 1; next }
+            if (infm && /^---[ \t]*$/) { infm = 0; next }
+            if (infm) next
+            if (/^##[ \t]+/) {
+                in_prov = ($0 ~ /^##[ \t]+(4\.|Provenance)/ || tolower($0) ~ /^##[ \t]+4\.[ \t]*provenance/)
+                next
+            }
+            if (in_prov && /^[ \t]*\|/) {
+                line = $0
+                sub(/^[ \t]*\|/, "", line)
+                bar = index(line, "|")
+                if (bar == 0) next
+                cell = substr(line, 1, bar - 1)
+                gsub(/^[ \t]+|[ \t]+$/, "", cell)
+                if (cell == "" || tolower(cell) == "citekey" || cell ~ /^[-: ]+$/) next
+                gsub(/`/, "", cell)
+                sub(/[ \t].*$/, "", cell)
+                gsub(/(†|‡)+$/, "", cell)
+                if (cell != "" && !(cell in idx)) { idx[cell] = 1; idx_n++ }
+            }
+        }
+        END {
+            printf "bib_entries: %d; provenance_rows: %d\n", bib_n + 0, idx_n + 0
+            for (k in bib) if (!(k in idx)) only_bib[++nb] = k
+            for (k in idx) if (!(k in bib)) only_idx[++ni] = k
+            for (i = 2; i <= nb; i++) {
+                v = only_bib[i]; j = i - 1
+                while (j >= 1 && only_bib[j] > v) { only_bib[j + 1] = only_bib[j]; j-- }
+                only_bib[j + 1] = v
+            }
+            for (i = 2; i <= ni; i++) {
+                v = only_idx[i]; j = i - 1
+                while (j >= 1 && only_idx[j] > v) { only_idx[j + 1] = only_idx[j]; j-- }
+                only_idx[j + 1] = v
+            }
+            print "-- in reference.bib but missing from refs_index.md §4 --"
+            if (nb == 0) print "(none)"
+            else {
+                for (i = 1; i <= nb && i <= cap; i++) print only_bib[i]
+                if (nb > cap) printf "… (%d more)\n", nb - cap
+            }
+            print "-- in refs_index.md §4 but missing from reference.bib --"
+            if (ni == 0) print "(none)"
+            else {
+                for (i = 1; i <= ni && i <= cap; i++) print only_idx[i]
+                if (ni > cap) printf "… (%d more)\n", ni - cap
+            }
+        }
+    ' manus/bibs/reference.bib notes/refs/refs_index.md
+elif [ ! -f manus/bibs/reference.bib ]; then
+    say "(skipped — manus/bibs/reference.bib absent)"
+else
+    say "(skipped — notes/refs/refs_index.md absent)"
 fi
 
 # ------------------------------------------------------------------ cycles
@@ -342,6 +573,37 @@ if [ -z "$builds" ]; then
     say "(none)"
 else
     printf '%s\n' "$builds" | while IFS= read -r b; do say "$b — mtime $(mtime "$b")"; done | cap_list
+fi
+if [ -f wkdrs/builds/main.failed ]; then
+    say ""
+    say "### wkdrs/builds/main.failed — PRESENT (mtime $(mtime wkdrs/builds/main.failed))"
+    if [ -f wkdrs/builds/main.log ]; then
+        say "-- wkdrs/builds/main.log error snippet --"
+        LC_ALL=C awk '
+            { lines[NR] = $0 }
+            /^! / || /\.(tex|sty|cls|bbl|aux|bib):[0-9]+:/ { last_err = NR }
+            END {
+                if (NR == 0) { print "(empty log)"; exit }
+                if (last_err > 0) {
+                    start = last_err
+                    stop = (start + 24 < NR) ? start + 24 : NR
+                } else {
+                    start = (NR > 20) ? NR - 19 : 1
+                    stop = NR
+                }
+                for (i = start; i <= stop; i++) print lines[i]
+            }
+        ' wkdrs/builds/main.log
+    else
+        say "-- wkdrs/builds/main.log — (absent)"
+    fi
+    if [ -f wkdrs/builds/main.blg ]; then
+        blg_err=$(LC_ALL=C grep -E '(---line |I found no |error message|Illegal|You.re missing|Repeated entry|Database file|Warning--)' wkdrs/builds/main.blg | head -n 20 || true)
+        if [ -n "$blg_err" ]; then
+            say "-- wkdrs/builds/main.blg error snippet --"
+            printf '%s\n' "$blg_err"
+        fi
+    fi
 fi
 say ""
 say "### wkdrs/reports/ — *.md"

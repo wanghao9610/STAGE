@@ -138,13 +138,23 @@ mkdir -p "${BUILD_DIR}"
 # it can load their sibling files by bare name; the skeleton itself needs only
 # the -cd below, because it loads the package by path (\usepackage{stys/stage}).
 # For the manuscript this is manus/stys/; for a generated package it is that
-# package's stys/, which is what makes the package self-contained.
-export TEXINPUTS="${MAIN_DIR}/stys:${TEXINPUTS:-}"
+# package's stys/, which is what makes the package self-contained. Always keep
+# a trailing colon so kpathsea appends TeX Live's default search paths even
+# when the caller's environment sets TEXINPUTS without one.
+case "${TEXINPUTS:-}" in
+    "") export TEXINPUTS="${MAIN_DIR}/stys:" ;;
+    *:) export TEXINPUTS="${MAIN_DIR}/stys:${TEXINPUTS}" ;;
+    *)  export TEXINPUTS="${MAIN_DIR}/stys:${TEXINPUTS}:" ;;
+esac
 
 # BSTINPUTS is the same arrangement for BibTeX, which has its own search path and
 # does not read TEXINPUTS. It is what lets \bibliographystyle{stage} find
 # manus/stys/stage.bst, and a venue kit's own .bst its generated copy's stys/.
-export BSTINPUTS="${MAIN_DIR}/stys:${BSTINPUTS:-}"
+case "${BSTINPUTS:-}" in
+    "") export BSTINPUTS="${MAIN_DIR}/stys:" ;;
+    *:) export BSTINPUTS="${MAIN_DIR}/stys:${BSTINPUTS}" ;;
+    *)  export BSTINPUTS="${MAIN_DIR}/stys:${BSTINPUTS}:" ;;
+esac
 
 log "Engine: ${LATEX_ENGINE}; output: ${BUILD_DIR}"
 

@@ -17,6 +17,8 @@ MANIFEST="${ROOT_DIR}/mates/MANIFEST.md"
 OPT_SOURCE=""
 OPT_SLUG=""
 DIFF=false
+VERIFY=false
+FORCE=false
 
 log() {
     printf '[STAGE import] %s\n' "$*"
@@ -29,7 +31,9 @@ fail() {
 
 usage() {
     cat <<'EOF'
-Usage: bash execs/scpts/import.sh [--source PATH] [--slug NAME] [--diff]
+Usage: bash execs/scpts/import.sh [--source PATH] [--slug NAME] [--force]
+       bash execs/scpts/import.sh [--source PATH] [--slug NAME] --diff
+       bash execs/scpts/import.sh --verify
 
 Snapshot evidence from a paired STAR repo into mates/<slug>/, mirroring the
 upstream paths, and record every file in mates/MANIFEST.md with its
@@ -48,14 +52,23 @@ Options:
                   STAR_HOME; before the first star entry exists it previews
                   STAR_HOME against mates/<its basename>/. With --source or
                   --slug it compares that one upstream against mates/<slug>/.
-                  Lists stale / new upstream / missing upstream / tampered
-                  files, names importable files the upstream has not
-                  committed, and reports a slug whose source is not
-                  reachable as unknown. Exits 0 when clean, 2 when anything
-                  drifted, 1 on a hard error or an unreachable source (no
-                  source configured, bad slug) — drift and misconfiguration
-                  are different answers and a caller reading the exit code
-                  must be able to tell them apart. Writes nothing.
+                  Lists stale / new upstream / missing upstream / tampered /
+                  unregistered / unchecked files, names importable files the
+                  upstream has not committed, and reports a slug whose source
+                  is not reachable as unknown. Exits 0 when clean, 2 when
+                  anything drifted, 1 on a hard error or an unreachable source
+                  (no source configured, bad slug) — drift and misconfiguration
+                  are different answers and a caller reading the exit code must
+                  be able to tell them apart. Writes nothing.
+  --verify        Offline read-only integrity and coverage check over all star
+                  and manual entries in mates/MANIFEST.md plus any unregistered
+                  files under mates/. Reports ok, tampered, missing,
+                  unregistered, or unchecked per path. Exits 0 when clean, 2
+                  when any issue is found, 1 on error. Writes nothing.
+  --force         In import mode, allow overwriting a local copy whose on-disk
+                  sha256 no longer matches mates/MANIFEST.md (tampered). Without
+                  --force, import refuses to overwrite tampered copies so edits
+                  cannot be hidden silently.
   -h, --help      Show this help message.
 
 Imported (skipped with a note when absent upstream):
@@ -96,6 +109,12 @@ while (( $# > 0 )); do
             ;;
         --diff)
             DIFF=true
+            ;;
+        --verify)
+            VERIFY=true
+            ;;
+        --force)
+            FORCE=true
             ;;
         *)
             fail "Unknown argument: $1. Run 'bash execs/scpts/import.sh --help' for usage."
@@ -303,11 +322,20 @@ manifest_entry_replace() {
     mv "${tmp}" "${MANIFEST}"
 }
 
+manifest_has_entry() {
+    [[ -f "${MANIFEST}" ]] && LC_ALL=C grep -qxF "## $1" "${MANIFEST}"
+}
+
+manifest_keys() {
+    [[ -f "${MANIFEST}" ]] || return 0
+    LC_ALL=C awk '/^## / { k = substr($0, 4); sub(/[[:space:]]+$/, "", k); print k }' "${MANIFEST}"
+}
+
 # One field of a MANIFEST entry ("- <field>: <value>" under "## <key>"), value
 # only; nothing when the entry or the field is absent.
 manifest_field() {
     [[ -f "${MANIFEST}" ]] || return 0
-    awk -v key="## $1" -v field="- $2:" '
+    LC_ALL=C awk -v key="## $1" -v field="- $2:" '
         $0 == key { f = 1; next }
         /^## /    { f = 0 }
         f && index($0, field) == 1 {
@@ -318,6 +346,70 @@ manifest_field() {
             exit
         }
     ' "${MANIFEST}"
+}
+
+# Offline read-only integrity + coverage check over all MANIFEST entries (star
+# and manual alike) and every non-hidden file under mates/. Exits 0 clean, 2
+# when issues exist, 1 on error (e.g. invalid manifest path or non-regular file).
+verify_all() {
+    local key path want have rel
+    local ok=0 tampered=0 missing=0 unregistered=0 unchecked=0
+
+    log "Integrity and coverage check: mates/ vs mates/MANIFEST.md (read-only, offline)."
+
+    if [[ -f "${MANIFEST}" ]]; then
+        while IFS= read -r key; do
+            [[ -n "${key}" ]] || continue
+            if [[ "${key}" == /* || "${key}" == *\\* ]]; then
+                fail "Invalid path in mates/MANIFEST.md: ${key}"
+            fi
+            case "/${key}/" in
+                */../*) fail "Invalid path in mates/MANIFEST.md: ${key}" ;;
+            esac
+            path="${ROOT_DIR}/mates/${key}"
+            if [[ ! -e "${path}" && ! -L "${path}" ]]; then
+                printf '  missing       %s (listed in MANIFEST.md, absent on disk)\n' "${key}"
+                missing=$(( missing + 1 ))
+                continue
+            fi
+            if [[ ! -f "${path}" ]]; then
+                fail "Not a regular file: mates/${key}"
+            fi
+            want="$(manifest_field "${key}" sha256)"
+            if [[ ! "${want}" =~ ^[0-9a-f]{64}$ ]]; then
+                printf '  unchecked     %s (MANIFEST sha256 is %s)\n' "${key}" "${want:-missing}"
+                unchecked=$(( unchecked + 1 ))
+                continue
+            fi
+            have="$(file_sha256 "${path}")"
+            if [[ ! "${have}" =~ ^[0-9a-f]{64}$ ]]; then
+                printf '  unchecked     %s (%s)\n' "${key}" "${have}"
+                unchecked=$(( unchecked + 1 ))
+            elif [[ "${have}" != "${want}" ]]; then
+                printf '  tampered      %s (local copy no longer matches MANIFEST sha256; /stage-evid-curator check)\n' "${key}"
+                tampered=$(( tampered + 1 ))
+            else
+                printf '  ok            %s\n' "${key}"
+                ok=$(( ok + 1 ))
+            fi
+        done < <(manifest_keys)
+    fi
+
+    if [[ -d "${ROOT_DIR}/mates" ]]; then
+        while IFS= read -r rel; do
+            [[ -n "${rel}" && "${rel}" != "MANIFEST.md" ]] || continue
+            if ! manifest_has_entry "${rel}"; then
+                printf '  unregistered  %s (no MANIFEST.md entry)\n' "${rel}"
+                unregistered=$(( unregistered + 1 ))
+            fi
+        done < <(cd "${ROOT_DIR}/mates" && find . -type f -not -name '.*' -not -path '*/.*' 2>/dev/null | LC_ALL=C sed 's|^\./||' | LC_ALL=C sort)
+    fi
+
+    log "Verify: ${ok} ok, ${tampered} tampered, ${missing} missing, ${unregistered} unregistered, ${unchecked} unchecked."
+    if (( tampered + missing + unregistered + unchecked > 0 )); then
+        return 2
+    fi
+    return 0
 }
 
 # Importable files the source repository has not committed, as git's porcelain
@@ -341,7 +433,7 @@ upstream_dirty() {
 # uses.
 diff_one() {
     local rel src dst want have dirty head
-    local drift=0 refresh=0 tampered=0 when quoted_source
+    local drift=0 refresh=0 tampered=0 missing_up=0 unregistered=0 unchecked=0 when quoted_source
     SOURCE_DIR="$1"
     SLUG="$2"
     DEST_DIR="${ROOT_DIR}/mates/${SLUG}"
@@ -358,15 +450,35 @@ diff_one() {
             drift=$(( drift + 1 )); refresh=$(( refresh + 1 ))
             continue
         fi
+        if ! manifest_has_entry "${SLUG}/${rel}"; then
+            printf '  unregistered      %s (present under mates/%s/ with no MANIFEST.md entry)\n' "${rel}" "${SLUG}"
+            drift=$(( drift + 1 )); unregistered=$(( unregistered + 1 ))
+            continue
+        fi
         # The copy is checked against its own registration first: a copy
         # edited in place is not upstream drift, and re-importing over it
         # would hide the edit.
         want="$(manifest_field "${SLUG}/${rel}" sha256)"
-        have=""
-        if [[ "${want}" =~ ^[0-9a-f]{64}$ ]]; then
-            have="$(file_sha256 "${dst}")"
+        if [[ ! "${want}" =~ ^[0-9a-f]{64}$ ]]; then
+            printf '  unchecked         %s (MANIFEST sha256 is %s; re-import on a host with sha256)\n' "${rel}" "${want:-missing}"
+            drift=$(( drift + 1 )); unchecked=$(( unchecked + 1 ))
+            if ! cmp -s "${src}" "${dst}"; then
+                printf '  stale             %s (upstream stamp: %s; imported stamp: %s)\n' \
+                    "${rel}" "$(extract_stamp "${src}")" "$(extract_stamp "${dst}")"
+                refresh=$(( refresh + 1 ))
+            fi
+            continue
         fi
-        if [[ "${have}" =~ ^[0-9a-f]{64}$ && "${have}" != "${want}" ]]; then
+        have="$(file_sha256 "${dst}")"
+        if [[ ! "${have}" =~ ^[0-9a-f]{64}$ ]]; then
+            printf '  unchecked         %s (%s)\n' "${rel}" "${have}"
+            drift=$(( drift + 1 )); unchecked=$(( unchecked + 1 ))
+            if ! cmp -s "${src}" "${dst}"; then
+                printf '  stale             %s (upstream stamp: %s; imported stamp: %s)\n' \
+                    "${rel}" "$(extract_stamp "${src}")" "$(extract_stamp "${dst}")"
+                refresh=$(( refresh + 1 ))
+            fi
+        elif [[ "${have}" != "${want}" ]]; then
             printf '  tampered          %s (local copy no longer matches its MANIFEST sha256; /stage-evid-curator check)\n' "${rel}"
             drift=$(( drift + 1 )); tampered=$(( tampered + 1 ))
         elif ! cmp -s "${src}" "${dst}"; then
@@ -378,9 +490,31 @@ diff_one() {
 
     if [[ -d "${DEST_DIR}" ]]; then
         while IFS= read -r rel; do
-            if [[ ! -e "${SOURCE_DIR}/${rel}" ]]; then
+            [[ -n "${rel}" ]] || continue
+            if LC_ALL=C grep -qxF "${rel}" "${LIST_FILE}" 2>/dev/null; then
+                continue
+            fi
+            if ! manifest_has_entry "${SLUG}/${rel}"; then
+                printf '  unregistered      %s (present under mates/%s/ with no MANIFEST.md entry)\n' "${rel}" "${SLUG}"
+                drift=$(( drift + 1 )); unregistered=$(( unregistered + 1 ))
+            elif [[ ! -e "${SOURCE_DIR}/${rel}" ]]; then
                 printf '  missing upstream  %s (kept locally; upstream no longer has it)\n' "${rel}"
-                drift=$(( drift + 1 ))
+                drift=$(( drift + 1 )); missing_up=$(( missing_up + 1 ))
+            else
+                want="$(manifest_field "${SLUG}/${rel}" sha256)"
+                if [[ ! "${want}" =~ ^[0-9a-f]{64}$ ]]; then
+                    printf '  unchecked         %s (MANIFEST sha256 is %s)\n' "${rel}" "${want:-missing}"
+                    drift=$(( drift + 1 )); unchecked=$(( unchecked + 1 ))
+                else
+                    have="$(file_sha256 "${DEST_DIR}/${rel}")"
+                    if [[ ! "${have}" =~ ^[0-9a-f]{64}$ ]]; then
+                        printf '  unchecked         %s (%s)\n' "${rel}" "${have}"
+                        drift=$(( drift + 1 )); unchecked=$(( unchecked + 1 ))
+                    elif [[ "${have}" != "${want}" ]]; then
+                        printf '  tampered          %s (local copy no longer matches its MANIFEST sha256; /stage-evid-curator check)\n' "${rel}"
+                        drift=$(( drift + 1 )); tampered=$(( tampered + 1 ))
+                    fi
+                fi
             fi
         done < <(cd "${DEST_DIR}" && find . -type f -not -name '.*' -not -path '*/.*' 2>/dev/null | LC_ALL=C sed 's|^\./||' | LC_ALL=C sort)
     fi
@@ -393,16 +527,21 @@ diff_one() {
     fi
 
     # A re-import clears stale and new files. It never removes a local copy that
-    # upstream dropped, and over a tampered copy it would overwrite the edit
-    # before anyone saw it, so both go to the curator's check — the tampered
-    # ones before any re-import.
+    # upstream dropped, and over a tampered copy it refuses without --force so
+    # an edit is never hidden silently.
     if (( drift > 0 )); then
         log "${drift} path(s) drifted."
         if (( tampered > 0 )); then
-            log "${tampered} tampered: run /stage-evid-curator check first — a re-import overwrites a tampered copy and hides the edit."
+            log "${tampered} tampered: run /stage-evid-curator check first — import refuses to overwrite a tampered copy without --force."
         fi
-        if (( drift - refresh - tampered > 0 )); then
-            log "$(( drift - refresh - tampered )) missing upstream: a re-import never removes a local copy; settle them with /stage-evid-curator check."
+        if (( unregistered > 0 )); then
+            log "${unregistered} unregistered under mates/${SLUG}/: settle with /stage-evid-curator check or re-import."
+        fi
+        if (( unchecked > 0 )); then
+            log "${unchecked} unchecked: sha256 could not be verified — re-import on a host with shasum/sha256sum."
+        fi
+        if (( missing_up > 0 )); then
+            log "${missing_up} missing upstream: a re-import never removes a local copy; settle them with /stage-evid-curator check."
         fi
         if (( refresh > 0 )); then
             when=""
@@ -445,7 +584,17 @@ manifest_star_sources() {
     ' "${MANIFEST}"
 }
 
+if [[ "${VERIFY}" == true ]]; then
+    [[ "${DIFF}" == false ]] || fail "--verify cannot be combined with --diff."
+    [[ -z "${OPT_SOURCE}${OPT_SLUG}" ]] || fail "--verify is offline and does not take --source or --slug."
+    [[ "${FORCE}" == false ]] || fail "--verify is read-only and cannot be combined with --force."
+    rc=0
+    verify_all || rc=$?
+    exit "${rc}"
+fi
+
 if [[ "${DIFF}" == true ]]; then
+    [[ "${FORCE}" == false ]] || fail "--diff is read-only and cannot be combined with --force."
     # Bare --diff after the first import: every imported slug, each against the
     # source its own entries record, so a slug imported with --source or --slug
     # is checked where it came from rather than against STAR_HOME's basename.
@@ -528,23 +677,97 @@ if [[ -n "${STAR_HOME:-}" && -d "${STAR_HOME}" ]]; then
     fi
 fi
 
-imported=0
+# Pre-flight tamper guard: refuse overwriting any local copy whose on-disk
+# sha256 disagrees with mates/MANIFEST.md unless --force is passed, so a hand
+# edit under mates/ is never hidden by a re-import.
+tampered_local=""
 while IFS= read -r rel; do
+    [[ -n "${rel}" ]] || continue
+    dst="${DEST_DIR}/${rel}"
+    key="${SLUG}/${rel}"
+    if [[ -f "${dst}" ]] && manifest_has_entry "${key}"; then
+        want="$(manifest_field "${key}" sha256)"
+        if [[ "${want}" =~ ^[0-9a-f]{64}$ ]]; then
+            have="$(file_sha256 "${dst}")"
+            if [[ "${have}" =~ ^[0-9a-f]{64}$ && "${have}" != "${want}" ]]; then
+                tampered_local="${tampered_local}${key}"$'\n'
+            fi
+        fi
+    fi
+done < "${LIST_FILE}"
+tampered_local="${tampered_local%$'\n'}"
+if [[ -n "${tampered_local}" ]]; then
+    if [[ "${FORCE}" == true ]]; then
+        log "warn: --force overwriting tampered local copy(ies) from upstream:"
+        printf '%s\n' "${tampered_local}" | sed 's/^/      /'
+    else
+        printf '[STAGE import] ERROR: refusing to overwrite tampered local copy(ies) under mates/%s/:\n' "${SLUG}" >&2
+        printf '%s\n' "${tampered_local}" | sed 's/^/      /' >&2
+        fail "Local bytes no longer match mates/MANIFEST.md. Run /stage-evid-curator check first, or pass --force to overwrite from upstream."
+    fi
+fi
+
+imported=0
+unchanged=0
+pinned=0
+while IFS= read -r rel; do
+    [[ -n "${rel}" ]] || continue
     src="${SOURCE_DIR}/${rel}"
     dst="${DEST_DIR}/${rel}"
     key="${SLUG}/${rel}"
 
+    stamp="$(extract_stamp "${src}")"
+    covers="$(default_covers "${rel}")"
+    expected_src="${SRC_PREFIX}/${rel}"
+
+    if [[ -f "${dst}" ]] && cmp -s "${src}" "${dst}" && manifest_has_entry "${key}"; then
+        prev_type="$(manifest_field "${key}" source-type)"
+        prev_src="$(manifest_field "${key}" source)"
+        prev_commit="$(manifest_field "${key}" source-commit)"
+        prev_stamp="$(manifest_field "${key}" source-stamp)"
+        prev_sha="$(manifest_field "${key}" sha256)"
+        prev_imported="$(manifest_field "${key}" imported)"
+        checksum="$(file_sha256 "${dst}")"
+        if [[ "${prev_type}" == "star" && -n "${prev_imported}" && "${checksum}" =~ ^[0-9a-f]{64}$ && "${prev_sha}" == "${checksum}" ]]; then
+            # Bytes and fingerprint match: never re-stamp `imported:` on an
+            # untouched file. Only rewrite the block if source-commit is
+            # clearing a -dirty marker (or updating from an earlier -dirty
+            # marker) or if source/source-stamp changed.
+            next_commit="${prev_commit}"
+            if [[ "${prev_commit}" == *-dirty ]]; then
+                next_commit="${SOURCE_COMMIT}"
+            fi
+            if [[ "${prev_src}" == "${expected_src}" && "${prev_stamp}" == "${stamp}" && "${prev_commit}" == "${next_commit}" ]]; then
+                log "  unchanged: ${rel} (imported: ${prev_imported})"
+                unchanged=$(( unchanged + 1 ))
+                continue
+            fi
+            {
+                printf '## %s\n' "${key}"
+                printf -- '- source-type: star\n'
+                printf -- '- source: %s\n' "${expected_src}"
+                printf -- '- source-commit: %s\n' "${next_commit}"
+                printf -- '- source-stamp: %s\n' "${stamp}"
+                printf -- '- sha256: %s\n' "${checksum}"
+                printf -- '- imported: %s\n' "${prev_imported}"
+                printf -- '- covers: %s\n' "${covers}"
+            } > "${TEMP_DIR}/block"
+            manifest_entry_replace "${key}"
+            log "  pinned: ${rel} (commit: ${next_commit}; imported: ${prev_imported} preserved)"
+            pinned=$(( pinned + 1 ))
+            continue
+        fi
+    fi
+
     mkdir -p "$(dirname -- "${dst}")"
     cp -p "${src}" "${dst}"
 
-    stamp="$(extract_stamp "${src}")"
     checksum="$(file_sha256 "${dst}")"
-    covers="$(default_covers "${rel}")"
 
     {
         printf '## %s\n' "${key}"
         printf -- '- source-type: star\n'
-        printf -- '- source: %s/%s\n' "${SRC_PREFIX}" "${rel}"
+        printf -- '- source: %s\n' "${expected_src}"
         printf -- '- source-commit: %s\n' "${SOURCE_COMMIT}"
         printf -- '- source-stamp: %s\n' "${stamp}"
         printf -- '- sha256: %s\n' "${checksum}"
@@ -557,11 +780,16 @@ while IFS= read -r rel; do
     imported=$(( imported + 1 ))
 done < "${LIST_FILE}"
 
-if (( imported == 0 )); then
+if (( imported == 0 && unchanged == 0 && pinned == 0 )); then
     log "Nothing to import: upstream has none of the importable artifacts."
     log "Evidence can still be hand-registered under mates/manual/ via /stage-evid-curator."
     exit 0
 fi
 
-log "Imported ${imported} file(s) from commit ${SOURCE_COMMIT} into mates/${SLUG}/; mates/MANIFEST.md updated."
+if (( imported == 0 && pinned == 0 )); then
+    log "All ${unchanged} file(s) under mates/${SLUG}/ are already up to date; mates/MANIFEST.md unchanged."
+    exit 0
+fi
+
+log "Imported ${imported} file(s), pinned ${pinned}, ${unchanged} unchanged (commit ${SOURCE_COMMIT}) into mates/${SLUG}/; mates/MANIFEST.md updated."
 log "mates/ is read-only from here: fix numbers upstream and re-import (conventions §9)."

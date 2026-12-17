@@ -25,12 +25,16 @@ manus/out/
 indent.log
 *.aux
 *.bbl
+*.bcf
 *.blg
 *.fls
 *.fdb_latexmk
 *.log
 *.out
+*.run.xml
 *.synctex.gz
+*.synctex(busy)
 *.toc
+*.xdv
 
 .DS_Store

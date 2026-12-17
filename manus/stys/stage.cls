@@ -55,9 +55,9 @@
 \fi
 \RequirePackage[english]{babel}
 
-\renewcommand*\ttdefault{cmvtt}
-\renewcommand*\sfdefault{phv}
 \ifPDFTeX
+  \renewcommand*\ttdefault{cmvtt}
+  \renewcommand*\sfdefault{phv}
   \DisableLigatures[f]{family=sf*}
 \fi
 
@@ -83,41 +83,9 @@
 \RequirePackage{siunitx}
 \RequirePackage{enumitem}
 \RequirePackage{pifont}
-\RequirePackage{algorithm}
-\RequirePackage{algpseudocode}
-
-%% Algorithm line numbers read <algorithm>.<line>, so a line label is
-%% self-locating: \ref on it resolves across algorithms without naming one.
-\renewcommand{\theALG@line}{\thealgorithm.\arabic{ALG@line}}
-\renewcommand{\theHALG@line}{\thealgorithm.\arabic{ALG@line}}
 
 \setlist[itemize]{leftmargin=*,itemsep=2pt,topsep=3pt}
 \setlist[enumerate]{leftmargin=*,itemsep=2pt,topsep=3pt}
-\renewcommand{\algorithmicrequire}{\textbf{Input:}}
-\renewcommand{\algorithmicensure}{\textbf{Output:}}
-
-%% \algref{alg:x} prints "Algorithm 2"; \algref{alg:x}{ln:y} prints "Algorithm
-%% 2.3", the line label's own number — algorithmicx's \ref{#1}.\ref{#2} would
-%% print the algorithm number twice now that a line label already carries it.
-%% The algorithm label stays in the call so the two forms read alike at the call
-%% site and a stale line label is easy to spot. \futurelet peeks without
-%% skipping spaces, so `\algref{alg:x} {\textbf{bold}}` never mistakes the
-%% following braced group for a line label. stage.sty supplies the fallback for
-%% venue classes so section prose reads the same either way.
-\newcommand{\sa@alg@target}{}
-\newcommand{\sa@algline@ref}[1]{Algorithm~\ref{#1}}
-\newcommand{\sa@algonly@ref}{Algorithm~\ref{\sa@alg@target}}
-\newcommand{\sa@algref@check}{%
-  \ifx\sa@next\bgroup
-    \expandafter\sa@algline@ref
-  \else
-    \expandafter\sa@algonly@ref
-  \fi
-}
-\DeclareRobustCommand{\algref}[1]{%
-  \def\sa@alg@target{#1}%
-  \futurelet\sa@next\sa@algref@check
-}
 
 %% ---------------------------------------------------------------------------
 %% Themes
@@ -200,14 +168,63 @@
 %% Links and bibliography
 %% ---------------------------------------------------------------------------
 \RequirePackage{url}
-\RequirePackage{hyperref}
-\RequirePackage[capitalise,noabbrev,nameinlink]{cleveref}
 \RequirePackage[numbers,sort&compress]{natbib}
-%% The page the reference list starts on, for lint.sh: unless the venue counts
-%% references toward the limit, content pages run through this one. A kernel
-%% older than 2020-10-01 has no hooks: no label, and lint.sh counts every page.
+\RequirePackage{hyperref}
+\RequirePackage{algorithm}
+\RequirePackage{algpseudocode}
+
+%% Algorithm line numbers read <algorithm>.<line>, so a line label is
+%% self-locating: \ref on it resolves across algorithms without naming one.
+\renewcommand{\theALG@line}{\thealgorithm.\arabic{ALG@line}}
+\renewcommand{\theHALG@line}{\thealgorithm.\arabic{ALG@line}}
+\renewcommand{\algorithmicrequire}{\textbf{Input:}}
+\renewcommand{\algorithmicensure}{\textbf{Output:}}
+
+%% \algref{alg:x} prints "Algorithm 2"; \algref{alg:x}{ln:y} prints "Algorithm
+%% 2.3", the line label's own number — algorithmicx's \ref{#1}.\ref{#2} would
+%% print the algorithm number twice now that a line label already carries it.
+%% The algorithm label stays in the call so the two forms read alike at the call
+%% site and a stale line label is easy to spot. \futurelet peeks without
+%% skipping spaces, so `\algref{alg:x} {\textbf{bold}}` never mistakes the
+%% following braced group for a line label. stage.sty supplies the fallback for
+%% venue classes so section prose reads the same either way.
+\newcommand{\sa@alg@target}{}
+\newcommand{\sa@algline@ref}[1]{Algorithm~\ref{#1}}
+\newcommand{\sa@algonly@ref}{Algorithm~\ref{\sa@alg@target}}
+\newcommand{\sa@algref@check}{%
+  \ifx\sa@next\bgroup
+    \expandafter\sa@algline@ref
+  \else
+    \expandafter\sa@algonly@ref
+  \fi
+}
+\DeclareRobustCommand{\algref}[1]{%
+  \def\sa@alg@target{#1}%
+  \futurelet\sa@next\sa@algref@check
+}
+
+\RequirePackage[capitalise,noabbrev,nameinlink]{cleveref}
+%% Page-boundary markers for lint.sh: stage@bodyend marks the end of the main
+%% body just before the reference list, stage@refs@top records when the
+%% reference list opens at the top of an otherwise empty page (first column, no
+%% body text or top/bottom floats), and stage@refs marks the start of the
+%% reference list itself. A kernel older than 2020-10-01 has no hooks: no
+%% labels, and lint.sh counts every page.
 \ifdefined\AddToHook
-  \AddToHook{env/thebibliography/before}{\label{stage@refs}}
+  \AddToHook{env/thebibliography/before}{%
+    \par
+    \if@firstcolumn
+      \ifdim\pagetotal=0pt
+        \ifdim\@colroom=\@colht
+          \label{stage@refs@top}%
+        \fi
+      \fi
+    \fi
+    \label{stage@bodyend}%
+  }%
+  \AddToHook{env/thebibliography/begin}{%
+    \label{stage@refs}%
+  }%
 \fi
 
 \hypersetup{
@@ -627,5 +644,6 @@
   \clearpage
   \appendix
   \section*{Appendix}
+  \label{stage@appx}%
   \addcontentsline{toc}{section}{Appendix}
 }
