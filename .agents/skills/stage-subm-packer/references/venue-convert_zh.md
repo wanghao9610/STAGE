@@ -19,7 +19,7 @@
 
 **模板包住在 `cycls/<cycle>/template/`**——一个周期一份，与该周期的 `venue.yml`、`reviews/`、`response/` 并列，因为一份 venue 模板属于一次 venue 尝试，生命周期恰好就是那么长。明年改投是另一个周期、另一份模板包，两者不必靠目录名去区分。
 
-`venue.yml` 的 `template:` 指名的是**模板包里那个 class**，不是目录：`template: cvpr` 意味着生成的 `main.tex` 写 `\documentclass{stys/cvpr}`。一份模板包会带好几个 class 与 style 文件、常常不止一个像样的入口，所以需要这个字段来挑一个。
+`venue.yml` 的 `template:` 指名的是**模板包里那个 class**，不是目录：`template: cvpr` 意味着生成的 `main.tex` 写 `\documentclass{cvpr}`（模板包的 `.cls`、`.sty`、`.bst` 与支持文件放在 `<copy>/` 根目录，确保副本在 `TEXINPUTS="" BSTINPUTS=""` 下也能独立编译，见第 3 步）。一份模板包会带好几个 class 与 style 文件、常常不止一个像样的入口，所以需要这个字段来挑一个。
 
 它刻意不放在 `manus/` 下。那棵树是一个**被扫描的目录树**——`lint.sh` 会数它下面每个 `*.tex` 里的 `\todo{`，并在其中搜身份泄漏——而模板包自带的示例 `.tex` 带着样例作者名和一节 Acknowledgments。在 `ANON=true` 下，那就是一次由第三方文件引发的硬 lint 失败，而那个文件谁都无权编辑，于是每次打包都失败，永远如此。
 
@@ -46,39 +46,70 @@
 
 ## 3. 搭出副本
 
-输出目录：`convert` 模式下是 `wkdrs/builds/<cycle>_<template>_<date>/`；打包运行里是包的源码目录。无论哪种，它都是整份重新生成的。
+输出目录：`convert` 模式下是 `wkdrs/builds/<cycle>_<template>_<date>/`；打包运行里是包的 `source/` 目录（`wkdrs/builds/<cycle>_<date>/source/`）。无论哪种，它都是整份重新生成的。
+
+先运行 `python3 .agents/skills/stage-subm-packer/scripts/preflight.py convert-scan`，确定性地盘点所需的 `compat.sty` 宏包、`manus/main.tex` 里 `stage.cls` 独占命令，以及整个 `manus/main.tex`、`manus/secs/`、`manus/tabs/` 与 `manus/figs/*.tex` 中所有 `\includegraphics` 引用的成图（不只扫 `figs/*.tex`，因为接入的旧草稿或内联插图可能在章节或表格里直接 `\includegraphics`）。
 
 逐字节、不加编辑地拷进去：
 
-- `cycls/<cycle>/template/` 里每一个 `.cls`、`.sty`、`.bst` → 副本的 `stys/`（模板包的示例 `.tex`、README 与样例图留在原地——副本只装编译这篇论文所需的东西，别的都不装）
-- `manus/stys/stage.sty` → 副本的 `stys/`——**写作层原样发出。** 它是一个自足的 package，不带选项地加载内容级宏包（所以在已经拉过这些包的 class 下二次加载是静默的空操作），并且携带 `\todo`、`\parahead`、`\cmark`、`\tablestyle`、`x`/`y`/`z`/`P`/`Y` 列类型、`Light*` 行底色、`\figref`/`\tabref`/`\eqnref`、`accentcolor` 备用定义以及 `\graphicspath{{figs/srcs/}}`。这一层本来就是为跨模板存活而设计的；不要在 `compat.sty` 里重新实现它的任何一部分。
+- `cycls/<cycle>/template/` 里全部模板包支持文件——`.cls`、`.sty`、`.bst`、`.clo`、`.def`、`.cfg`、`.fd`，以及文档类本身加载的官方徽标/图形——→ 副本**根目录** `<copy>/`（模板包的示例 `.tex`、README 与样例论文图留在原地）。放在根目录可保证 `\documentclass{<template>}` 与 `\bibliographystyle{<kit-bst>}` 在 `TEXINPUTS="" BSTINPUTS=""` 下干净解析（arXiv 与投稿系统的真实环境，也是 `preflight.py verify-pkg --compile` 验证的条件）。不做模板转换的预印本/arXiv 包同样把 `manus/stys/stage.bst` 拷一份到 `<copy>/stage.bst` 根目录。
+- `manus/stys/stage.sty` → 副本的 `stys/stage.sty`——**写作层原样发出。** 它是一个自足的 package，不带选项地加载内容级宏包（所以在已经拉过这些包的 class 下二次加载是静默的空操作），并且携带 `\todo`、`\parahead`、`\cmark`、`\tablestyle`、`x`/`y`/`z`/`P`/`Y` 列类型、`Light*` 行底色、`\figref`/`\tabref`/`\eqnref`、单参与双参 `\algref`、`accentcolor` 备用定义以及 `\graphicspath{{figs/srcs/}}`。这一层本来就是为跨模板存活而设计的；不要在 `compat.sty` 里重新实现它的任何一部分。
 - `manus/secs/`、`manus/tabs/` → 不加编辑
-- `manus/figs/*.tex` → 副本的 `figs/`，不加编辑；`manus/figs/srcs/` 中只取这些图文件 `\includegraphics` 到的成图 → 副本的 `figs/srcs/`。**`figs/srcs/` 里的其他东西一概不带**：论文需要的是渲染出的图，而 `.pptx`、绘图脚本、`.drawio` 文件、`.sources.md`、`.render.yml` 或 `.assets/` 目录可能把路径、用户名或机器名带进一次匿名投稿。
+- `manus/figs/*.tex` → 副本的 `figs/`，不加编辑；`manus/figs/srcs/` 中只取 `preflight.py convert-scan` 报出的所有 `\includegraphics` 成图 → 副本的 `figs/srcs/`。**`figs/srcs/` 里的其他东西一概不带**：论文需要的是渲染出的图，而 `.pptx`、绘图脚本、`.drawio` 文件、`.sources.md`、`.render.yml` 或 `.assets/` 目录可能把路径、用户名或机器名带进一次匿名投稿。
 - `manus/bibs/reference.bib` → 副本的 `bibs/`
 
 venue 需要另一种引用样式，那是生成的 `main.tex` 里的一处 `\bibliographystyle{...}` 改动，绝不是对 `reference.bib` 的编辑。
 
 ## 4. 生成 `compat.sty`
 
-`stage.sty` 覆盖的是写作 skill 会写进手稿的那些宏。它**刻意不**覆盖的，是 `stys/stage.cls` 在它之上再加载的那些内容级宏包——而一个照着那些宏包写出来的 section 或 table，在一个都不加载它们的 venue class 下会挂。`compat.sty` 恰好补这个缺口：
+把 `compat.sty` 写在副本**根目录** `<copy>/compat.sty`（通过 `\usepackage{compat}` 加载）。`stage.sty` 覆盖的是写作 skill 会写进手稿的那些宏。它**刻意不**覆盖的，是 `stys/stage.cls` 在它之上再加载的那些内容级宏包——而一个照着那些宏包写出来的 section 或 table，在一个都不加载它们的 venue class 下会挂。`compat.sty` 恰好补这个缺口：
 
 | `stage.cls` 提供而 `stage.sty` 没有 | 在正文文件里表现为 |
 |---|---|
-| `algorithm`、`algpseudocode` | `\begin{algorithm}`、`\State`、`\Require` |
-| `\algref{alg}{line}`——class 的双参形式（`stage.cls:117`） | 算法行级引用；`stage.sty` 只提供单参备用定义 |
+| `algorithm`、`algpseudocode`，以及 `\renewcommand{\algorithmicrequire}{\textbf{Input:}}` 与 `\renewcommand{\algorithmicensure}{\textbf{Output:}}` | `\begin{algorithm}`、`\State`、`\Require`、`\Ensure` |
 | `mathtools`、`bm` | `\coloneqq`、`\bm{}`、`\DeclarePairedDelimiter` |
 | `siunitx` | `\SI{}`、`\num{}` |
 | `nicematrix` | `NiceTabular` |
 | `enumitem` | `\begin{itemize}[leftmargin=*]` |
-| `cleveref` | `\cref{}`、`\Cref{}` |
+| `natbib`（仅当 venue class 尚未加载 `natbib` 或 `biblatex` 时） | `\citep`、`\citet`、`\citealt`、`\citeauthor`、`\citeyear` |
+| `url`（仅当 class 与 `hyperref` 均未加载时） | `\url{}`、`\nolinkurl{}` |
+| `hyperref`（仅当 venue class 尚未加载时；置于 `cleveref` 之前） | `\href{}`、`\autoref{}`、`\hypersetup{}` |
+| `cleveref`（置于 `amsmath` 与 `hyperref` 之后） | `\cref{}`、`\Cref{}` |
 | `placeins` | `\FloatBarrier` |
 | `tcolorbox` | `\begin{tcolorbox}` |
+| `textcomp` | `\textdegree`、`\textcelsius`、`\textmu` |
+| `hyphenat` | `\nohyphens`、`\hyp` |
+| `setspace` | `\setstretch`、`\onehalfspacing`、`\doublespacing` |
+| `etoolbox` | `\ifdefempty`、`\gappto`、`\ifblank`、`\AtBeginEnvironment` |
 
-**只加拷进来的正文文件真正用到的那些。** 逐条在 `secs/`、`tabs/`、`figs/` 里扫这些构造，命中了才把对应宏包加进去。把 `stage.cls` 的整份 `\RequirePackage` 清单抄进 `compat.sty`，正是制造 option clash 的办法：venue class 通常已经带选项加载过它自己的 hyperref、geometry 与 caption 设置，一次不带选项的二次加载会跟它打起来。
+**绝不要在 `compat.sty` 里配合 `stage.sty` 的 `\algref` 重定义 `\theALG@line`。** `stage.sty` 已经同时支持单参 `\algref{alg:x}` 与双参 `\algref{alg:x}{ln:y}`（展开为 `Algorithm~\ref{alg:x}.\ref{ln:y}`）。若把 `\theALG@line` 改成带 `\thealgorithm.`（那是 `stage.cls` 配合自身 `\algref` 的写法），就会在 `stage.sty` 下产生双重编号（`Algorithm 2.2.3`）。保持 `algpseudocode` 默认的 `\theALG@line` 不动即可。
 
-有一行不管正文用了什么都要进每一份 `compat.sty`：`\ifdefined\AddToHook \AddToHook{env/thebibliography/before}{\label{stage@refs}}\fi`，即 `stage.cls` 自带的那个钩子，好让副本的 `.aux` 记下参考文献列表起始的那一页，第 6 步才能像 `lint.sh` 数预印本那样数正文页数。
+**只加拷进来的正文文件真正用到的那些。** 以 `preflight.py convert-scan` 报出的宏包清单为起点（同时核对是否用到 `textcomp`、`hyphenat`、`setspace`、`etoolbox`），命中了才加，且绝不重复加载 venue class 已经带选项加载过的宏包（尤其是 `natbib`、`hyperref`、`geometry`、`caption`）。把 `stage.cls` 的整份 `\RequirePackage` 清单抄进 `compat.sty`，正是制造 option clash 的办法。
 
-生成的 `main.tex` 里的加载顺序：venue class，然后 `stys/stage`，然后 `compat`。`compat.sty` 里凡是 venue class 已经定义过的，一律用 `\providecommand`——绝不用 `\renewcommand` 盖掉一个 venue 的宏。
+**页边界钩子写入每一份 `compat.sty`**（无论正文用了什么），与 `stage.cls` 和 `lint.sh` 保持一致，好让第 6 步在参考文献起于页中、页首或附录前后都能准确数出正文页数：
+
+```latex
+\ifdefined\AddToHook
+  \AddToHook{env/thebibliography/before}{%
+    \par
+    \if@firstcolumn
+      \ifdim\pagetotal=0pt
+        \ifdim\@colroom=\@colht
+          \label{stage@refs@top}%
+        \fi
+      \fi
+    \fi
+    \label{stage@bodyend}%
+  }%
+  \AddToHook{env/thebibliography/begin}{%
+    \label{stage@refs}%
+  }%
+\fi
+```
+
+手稿有附录时，同时在附录开头写入 `\label{stage@appx}`（例如在生成的 `main.tex` 的 `\appendix` 之后，或在 `compat.sty` 里通过 `\AddToHook{cmd/appendix/after}{\label{stage@appx}}` 写入）。
+
+生成的 `main.tex` 里的加载顺序：venue class（`\documentclass{<template>}`），然后 `\usepackage{stys/stage}`，然后 `\usepackage{compat}`。`compat.sty` 里凡是 venue class 已经定义过的，一律用 `\providecommand`——绝不用 `\renewcommand` 盖掉一个 venue 的宏。
 
 ## 5. 生成 `main.tex`
 
@@ -98,15 +129,15 @@ venue 需要另一种引用样式，那是生成的 `main.tex` 里的一处 `\bi
 
 | `stage.cls` 命令 | 行号 | 变成 |
 |---|---|---|
-| `\affiliation[key]{...}` | 340 | venue 的单位宏 |
-| `\contribution[mark]{...}` | 345 | venue 的同等贡献 / 通讯作者说明，或一个 `\thanks` |
-| `\keywords{...}` | 351 | venue 的关键词宏；它没有就丢掉 |
-| `\code` `\demo` `\project` `\dataset` | 361–364 | 用 venue 自己的写法排一行链接，或丢掉；匿名下要涂掉 |
-| `\correspondence{...}`、`\email{...}` | 365、360 | venue 的通讯作者说明；匿名下丢掉 |
-| `\paperdate{...}` | 366 | 丢掉——venue class 自己给论文集标日期 |
-| `\paperstyle{...}` `\papercolor{...}` `\papertheme{...}` | 369、189、196 | **丢掉。** 它们驱动的是 `stage.cls` 的标题面板，没有 venue 等价物 |
-| `\beginappendix` | 626 | venue 的附录机制，通常是 `\appendix` |
-| `\metadata[label]{value}` | 352 | 一行链接，或丢掉；匿名下要涂掉 |
+| `\affiliation[key]{...}` | 357 | venue 的单位宏 |
+| `\contribution[mark]{...}` | 362 | venue 的同等贡献 / 通讯作者说明，或一个 `\thanks` |
+| `\keywords{...}` | 368 | venue 的关键词宏；它没有就丢掉 |
+| `\code` `\demo` `\project` `\dataset` | 378–381 | 用 venue 自己的写法排一行链接，或丢掉；匿名下要涂掉 |
+| `\correspondence{...}`、`\email{...}` | 382、377 | venue 的通讯作者说明；匿名下丢掉 |
+| `\paperdate{...}` | 383 | 丢掉——venue class 自己给论文集标日期 |
+| `\paperstyle{...}` `\papercolor{...}` `\papertheme{...}` | 386、157、164 | **丢掉。** 它们驱动的是 `stage.cls` 的标题面板，没有 venue 等价物 |
+| `\beginappendix` | 643 | venue 的附录机制（通常是 `\appendix`），带 `\label{stage@appx}` |
+| `\metadata[label]{value}` | 369 | 一行链接，或丢掉；匿名下要涂掉 |
 
 ### abstract 要搬家
 
@@ -141,7 +172,10 @@ bash execs/run.sh --main <copy>/main.tex
 
 失败时，改 `compat.sty` 或生成的 `main.tex` 再重建。绝不给 venue 文件打补丁（契约第 3 条），也绝不为了让它编译通过而丢内容——映射不过去的内容是被报告的，不是被删掉的。
 
-**这次构建报出的页数才是算数的那个。** `lint.sh` 量的是预印本构建，那是另一个 class 下的另一份文档：作为写作期的代理指标有用，但不是"这篇论文放不放得下"的答案。照 `lint.sh` 数预印本的办法来数：除非 `venue.yml` 写着 `references_in_limit: true`，页数就是这次构建的 `main.aux` 里 `\newlabel{stage@refs}` 记下的那一页（`compat.sty` 的钩子，第 4 步；`.aux` 在构建的输出目录里），报成 `N content pages (through the page the references start on; M total)`。`references_in_limit: true`，或者没有这个 label——venue 的参考文献不是 `thebibliography` 环境——时，页数就是 PDF 的总页数，报告里要说明这一点。拿这个页数去对 `page_limit_main`：
+**这次构建报出的页数才是算数的那个。** `lint.sh` 量的是预印本构建，那是另一个 class 下的另一份文档：作为写作期的代理指标有用，但不是"这篇论文放不放得下"的答案。照 `lint.sh` 数预印本的办法来数，读取本次构建的 `main.aux` 里 `compat.sty` 与 `main.tex` 记下的四个边界 label（`stage@appx`、`stage@bodyend`、`stage@refs@top`、`stage@refs`）：
+- 除非 `venue.yml` 写着 `references_in_limit: true`：若附录早于或同页于参考文献（`stage@appx` ≤ `stage@refs`，或有 `stage@appx` 而无 `stage@refs`），正文页数为 `stage@appx - 1`（最小为 1）；否则若 `stage@bodyend < stage@refs`，取 `stage@bodyend`；否则若 `stage@refs@top == stage@refs` 且 `stage@refs > 1`，取 `stage@refs - 1`；否则取 `stage@refs`（同时报出正文页数与 PDF 总页数）。
+- `references_in_limit: true` 时：若 `stage@appx > stage@refs`，取 `stage@appx - 1`（最小为 1）；否则取 PDF 总页数。
+- 上述 label 均缺失时——venue 的参考文献不是 `thebibliography` 环境或 TeX 内核早于 2020-10-01——页数就是 PDF 总页数，报告里要说明这一点。拿这个页数去对 `page_limit_main`：
 
 - **打包运行，超限**——硬阻断，路由给 `stage-copy-editor`。
 - **`convert` 运行，超限**——连同超出量一起报出来，不设关口。

@@ -25,7 +25,8 @@ Prose that names no mode is description alone: run the full `panel`, and say so 
 repository did not write — the PDF somebody asked you to referee. Everything below holds, with
 five substitutions that are the whole of the difference.
 **No cycle:** nothing is read from `notes/story.md`, `notes/claims.md`, or a `venue.yml`, so
-the venue and its scale (`conference-6` or `journal`) are asked once before the panel is
+the venue and its scale (`conference` / `conference-6` or `journal`; recorded in frontmatter as
+`conference-6` or `journal`) are asked once before the panel is
 briefed — mandatory at every involve level, because guessing them picks the rubric (§7.7) —
 and no `venue.yml` is written, these being facts about somebody else's submission (§9c).
 **No build:** the file is read as given and `execs/run.sh` is never pointed at it; a `.tex`
@@ -81,40 +82,55 @@ same rubric, owing their honesty to authors who never asked for your kindness ei
 ## Core Principles
 
 1. **Five perspectives, one chair.** The panel is the five briefs of
-   `references/review-dimensions.md` — novelty & related work, technical soundness, experimental
-   rigor & reproducibility, clarity & presentation, devil's advocate — each dispatched as a
-   delegate that fetches nothing but its own leads (§6.9) and writes one review file, its own
-   `review_<perspective>.md` in the run directory, plus the payload caches under its own prefix (§6.2, §6.4), carrying its brief and the two
-   contracts verbatim plus the built paper. It writes nothing under `manus/`, `notes/`, or
-   `cycls/`: the meta-review is the chair's synthesis, not five reviews concatenated. Exactly five; their independence comes from five separate briefs and contexts, not from running at the same moment, so how many run at once is the chair's call (§6.2). `quick` is the
-   no-fan-out path: the chair walks all five perspectives itself in one sequential pass, and
-   the meta-review says so (`mode: quick` — cheaper, and not independent).
-2. **The rubric is anchored; caps bind.** The score is the band whose description the paper
-   matches — `rubric-conference.md`'s six bands, or `rubric-journal.md`'s tiers when `venue.yml`
-   says `scale: journal` — never an average of the panel. The caps table binds regardless of
-   every other merit; each triggered cap is named in the justification. Confidence follows the
-   rubric's own discipline: claim 5 only when a derivation or table was re-verified this run,
-   and say which. The venue's own form gets the mapped value last — the mapping changes the
-   number, never the argument.
+   `references/review-dimensions.md` — novelty & related work (P1), technical soundness (P2),
+   experimental rigor & reproducibility (P3), clarity & presentation (P4), devil's advocate (P5) —
+   each dispatched as a delegate that writes one review file, its own `review_<perspective>.md` in
+   the run directory, plus (for searching perspectives P1, P3, and P5 only) payload caches under
+   its own prefix (§6.2, §6.4), carrying its brief and the two contracts verbatim plus the
+   pre-extracted paper artifacts (Step 3). P2 and P4 run strictly offline against the paper and
+   its whitelist bibliography, filing unrun entries under `leads` if an external reference would
+   settle a concern. No panelist writes anything under `manus/`, `notes/`, or `cycls/`: the
+   meta-review is the chair's synthesis, not five reviews concatenated. Exactly five; their
+   independence comes from five separate briefs and contexts, not from running at the same moment,
+   so how many run at once is the chair's call (§6.2). `quick` is the no-fan-out path: the chair
+   walks all five perspectives itself in one sequential pass, and the meta-review says so
+   (`mode: quick` — cheaper, and not independent).
+2. **The rubric is anchored; caps bind.** `venue.yml` records `scale: conference` (or blank,
+   defaulting to conference) or `scale: journal` (conventions §8.3); map `conference` (or blank)
+   to frontmatter `scale: conference-6` (`references/rubric-conference.md`'s six anchored bands)
+   and `journal` to `scale: journal` (`references/rubric-journal.md`'s tiers). The score is the
+   band whose description the paper matches — never an average of the panel. The caps table binds
+   regardless of every other merit; each triggered cap is named in the justification. Confidence
+   follows the rubric's own discipline: claim 5 only when a derivation or table was re-verified
+   this run, and say which. The venue's own form gets the mapped value last — the mapping changes
+   the number, never the argument.
 3. **References are whitelist or verified — never memory (§9b).** Every panelist carries the
    citation-integrity contract: a named reference is either in the reviewed paper's own bibliography
    (whitelist: `manus/bibs/reference.bib`, or the target's reference list under `extern=`) or backed by a record fetched this run with its query logged (verified); what
    cannot be verified is phrased as a direction, and every search — empty ones included — is
-   logged. **A panelist runs its own leads (§6.9).** The rate divides rather than the
-   quota: each brief states, in seconds, the wait between that panelist's own requests to a
-   host — the host's interval (arXiv one request per 3 s; DBLP, Semantic Scholar, and paper pages one per second; Crossref three per second — the rates `stage-refs-curator`'s source policy fixes) times the most panelists the chair runs at once, a number fixed before the first dispatch and written into the decisions record (§6.2) — so the panel as a whole asks
-   each host no faster than one agent would have. Every payload is cached under that
-   panelist's own prefix in the run directory. What does not move is the discipline the leads
-   were built on: a panelist writes `what_it_would_settle` into its return **before** it runs
-   the query — "if work before 2023 does X, the novelty claim falls" — and its own verdict on
-   the hit is advisory. The chair opens the cached record and applies that criterion itself
-   (Principle 5), which is what keeps a reference from being talked into existence by whoever
-   wanted it. Nothing is rationed: the leads are fixed before the first request and the
-   searching ends when the last one is settled. Confidential mode is
-   ON when `venue.yml` has `anonymized: true`, when `.env` sets `ANON=true`, and — by default —
-   whenever the run carries `extern=` and the user has not said the paper is public: topic-term searches
-   only — never the title, author guesses, or verbatim sentences — and it binds each
-   panelist directly, because each one is the thing making the request.
+   logged. **Only Perspectives 1, 3, and 5 run external searches (§6.9); Perspectives 2 and 4 run
+   offline and file `leads` when external work is needed.** The rate divides rather than the
+   quota: each searching brief states, in seconds, the wait between that panelist's own requests
+   to a host — the host's interval (arXiv one request per 3 s; DBLP, Semantic Scholar, and paper
+   pages one per second; Crossref three per second) times the most **searching** panelists the
+   chair runs at once (at most 3, not 5 — a number fixed before the first dispatch and written
+   into the decisions record, §6.2) — so the panel as a whole asks each host no faster than one
+   agent would have. Exact API endpoint URLs (DBLP, Crossref, Semantic Scholar, arXiv) are carried
+   verbatim in `references/review-dimensions.md`'s Citation-Integrity Contract so searching
+   panelists do not have to guess or load another skill's docs. Every raw `curl` HTTP payload is
+   cached unedited under that panelist's own prefix in the run directory. What does not move is
+   the discipline the leads were built on: a panelist writes `what_it_would_settle` into its
+   return **before** it runs the query — "if work before 2023 does X, the novelty claim falls" —
+   and its own verdict on the hit is advisory. The chair opens the cached record and applies that
+   criterion itself (Principle 5), which is what keeps a reference from being talked into
+   existence by whoever wanted it. Nothing is rationed: the leads are fixed before the first
+   request and the searching ends when the last one is settled. **Confidential mode is ON by
+   default whenever anonymity is required or unconfirmed**: when `venue.yml` has `anonymized: true`,
+   when `.env` sets `ANON=true`, when `venue.yml`'s `confirmed:` is empty OR `anonymized:` is
+   blank (unless the user explicitly confirms the submission is non-anonymous), and — under
+   `extern=` — whenever the user has not explicitly said the paper is public. Confidential mode
+   restricts queries to topic terms only — never the title, author guesses, or verbatim sentences
+   — and binds each searching panelist directly, because each one is the thing making the request.
 4. **Weaknesses attack claims by ID.** Panelists receive the ledger and fill `attacked_claims`
    per major weakness; the chair carries the IDs into the meta-review. Claims sitting at
    `unsourced` or `proposed` are exactly the soft spots a sharp reviewer finds first: attack
@@ -126,13 +142,14 @@ same rubric, owing their honesty to authors who never asked for your kindness ei
    verdict nobody checked is one reviewer's opinion wearing five hats. So every major
    weakness's anchor is opened and read by the chair before it enters the meta-review; an unanchored item is dropped and the
    drop recorded in Synthesis Notes. A panelist's own coverage claim is audited like any other
-   return (§6.3). A `verified` reference is confirmed twice over, and this is the cost of
-   Principle 3's fan-out rather than a formality: the chair opens the payload at the cache path
-   the panelist returned, and re-applies the criterion that panelist wrote before its query.
-   That cache is the panelist's own transcription, so a `verified` reference a major weakness rests on is re-opened by the chair at its record URL before the weakness enters the meta-review.
-   No path, no payload, or a record the criterion does not actually settle → the reference is
-   demoted to a direction with no name attached, and the demotion is recorded in the citation
-   audit.
+   return (§6.3). A `verified` reference is confirmed against its raw `curl` cache first: the
+   chair opens the payload at the `cache_path` the panelist returned, confirms it is an unedited
+   API/HTTP response showing the claimed title, authors, year, venue, and URL, and re-applies the
+   criterion that panelist wrote before its query. Only when the cached payload is missing,
+   truncated, ambiguous, or appears hand-transcribed rather than a raw HTTP payload does the chair
+   re-open the record URL live (one request at a time at the host's own interval). No path, no
+   usable payload, or a record the criterion does not actually settle → the reference is demoted
+   to a direction with no name attached, and the demotion is recorded in the citation audit.
 6. **One durable artifact, real-review shaped.** The meta-review
    `cycls/<cycle>/reviews/SIM_REVIEW_<date>.md` follows `references/review-template.md` exactly —
    `stage-resp-writer` parses everything in `reviews/` through one pipeline and must not be
@@ -153,17 +170,29 @@ same rubric, owing their honesty to authors who never asked for your kindness ei
 ### Step 1: Load and resolve
 
 Read the conventions whole, then `notes/story.md` (active cycle), `cycls/<cycle>/venue.yml`
-(`scale:`, `anonymized:`, the venue's form), `notes/claims.md`, `notes/outline.md` (Sections status, the source map), and this skill's `references/`
-per the list above. Resolve the mode (default `panel`) and the involve level once (§7.7).
-Missing story, ledger, or venue profile → stop and route to `stage-stry-coach`; a missing outline → `stage-outl-planner`. A manuscript
-that is still skeletons → stop and route to `stage-sect-drafter`; a review of empty sections
-is noise. Under `extern=` none of that resolves and none of it is read: open the target
-instead, confirm it is readable, and ask the venue and scale. A target that cannot be opened
-is reported, never reviewed from its filename.
+(`scale:`, `anonymized:`, `confirmed:`, the venue's form — mapping `scale: conference` or blank
+to `conference-6`, `scale: journal` to `journal`), `notes/claims.md`, `notes/outline.md`
+(Sections status, the source map), and this skill's `references/` per the list above. Resolve the
+mode (default `panel`), the confidential-search flag (ON when `anonymized: true`, `ANON=true`,
+`confirmed:` empty, or `anonymized:` blank, unless the user explicitly confirmed non-anonymous —
+Principle 3), and the involve level once (§7.7).
+Missing story, ledger, or venue profile → stop and route to `stage-stry-coach`; a missing outline
+→ `stage-outl-planner`. A manuscript that is still skeletons → stop and route to
+`stage-sect-drafter`; a review of empty sections is noise.
+On self-reviews, run a quick **non-blocking pre-check** (`bash`):
+`python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check --has-current-all` and
+`bash execs/scpts/lint.sh --no-build` (when `wkdrs/builds/main.pdf` already exists; otherwise run
+`lint.sh --no-build` immediately after Step 2's build). Never block the review on this check,
+but surface any `\todo{` count, identity leaks, or stale/missing `scope: all` claims audit in the
+Step 3 digest and Step 8 reply so the panel and author know whether plumbing issues remain.
+Under `extern=` none of that resolves and none of it is read: open the target instead, confirm it
+is readable, and ask the venue and scale (`conference` / `conference-6` or `journal`). A target
+that cannot be opened is reported, never reviewed from its filename.
 
 ### Step 2: Build
 
-`execs/run.sh` (§3.3). Success → note the PDF path and page count for every brief. Failure →
+`execs/run.sh` (§3.3). Success → note the PDF path and page count for every brief (and run Step 1's
+non-blocking `bash execs/scpts/lint.sh --no-build` here if no build existed in Step 1). Failure →
 Principle 7. Either way, record what the panel reviews — date, build state, and the `git log -1`
 commit, written into the meta-review's `commit:` field (suffixed `+dirty` when `git status --porcelain -- manus/` was non-empty) — so staleness is later detectable by exact comparison (§8). Under `extern=` this step
 is skipped whole; record the target's path, its page or word count, and the date, which is all
@@ -172,22 +201,32 @@ the identity an external file has.
 ### Step 3: Prepare the run directory and digest
 
 Create `wkdrs/reports/peer_<cycle>_<date>/` — `wkdrs/reports/extern_<slug>_<date>/`, or the `out=` directory, under
-`extern=`. Write the chair's digest into it: paper location (PDF plus the source map from the
-outline), the claims table, the venue line (venue, scale, page limit), the confidential-mode
-flag. The digest is a map, not the territory — every panelist reads the paper itself, in full.
-An external digest carries the target path, the venue and scale the user confirmed, and the
-line "no claim ledger — `attacked_claims` is empty" in place of the claims table.
+`extern=`. **Pre-extract once before fanning out**: when a compiled (or `extern=`) PDF is
+available and `pdftotext` is installed, extract `<run-dir>/paper.txt` once (`pdftotext <pdf> <run-dir>/paper.txt`); when `pdftoppm` is installed, also render page PNGs into
+`<run-dir>/pages/` (`pdftoppm -png -r 150 <pdf> <run-dir>/pages/page`) for visual/figure/layout
+inspection. Panelists read these shared extracted files rather than each running `pdftotext`
+five times (if `pdftotext` or `pdftoppm` is absent, note the degradation in the digest and point
+panelists to the PDF / `manus/` sources). Write the chair's digest into the run directory: paper
+location (PDF, `paper.txt`, `pages/` when rendered, plus the source map from the outline),
+non-blocking pre-check warnings from Step 1, the claims table, the venue line (venue, mapped
+scale `conference-6` or `journal`, page limit), and the confidential-mode flag. The digest is a
+map, not the territory — every panelist reads the paper itself, in full.
+An external digest carries the target path (plus `paper.txt` / `pages/` when extracted), the venue
+and mapped scale the user confirmed, and the line "no claim ledger — `attacked_claims` is empty"
+in place of the claims table.
 
 ### Step 4: Dispatch the panel (or walk it in quick mode)
 
 Panel: five delegates, disjoint by perspective — `stage_subagent` dispatches (`agent: "stage-implementer"`), all five dispatched concurrently or in turn as the chair judges, and those it runs at once go out in one message (§6.1, §6.2). No question precedes it: fanning out is the chair's call and it does not ask (§6.1). Only a host that offers no dispatch, or one that refuses the call, takes the `quick` path — the meta-review then says `mode: quick`, which is the honest name for a panel that was never independent, and Synthesis Notes and the closing reply (Step 8, §6.1) name the fan-out that did not fire. Each brief contains
 its perspective section from `references/review-dimensions.md` verbatim, both contracts
-verbatim, the digest, the path of its `review_<perspective>.md` with that file's section of `references/review-template.md`, and the scope line "ONLY this perspective; return the collector
-contract's fields and nothing else". Each brief also carries the seconds that panelist waits
-between its own requests to a host and its own cache prefix under the run directory
-(Principle 3) — never a request quota, which is not what politeness is made of — and tells the
-panelist to open its file with a frontmatter block carrying its own `model_id:` and one
-`model_trail:` entry (conventions §8), and to return that id. At involve
+verbatim (including the exact API endpoint URLs), the digest (naming the pre-extracted `paper.txt` and `pages/`), the path of its `review_<perspective>.md` with that file's section of `references/review-template.md`, and the scope line "ONLY this perspective; return the collector
+contract's fields and nothing else". Searching briefs (P1, P3, and P5 only) carry the seconds that
+panelist waits between its own requests to a host (the host's interval multiplied by the most
+concurrent searching panelists, at most 3 — Principle 3) and its own cache prefix under the run
+directory — never a request quota, which is not what politeness is made of; P2 and P4 briefs state
+"offline only — do not run external searches; return any needed external check under `leads`".
+Every brief tells the panelist to open its file with a frontmatter block carrying its own
+`model_id:` and one `model_trail:` entry (conventions §8), and to return that id. At involve
 `high`, announce the partition before dispatch (§6.8). Quick: the chair reads the
 paper once and fills all five collector returns itself, in perspective order, devil's advocate
 last.
@@ -195,12 +234,21 @@ last.
 ### Step 5: Confirm and synthesize
 
 The chair's own confirming first: for every reference a panelist returned as `verified`, open
-the payload at the cache path it gave and settle the hit by the criterion that panelist wrote
-before running the query — a record meeting it keeps `verified` and carries its record, one
-that does not becomes a direction with no name attached. Each one that keeps `verified` and that a major weakness rests on is then re-opened at its record URL, one request at a time at the host's own interval, and a page that does not show the cached title, year, and venue demotes it the same way. A lead nobody could run, or one raised after
-that panelist's first query, comes back unsettled; the chair runs it here, one request at a time. Then Principle 5 — anchors opened, unanchored items dropped and logged. The
-per-perspective files are already in the run directory, one written by each panelist. Consolidate the concern matrix (which perspectives raised what), dedupe the
-questions, and record panel disagreements for Synthesis Notes.
+the raw `curl` payload at the `cache_path` it gave, verify it is an unedited API/HTTP response
+containing the cited title, authors, year, venue, and URL, and settle the hit by the criterion
+that panelist wrote before running the query — a record meeting it keeps `verified` and carries
+its record, one that does not becomes a direction with no name attached. Re-open the record URL
+live (one request at a time at the host's own interval) only when `cache_path` is missing,
+truncated, ambiguous, or appears hand-transcribed rather than raw HTTP output — never
+unconditionally re-fetching every verified URL that already has a valid raw `curl` cache on disk.
+A lead raised by P2/P4, a lead nobody could run, or one raised after a searching panelist's first
+query comes back unsettled under `leads`; the chair runs it here, one request at a time. Then
+Principle 5 — anchors opened, unanchored items dropped and logged. Assign deterministic point IDs
+(`W1`, `W2`, … for Major Weaknesses; `M1`, `M2`, … for Minor Weaknesses; `Q1`, `Q2`, … for
+Questions to the Authors) per `references/review-template.md` so `stage-resp-writer` parses
+`SIM-<date>.W1` / `M1` / `Q1` without ambiguity. The per-perspective files are already in the run
+directory, one written by each panelist. Consolidate the concern matrix (which perspectives
+raised what), dedupe the questions, and record panel disagreements for Synthesis Notes.
 
 ### Step 6: Score
 
@@ -225,13 +273,19 @@ written at all.
 
 ### Step 8: Report and commit
 
-Digest (§7.1): the recommendation and confidence with the scale named, caps
-triggered, top majors with their attacked claim IDs (each explained at first use, §7.11),
-dropped-item and disagreement counts, and the decisions record (§7.8). Routing: answer it via
-`stage-resp-writer`; repair majors via `stage-sect-drafter`, `stage-clms-auditor`,
-`stage-refs-curator`, `stage-figs-designer`; clean enough to ship → `stage-subm-packer`.
-Offer one commit (§1): the one `SIM_REVIEW_<date>.md` file, subject
-`stage-peer-reviewer: <cycle> <mode> review`.
+Digest (§7.1): the recommendation and confidence with the mapped scale named, caps triggered, any
+Step 1 pre-check warnings (`\todo` count, stale claims audit), top majors (`W1`, `W2`, …) with
+their attacked claim IDs (each explained at first use, §7.11), dropped-item and disagreement
+counts, and the decisions record (§7.8). Offer one commit (§1): the one `SIM_REVIEW_<date>.md`
+file, subject `stage-peer-reviewer: <cycle> <mode> review`.
+
+List secondary routes as report lines above the closing line (`stage-resp-writer` to draft a
+point-by-point response/prep plan; sibling skills for remaining Action List items), then end with
+**one** exact closing command (conventions §7.5), chosen by first-match-wins priority:
+1. Build failed (Finding #1) → the skill owning the broken source file (e.g., `stage-sect-drafter <section>`) or `bash execs/run.sh` after fixing the TeX error.
+2. Step 1 pre-check found `\todo` markers or a stale/missing `scope: all` claims audit AND a major weakness attacks an unsourced/unverified claim → `stage-clms-auditor`.
+3. Any major weakness (`W1`, …) exists → the #1 top-ranked item in `## Action List` with its exact sibling-skill command (e.g., `stage-refs-curator`, `stage-sect-drafter <section>`, `stage-tabs-builder <table>`, `stage-figs-designer <figure>`).
+4. Zero major weaknesses (ready to ship) → `stage-subm-packer`.
 
 An `extern=` run ends differently, because none of that applies to it. No routing — the
 sibling skills repair this repository's paper and there is nothing here for them to repair.

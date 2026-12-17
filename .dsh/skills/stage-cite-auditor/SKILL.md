@@ -48,8 +48,10 @@ re-reading routes to `stage-refs-curator`.
 ## Core Principles
 
 1. **§9b is the charter.** An assertion about a cited work — what it does, shows, achieves, or
-   fails at — is checkable only against a reading note: `notes/refs/<ABBREV>.md`, found via the
-   citekey rows of `refs_index.md` (index §2 for notes, index §4 for entries), or an imported note under `mates/<slug>/metds/refs/`. No note →
+   fails at — is checkable only against a reading note: `notes/refs/<ABBREV>.md` (found via
+   `notes/refs/refs_index.md` or by scanning `notes/refs/*.md` `bibkey:` frontmatter when the index
+   lags), or a `mates/MANIFEST.md`-registered imported note under `mates/<slug>/metds/refs/`
+   (unregistered files under `mates/` do not exist to this audit). No note →
    `unverifiable`; a note that does not carry the fact → `unsupported`. Never bridge the gap from
    memory: model recall of a paper is not a reading note (§9b). An empty or missing `notes/refs/`
    makes every assertion unverifiable — that is the finding, not an error. A note carrying `depth:`
@@ -74,58 +76,102 @@ re-reading routes to `stage-refs-curator`.
 5. **Hygiene is reported with the entries quoted.** Duplicates (same title or DOI under two
    keys), missing required fields, inconsistent venue naming, arXiv entries where the note
    records a published version. The fix is `stage-refs-curator`'s.
-6. **Fan out the assertion audit (§6).** More than 20 in-scope citing sentences on keys that have a note → split them one
-   delegate per such key, so every sentence about a given paper reaches the same reader with the
-   same note in front of it, each returning one verdict per sentence — supported, unsupported, or
-   unverifiable, with the note line it turned on — and nothing else. A key with no note never goes
-   out: Principle 1 already decides its sentences `unverifiable` and a delegate would have nothing
-   to read (§6.7), so they are verdicted here. Two checks stay whole because
-   splitting them would blind them: key resolution greps the whole manuscript against the whole
-   bib, and Principle 5's hygiene needs the entire bib in one view to see a duplicate at all.
-   Nothing a delegate returns is fixed anywhere — Principle 2 binds it too (§6.4).
+6. **Fan out the assertion audit (§6).** More than 20 in-scope citing sentences on keys that have a
+   note → batch those noted keys into 5–8 groups (roughly 8–10 keys per delegate), keeping every
+   sentence about a given key inside the same group so all assertions about one paper reach the
+   same reader with its note in front of it, each delegate returning one verdict per sentence —
+   supported, unsupported, or unverifiable, with the note line it turned on — and nothing else
+   (never spawning 50+ single-key delegates). A key with no note never goes out: Principle 1
+   already decides its sentences `unverifiable` and a delegate would have nothing to read (§6.7),
+   so they are verdicted here. Two checks stay whole because splitting them would blind them: key
+   resolution scans the whole manuscript against the whole bib, and Principle 5's hygiene needs
+   the entire bib in one view to see a duplicate at all — `cite_check.py scan` performs both
+   deterministically in one call. Nothing a delegate returns is fixed anywhere — Principle 2 binds
+   it too (§6.4).
 
 ## Workflow
 
 1. **Load.** Read the conventions whole; then `notes/refs/refs_index.md` (missing → note it;
-   Principle 1 applies), the bib's keys and fields, and `notes/claims.md` — factual claims may
-   name cited works; cross-reference their IDs, never flip them (this skill is not a ledger
-   writer). Real date from the system clock (conventions §4).
-2. **Resolve scope (conventions §5).** Section argument → that `secs/` file plus every table and
-   figure file it `\input`s or `\ref`s, captions and rows (as `stage-clms-auditor` scopes a
-   section); none → all of `manus/secs/`, `manus/tabs/`, and `manus/figs/*.tex`.
-3. **Resolve keys.** Extract every citation command from all of `manus/` (every natbib form the
-   class loads — any `\[Cc]ite[a-zA-Z]*` command, `\citealt`, `\citeauthor`, and `\citeyear` among
-   them, starred and optioned — plus `\nocite`, each line read after its comment is stripped from
-   the first unescaped `%` as conventions §9a's `\todo` count does; split multi-key arguments; a
-   `\nocite` key is resolved but carries no sentence to audit, and `\nocite{*}` names no key). Diff both ways
-   against the bib: undefined key → failure with location; uncited entry → hygiene list.
-4. **Audit assertions.** Per in-scope citing sentence, and per table data row carrying a `\cite`: extract the checkable content; find the
-   note (index first, imported `mates/` notes second — say which kind backed each verdict, and a
-   seeded note's `depth:` with it; an imported note is fingerprinted evidence); verdict per
-   Principle 1, quoting the note line that supports or fails it.
-5. **Scan for missing citations.** Prior-work claims, first-use method and dataset names, and
-   borrowed numbers with no key — each with location, and the matching bib entry when one already
-   exists.
-6. **Check hygiene.** Principle 5's classes over the whole bib, entries quoted.
+   Principle 1 applies) and `notes/claims.md` — factual claims may name cited works;
+   cross-reference their IDs, never flip them (this skill is not a ledger writer). Real date from
+   the system clock (conventions §4).
+2. **Resolve scope (conventions §5).** Section argument → that `manus/secs/<nn>_<slug>.tex` file
+   plus only the `manus/tabs/` and `manus/figs/*.tex` files it `\input`s (not tables or figures it
+   merely `\ref`s/`\tabref`s/`\figref`s), captions and rows (as `stage-clms-auditor` scopes a
+   section); none → all of `manus/main.tex`, `manus/secs/`, `manus/tabs/`, and `manus/figs/*.tex`
+   (excluding `manus/stys/`).
+3. **Deterministic scan (keys, bib hygiene, note resolution).** Run
+   `python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py scan` (bash) from the paper
+   root — adding `--section <in-scope-tex-path> ...` on a scoped run (filtering out any `\ref`-only
+   table or figure not `\input` by the target section so assertion scope strictly matches Step 2).
+   The script scans `manus/main.tex`, `manus/secs/`, `manus/tabs/`, and `manus/figs/*.tex`
+   (never `manus/stys/` or `manus/figs/srcs/`), extracts every natbib/LaTeX citation command and
+   `\nocite` after stripping TeX comments, checks `manus/bibs/reference.bib` for undefined keys,
+   uncited entries, and all Principle 5 hygiene classes (`parse-error`, `duplicate-key`,
+   `case-duplicate-key`, `duplicate-title`, `duplicate-doi`, `missing-required-fields`,
+   `at-in-comment`, `manual-check-overlap`, `broken-note-link`, and advisory `arXiv-only`), and
+   resolves reading notes across `notes/refs/refs_index.md`, `notes/refs/*.md` `bibkey:`
+   frontmatter fallback, and `mates/MANIFEST.md`-registered `mates/*/metds/refs/**` (ignoring
+   unregistered `mates/` files), grouping citing sentences by bibkey with note path and `depth:`.
+   Exit 0 = clean scan, exit 2 = findings present, exit 1 = error (missing Python or unreadable
+   input is a degraded check, §3.5: fall back to reading the files directly and note the
+   degradation in the report).
+4. **Audit assertions.** Whenever `cite_check.py scan` resolves any in-scope key to an imported
+   note under `mates/*/metds/refs/`, run `bash execs/scpts/import.sh --verify` (bash) first to
+   verify every `mates/` ref file's disk SHA-256 matches `mates/MANIFEST.md`; a `tampered` or
+   `missing` imported note cannot back an assertion (verdict `unverifiable`, routed to
+   `stage-evid-curator check` as well as `stage-refs-curator`). Then, per in-scope citing sentence
+   and per table data row carrying a `\cite` from Step 3's grouped output (fanning out in 5–8
+   key-batched groups per Principle 6 past the threshold): extract the checkable content; note
+   which kind of note backed each verdict (`notes/refs/` via index or frontmatter, or
+   `MANIFEST`-registered `mates/` ref) and any seeded note's `depth:`; verdict per Principle 1,
+   quoting the note line that supports or fails it.
+5. **Scan for missing citations.** Read the in-scope `.tex` files for prior-work claims, first-use
+   method and dataset names, and borrowed numbers with no `\cite` — each with location, and the
+   matching bib entry when one already exists.
+6. **Review hygiene.** Take Step 3's `## Bib hygiene defects` and `## arXiv-only entries` output
+   over the whole bib, quote the offending entries, and check whether any arXiv-only entry's
+   reading note records a published version (plus venue-naming inconsistencies across entries).
 7. **File failures.** Append one `- [ ]` per undefined key, unsupported assertion, cited key
-   with no note (its unverifiable sentences listed under it), missing citation, and hygiene
-   defect, and each seeded note with `depth: abstract-and-intro`, or a native note whose text records
-   a read short of the §8.7 floor (Principle 1), that backed a verdict this run,
-   supported ones included (one box per note, its sentences listed), to
-   `tasks/cites_followups.md` under a `## <date>` heading — location (with the claim ID when a
-   ledger claim states the sentence), quote, verdict, route: no note →
-   `stage-refs-curator <DOI | arXiv id>` of the entry reads the paper into one; a seeded note
-   marked `abstract-and-intro`, or a native note read short of the floor → the same command, read
-   properly this time; undefined key or
-   missing citation → `stage-sect-drafter <section>`, or `stage-tabs-builder <table>` when it
-   sits in `manus/tabs/` and `stage-figs-designer <figure>` when it sits in a figure caption, sets the `\cite` when the work already has an entry, else
+   with no note (its unverifiable sentences listed under it), tampered imported note, missing
+   citation, and hygiene defect, and each seeded note with `depth: abstract-and-intro`, or a native
+   note whose text records a read short of the §8.7 floor (Principle 1), that backed a verdict this
+   run, supported ones included (one box per note, its sentences listed), to
+   `tasks/cites_followups.md` under a `## <date>` heading using a machine-parseable prefix:
+
+   `- [ ] [<verdict>] <file> | key=<bibkey-or-none> | <quote-or-detail> → <route>`
+
+   (with the claim ID included when a ledger claim states the sentence). Routes: no note →
+   `stage-refs-curator <DOI | arXiv id>` of the entry reads the paper into one; tampered imported
+   note → `stage-evid-curator check`; a seeded note marked `abstract-and-intro`, or a native note
+   read short of the floor → `stage-refs-curator <DOI | arXiv id>`, read properly this time;
+   undefined key or missing citation → `stage-sect-drafter <section>`, or
+   `stage-tabs-builder <table>` when it sits in `manus/tabs/` and `stage-figs-designer <figure>`
+   when it sits in a figure caption, sets the `\cite` when the work already has an entry, else
    `stage-refs-curator <DOI | arXiv id | "title">` first, then that run; wrong sentence →
    `stage-sect-drafter <section>`, or `stage-tabs-builder <table>` when it sits in `manus/tabs/`
-   (a caption, a cited row), or `stage-figs-designer <figure>` when it sits in a figure caption; bib repair → `stage-refs-curator tidy`, or
-   `stage-refs-curator <DOI | arXiv id>` for an arXiv entry whose note records a published
-   version. A re-run checks off items it can prove resolved and files only what has no open box
-   (conventions §8.12).
-8. **Report.** Write `wkdrs/reports/CITES_<date>.md` (`mkdir -p` first) per Output.
+   (a caption, a cited row), or `stage-figs-designer <figure>` when it sits in a figure caption;
+   bib repair → `stage-refs-curator tidy`, or `stage-refs-curator <DOI | arXiv id>` for an arXiv
+   entry whose note records a published version.
+   Match deduplication and closing by `(file, key, verdict)` rather than fragile line numbers: a
+   re-run checks off items it can prove resolved and files only what has no open box for the same
+   `(file, key, verdict)` (conventions §8.12). **A scoped run may never check off an out-of-scope
+   assertion or missing-citation box**: only assertion/missing-citation boxes whose `<file>` lies
+   inside this run's `\input` scope (plus whole-manuscript key-resolution and bib-hygiene boxes,
+   which always run whole) may be closed here; out-of-scope open boxes stay untouched.
+8. **Report.** Confirm the manuscript, bib, and notes read in this run have not changed, then run
+   `python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py snapshot` (bash) from the
+   paper root. Reserve `wkdrs/reports/CITES_<date>.md` exclusively for `scope: all`; write any
+   scoped run (`SECTION`) to `wkdrs/reports/CITES_<date>_<scope-slug>.md` (lowercase
+   alphanumeric/underscore/hyphen slug, e.g. `CITES_2026-08-05_02_related.md`) so a quick section
+   check never overwrites today's whole-manuscript report (`mkdir -p` first). Copy
+   `cite_check.py snapshot`'s `inputs_sha256:` line into frontmatter per Output (`inputs_sha256:
+   unknown` if Python or the snapshot failed — degraded check, §3.5, never copy an older digest).
+   After writing the report, run
+   `python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py check <report>` (and on
+   `scope: all` runs, `--has-current-all` confirms a current whole-manuscript citation audit is on
+   disk); a mismatch requires re-reading changed inputs and re-auditing, never merely refreshing
+   the digest.
 9. **Digest in chat.** Counts per check, worst findings first, tasks filed, the one
    next action.
 10. **Commit (conventions §1).** One commit — `tasks/cites_followups.md` — subject naming this
@@ -134,13 +180,17 @@ re-reading routes to `stage-refs-curator`.
 
 ## Output
 
-- `wkdrs/reports/CITES_<date>.md` — output-table row: Audit reports, producer `stage-cite-auditor`,
-  ephemeral, date in filename. Frontmatter `date:`, `scope:`; sections: `## Verdict` (keys
-  checked / undefined; assertions supported / unsupported / unverifiable; missing-citation and
-  hygiene counts), `## Keys` (undefined with locations; uncited entries), `## Assertions` —
+- `wkdrs/reports/CITES_<date>.md` (`scope: all`) or `wkdrs/reports/CITES_<date>_<scope-slug>.md`
+  (scoped run) — output-table row: Audit reports, producer `stage-cite-auditor`,
+  ephemeral, date in filename. Frontmatter `date:`, `scope:` (`all` for the whole manuscript,
+  otherwise the resolved section), `inputs_sha256:` (from `cite_check.py snapshot`, conventions
+  §8); sections: `## Verdict` (keys checked / undefined; assertions supported / unsupported /
+  unverifiable; missing-citation and hygiene counts; `import.sh --verify` state when imported
+  `mates/` notes were used), `## Keys` (undefined with locations; uncited entries),
+  `## Assertions` —
   `| Where | Assertion | Key | Note | Verdict |` (the Where cell adds the claim ID when a ledger
-  claim states the sentence; the Note cell names the file and, for a seeded note, its `depth:`, or for a native note read short
-  of the §8.7 floor, `read short of floor`),
+  claim states the sentence; the Note cell names the file, origin, and, for a seeded note, its
+  `depth:`, or for a native note read short of the §8.7 floor, `read short of floor`),
   failures first, `## Missing citations`,
   `## Bib hygiene` (entries quoted), `## Tasks filed`.
 - `tasks/cites_followups.md` — one checkbox per item Step 7 files, under a dated heading: the durable

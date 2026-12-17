@@ -22,7 +22,7 @@ Severity guide: verified prior work that anticipates the core contribution and i
 
 ## Perspective 2: Technical Soundness
 
-Mission: decide whether the method is correct and whether the mechanism claimed is the mechanism at work.
+Mission: decide whether the method is correct and whether the mechanism claimed is the mechanism at work. **Offline perspective:** do not run external searches; cite whitelist references only, and return any external reference check needed to settle a technical claim under `leads`.
 
 Question bank:
 - Are definitions and notation consistent from §1 to the appendix? Does any symbol silently change meaning?
@@ -52,7 +52,7 @@ Severity guide: a missing obviously-closest baseline (whitelist or verified only
 
 ## Perspective 4: Clarity & Presentation
 
-Mission: decide whether a competent reader gets the paper on one careful read.
+Mission: decide whether a competent reader gets the paper on one careful read. **Offline perspective:** do not run external searches; cite whitelist references only, and return any external check under `leads`.
 
 Question bank:
 - Can the method be reconstructed from the method section alone, without the appendix open in a second window?
@@ -86,11 +86,17 @@ Severity guide: this perspective produces at most 3 majors — the ones it would
 
 1. You may name a reference in your review only if one of these holds:
    - **Whitelist**: it appears in the paper's own bibliography — cite it exactly as the paper cites it, and mark it `whitelist`.
-   - **Verified**: you believe relevant work exists but cannot name it from the bibliography, so you search for it. Write `what_it_would_settle` into your return **before** you run the query — "if a paper before 2023 does X, the novelty claim falls" — then run it, cache the record under your own prefix, and report the record with its cache path. Your own reading of the hit is advisory: the chair opens that payload and applies your criterion itself, and a record that does not meet it becomes a direction under item 3. A lead you could not run comes back unsettled under `leads`, and the chair runs it. Before your first query, list every lead you will run, each with its `what_it_would_settle`, and run only those; a lead that occurs to you mid-search comes back unrun under `leads`, and the chair decides it.
+   - **Verified** (Perspectives 1, 3, and 5 only; Perspectives 2 and 4 run strictly offline and file unrun entries under `leads`): you believe relevant work exists but cannot name it from the bibliography, so you search for it. Write `what_it_would_settle` into your return **before** you run the query — "if a paper before 2023 does X, the novelty claim falls" — then run it via `curl`, save the raw HTTP response payload unedited under your own cache prefix, and report the record with its `cache_path`. Your own reading of the hit is advisory: the chair inspects that raw cached payload and applies your criterion itself, and a record that does not meet it becomes a direction under item 3. A lead you could not run comes back unsettled under `leads`, and the chair runs it. Before your first query, list every lead you will run, each with its `what_it_would_settle`, and run only those; a lead that occurs to you mid-search comes back unrun under `leads`, and the chair decides it.
 2. Never name a reference from memory. Your memory of a paper is a hypothesis, not a source; a plausible "(Author et al., year)" you cannot fetch is treated as nonexistent, and inventing one is the one unforgivable failure of this skill.
 3. What you cannot verify, phrase as a direction — "the authors should check whether prior work exists on X" — with no names attached.
-4. You search at the rate your brief gives you and no faster — a number of seconds between your own requests to a host, already multiplied by the most panelists the chair runs at once, so the panel together stays inside one polite rate. Log every query you run with its hit count, the ones that find nothing included: a failed search is evidence that the related-work landscape is thin there, and it only counts as evidence if it is written down. Cache every record under the prefix your brief names as your very next action, unedited — the fetch tool's response itself, never a record typed from a hit list or from memory; a record whose payload is not on disk is one the chair will strike.
-5. Confidential-submission mode (you will be told if it applies): a lead's query carries topic terms only — never the paper's title, author guesses, or verbatim sentences from the paper.
+4. **Endpoints, rate limits, and raw caching (Perspectives 1, 3, and 5).** Use these API endpoints directly via `curl` (never scrape Google Scholar):
+   - **DBLP** (1 req/s base): `https://dblp.org/search/publ/api?q=<query>&format=json&h=10`
+   - **Crossref** (3 req/s base): `https://api.crossref.org/works?query.bibliographic=<query>&rows=5` or `https://api.crossref.org/works/<doi>`
+   - **Semantic Scholar** (1 req/s base): `https://api.semanticscholar.org/graph/v1/paper/search?query=<query>&limit=10&fields=title,year,venue,authors,externalIds,citationCount`
+   - **arXiv** (1 req / 3 s base; pass `-L` to `curl`): `https://export.arxiv.org/api/query?search_query=all:<query>&max_results=10`
+
+   Search at the rate your brief gives you and no faster — the host's base interval multiplied by the most concurrent searching panelists the chair runs at once (at most 3), so the panel together stays inside one polite rate. Log every query you run with its hit count, the ones that find nothing included: a failed search is evidence that the related-work landscape is thin there, and it only counts as evidence if it is written down. Save every raw `curl` response body directly under the cache prefix your brief names as your very next action, unedited — never a hand-typed summary or web-search paraphrase; a record whose raw payload is not on disk is one the chair will re-verify or strike.
+5. Confidential-submission mode (ON by default when `anonymized: true`, `ANON=true`, `venue.yml` is unconfirmed or `anonymized:` is blank, or under `extern=` unless public; you will be told if it applies): a lead's query carries topic terms only — never the paper's title, author guesses, or verbatim sentences from the paper.
 
 ## Collector Contract (what every panelist returns)
 

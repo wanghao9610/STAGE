@@ -68,7 +68,7 @@ perspectives are not independent."
 type: peer_review
 target: <manus/main.tex | path>
 cycle: <venue>_<year>
-scale: <conference-6 | journal>
+scale: <conference-6 | journal>   # venue.yml scale: conference (or blank) -> conference-6
 mode: <panel | quick>
 generated: <YYYY-MM-DD>
 commit: <git log -1 sha, +dirty when manus/ had uncommitted edits>
@@ -87,21 +87,21 @@ model_trail:
 - <consolidated, with anchors and which perspectives raised each>
 
 ## Major Weaknesses
-1. <consolidated point> (<anchor>) — attacks <claim IDs or —>; raised by <perspectives>; fixable: <…>
+1. **W1:** <consolidated point> (<anchor>) — attacks <claim IDs or —>; raised by <perspectives>; fixable: <…>
 
 ## Minor Weaknesses
-- <batched, with anchors>
+- **M1:** <batched point> (<anchor>)
 
 ## Questions to the Authors
-1. <deduplicated, rebuttal-answerable>
+1. **Q1:** <deduplicated, rebuttal-answerable>
 
 ## Limitations & Ethics
 <What the paper itself acknowledges; anything the panel adds; "None found." if clean.>
 
 ## Concern Matrix
-| # | Concern | Nov | Snd | Exp | Clr | DA | Severity |
-|---|---------|-----|-----|-----|-----|----|----------|
-| 1 | <short name> | ✓ | ✓ | | | ✓ | major |
+| ID | Concern | Nov | Snd | Exp | Clr | DA | Severity |
+|----|---------|-----|-----|-----|-----|----|----------|
+| W1 | <short name> | ✓ | ✓ | | | ✓ | major |
 
 ## Recommendation
 **<score/tier>** · Confidence: <1–5, conference only>

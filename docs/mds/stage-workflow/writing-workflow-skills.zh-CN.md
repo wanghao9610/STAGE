@@ -80,7 +80,7 @@ Slash-only。通过一次访谈把一个新的或已有的论文仓库接进 STA
 
 ### stage-evid-curator
 
-证据关口。为 STAR 来源跑 `execs/scpts/import.sh`；把手工投放的文件登记到 `mates/manual/` 下，在 `mates/MANIFEST.md` 里写成 `manual` 条目，来源用自由文本写明（"results emailed by X, 2026-08-01"）；用 `import.sh --diff` 把过期问题浮出来。它绝不原地编辑证据内容——证据出了问题，要么在来源处修好再导入，要么就一直显形在那里。
+证据关口。为 STAR 来源跑 `execs/scpts/import.sh`（内容未变时保留原 `imported:` 日期）；把手工投放的文件登记到 `mates/manual/` 下，在 `mates/MANIFEST.md` 里写成 `manual` 条目，来源用自由文本写明（"results emailed by X, 2026-08-01"）；用 `import.sh --diff` 查上游过期，并用 `import.sh --verify` 做离线磁盘 SHA-256 完整性与未登记文件检查。它绝不原地编辑证据内容——证据出了问题，要么在来源处修好再导入，要么就一直显形在那里。
 
 ### stage-stry-coach
 
@@ -116,15 +116,15 @@ Slash-only。把定稿的故事变成论文的骨架：`notes/outline.md`，其�
 
 ### stage-clms-auditor
 
-数字审计。它从 `manus/tabs/`、`manus/figs/*.tex` 与 `manus/secs/` 里抽出每个数字，顺着 `% src:` 注释与记录表证据链接把每个数字追到一条带指纹的 `mates/` 条目，并为每个数字给出判定：matched、mismatched 或 unsourced。它据此翻转记录表状态（`verified` / `unsourced`），用 `import.sh --diff` 检查证据过期，写 `wkdrs/reports/CLAIMS_<date>.md`，并为每次失败开一条 `tasks/` 条目。报告的 `inputs_sha256:` 绑定手稿、记录表、提纲与已登记证据的内容；证据刷新后，即使主张仍为 `verified`，旧审计也会失效。数字动过就跑它——它很便宜，而且它就是最终论文的数字之所以可信的原因。
+数字审计。它从 `manus/main.tex`、`manus/tabs/`、`manus/figs/*.tex`、`manus/figs/srcs/`（`*.sources.md`、`*.py`、`*.tex`）与 `manus/secs/` 里抽出每个数字，顺着 `% src:` 注释与记录表证据链接把每个数字追到一条带指纹的 `mates/` 条目，并为每个数字给出判定：matched、mismatched 或 unsourced。它据此翻转记录表状态（`verified` / `unsourced`），用 `import.sh --diff` 检查上游过期并用 `import.sh --verify` 核验离线磁盘完整性，整篇审计写 `wkdrs/reports/CLAIMS_<date>.md`（局部审计写 `CLAIMS_<date>_<scope>.md`，不覆盖当天整篇报告），并为每次失败在 `tasks/claims_followups.md` 开一条结构化待办。报告的 `inputs_sha256:` 绑定手稿、记录表、提纲、接入记录与已登记证据的内容；证据刷新后，即使主张仍为 `verified`，旧审计也会失效。数字动过就跑它——它很便宜，而且它就是最终论文的数字之所以可信的原因。
 
 ### stage-cite-auditor
 
-引用这一侧的对应物：每个 `\cite` key 都必须能在 bib 里解析；手稿关于某个被引工作作出的每条断言，都必须能对着一份阅读笔记核查（`notes/refs/`，或 `mates/` 下导入的 refs）——核查不了的断言会被标出，绝不静默修改；一遍缺引用扫描覆盖那些明显需要支撑的说法；bib 字段过一遍卫生检查。写 `wkdrs/reports/CITES_<date>.md`，并为每处失败在 `tasks/cites_followups.md` 记一个复选框。它与 `stage-clms-auditor` 一起，从两端合上编造边界：我们自己的数字，以及我们关于别人的陈述。
+引用这一侧的对应物：借由 `cite_check.py`，每个 `\cite` key 都必须能在 bib 里解析；手稿关于某个被引工作作出的每条断言，都必须能对着一份阅读笔记核查（`notes/refs/`，或 `mates/MANIFEST.md` 已登记且经 `import.sh --verify` 核验的导入 refs）——核查不了的断言会被标出，绝不静默修改；一遍缺引用扫描覆盖那些明显需要支撑的说法；bib 字段过一遍卫生检查。整篇审计写 `wkdrs/reports/CITES_<date>.md`（局部审计写 `CITES_<date>_<scope>.md`）并带 `inputs_sha256:` 新鲜度指纹，为每处失败在 `tasks/cites_followups.md` 记一条结构化复选框。它与 `stage-clms-auditor` 一起，从两端合上编造边界：我们自己的数字，以及我们关于别人的陈述。
 
 ### stage-peer-reviewer
 
-一个模拟程序委员会。panel 模式派出五个视角——新颖性与相关工作、技术可靠性、实验严谨性与可复现性、清晰度与呈现、以及一个魔鬼代言人（构建最强的诚实拒稿理由，并裁定它能否熬过 rebuttal）——每个视角都带着问题清单、一份引用完整性约定（提到的引用要么在论文自己的 bib 白名单里，要么由一次记录在案的实时抓取核实过；记忆永远不是来源），以及运行目录下它自己要写的那一份评审文件，外加它的抓取缓存。评审员按规约 §6.9 自己跑检索——速率按同时在跑几个除过，每份抓回来的内容缓存在它自己的前缀下——并在跑查询之前就写下"什么样的命中能结算它"；它对自己那次命中的裁定只是参考，主席会打开缓存下来的记录、亲自套用那条判据，然后才允许点名一条引用，因为评审组正是那唯一一类主 agent 要重读、而不是拿它代替自己读的扇出（§6.6）。主席核验每一个锚点、综合出一份综合评审，并按锚定的评分档打分——按 `venue.yml` 的 `scale:` 取 6 分制会议刻度或期刊决定档——带硬性封顶（已核实、且未被讨论的前作已经做了核心贡献，分数封顶在 2）与一个诚实的置信度；`quick` 跑单遍版本。持久产物是 `cycls/<cycle>/reviews/SIM_REVIEW_<date>.md`，其中每条 weakness 点名它攻击的 claim ID——正是这一点让 `stage-resp-writer` 能把模拟评审与真实评审解析进同一本逐点记录表；各视角评审与引用审计住在本次运行的 `wkdrs/reports/` 目录。它绝不编辑手稿：它负责攻击，起草循环负责回答。
+一个模拟程序委员会。panel 模式派出五个视角——新颖性与相关工作、技术可靠性、实验严谨性与可复现性、清晰度与呈现、以及一个魔鬼代言人（构建最强的诚实拒稿理由，并裁定它能否熬过 rebuttal）——每个视角都带着问题清单、一份引用完整性约定（提到的引用要么在论文自己的 bib 白名单里，要么由一次记录在案的实时抓取核实过；记忆永远不是来源），以及运行目录下它自己要写的那一份评审文件，外加它的抓取缓存。只有视角 1、3、5 执行外部检索（视角 2 与 4 严格离线并在需要时写 `leads`），礼貌速率最多按三位并发检索员分摊；只要 `venue.yml` 未确认或 `anonymized:` 留空，以及 `anonymized: true`、`ANON=true` 或未公开的 `extern=`，保密模式默认开启；每位检索评审员在跑查询之前就写下"什么样的命中能结算它"并原样缓存 `curl` 响应，主席检查原始缓存并亲自套用判据后才允许点名一条引用（§6.6）。主席核验每一个锚点、综合出一份带显式 `W1`/`M1`/`Q1` 编号的综合评审，并按锚定的评分档打分——按 `venue.yml` 的 `scale:` 取 6 分制会议刻度（`conference` 映射到 `conference-6`）或期刊决定档——带硬性封顶（已核实、且未被讨论的前作已经做了核心贡献，分数封顶在 2）与一个诚实的置信度；`quick` 跑单遍版本。持久产物是 `cycls/<cycle>/reviews/SIM_REVIEW_<date>.md`，其中每条 weakness 点名它攻击的 claim ID——正是这一点让 `stage-resp-writer` 能把模拟评审与真实评审解析进同一本逐点记录表；各视角评审与引用审计住在本次运行的 `wkdrs/reports/` 目录。它绝不编辑手稿：它负责攻击，起草循环负责回答。
 
 其中的清晰度视角还会使用自然写作契约：宣传式过度宣称、模糊归因、术语轮换、各节重复模板、泛化结论和聊天机器人残留都作为带锚点的呈现问题报告，绝不被说成 AI 作者身份的证明。
 
@@ -132,19 +132,19 @@ Slash-only。把定稿的故事变成论文的骨架：`notes/outline.md`，其�
 
 ### stage-resp-writer
 
-Slash-only。把评审解析成一本逐点记录表——真实的 `received_*.md` 文件（由用户投放进 `cycls/<cycle>/reviews/`）和/或 `SIM_*` 文件——把每条评审意见映射到它攻击的主张与回答它的证据；在 venue 官方的 `response_limit` 之内起草回复；真实评审一到，回复只回答它们，模拟评审的意见点留在逐点记录表里备用；把每一条许下的改动记成 `tasks/<cycle>_promises.md` 里的 `- [ ]` 复选框；并把让步掉的主张在记录表里降级为 `weakened`，手稿仍在陈述的每一条再配一个复选框，要求按让步后的强度重述。写 `cycls/<cycle>/response/RESPONSE_<date>.md`。对评审人许下的承诺变成一条被跟踪的任务，而不是一个愿望。
+Slash-only。把评审解析成一本逐点记录表——真实的 `received_*.md` 文件（由用户投放进 `cycls/<cycle>/reviews/`）和/或 `SIM_*` 文件——把每条评审意见映射到它攻击的主张与回答它的证据；在 venue 官方的 `response_limit` 之内起草回复；真实评审一到，回复只回答它们，模拟评审的意见点留在逐点记录表里备用，并主动询问是否撤回尚未关闭的 `SIM-*` 准备项；真实评审的每一条承诺记入 `tasks/<cycle>_promises.md`（模拟评审准备项记入不阻断打包的 `tasks/<cycle>_sim_promises.md`）；把让步掉的主张在记录表里降级为 `weakened`（撤回该主张的最后一条让步时可经用户确认恢复为 `drafted`），手稿仍在陈述的每一条再配一个复选框，要求按让步后的强度重述。写 `cycls/<cycle>/response/RESPONSE_<date>.md`。对评审人许下的承诺变成一条被跟踪的任务，而不是一个愿望。
 
 ### stage-subm-packer
 
-Slash-only。预检与打包：`run.sh` 构建与 `lint.sh` 必须通过、venue 清单逐条走完、图表检查齐备，然后把包——PDF 与可直接投稿的源码——落到 `wkdrs/builds/` 下。完整性扫描还会列出每一条仍处在 `weakened` 的主张、最近一次数字审计没有核验过的每一条 `performance` 或 `factual` 主张——仍是 `drafted`，或虽是 `verified` 但没有输入指纹仍匹配的整篇审计——以及 `tasks/claims_followups.md` 与 `tasks/cites_followups.md` 里每一条未关闭的审计跟进项，这些都是软发现，作者可以记录在案后放行，SUBMISSION 记录连同放行一并列出它们；它们从不阻断打包，但一条已陈述的 `unsourced` 主张会阻断。它写 `cycls/<cycle>/SUBMISSION_<date>.md` 记录什么投到了哪里，并创建 git tag `freeze/<cycle>_<date>`——冻结 tag 唯一的出处（规约 §1）。它同样拒绝一个 `notes/adopt.md` 的 `backfilled:` 仍为空的被接入仓库——那是唯一一种 `lint.sh` 会在一堆追不到任何东西的数字之上读出"干净"的状态，标记计数在那里能证明的比它看上去的少（规约 §9a）。camera-ready 模式还会在 `tasks/<cycle>_promises.md` 仍有未勾选的框时拒绝打包，回应一封 response letter 的期刊修订稿的评审包也是如此：对评审人的承诺要在任何东西发出去之前兑现。
+Slash-only。预检与打包：`preflight.py gate`、`import.sh --verify`、`run.sh` 构建与 `lint.sh`（当 `venue.yml` 指定了模板包时使用 `--skip-page-limit`）必须通过，venue 模板转换及其 `page_limit_main` 硬关口先于交互式放行与 venue 清单核对运行，图表检查齐备，经 `preflight.py verify-pkg --compile` 独立编译验证的包——PDF 与可直接投稿的源码——落到 `wkdrs/builds/` 下。`tasks/claims_followups.md` 中未关闭的 `unsourced`、`mismatched` 与 `dead evidence link` 条目以及 `notes/claims.md` 中已陈述的 `unsourced` 主张硬阻断打包；完整性扫描列出仍处在 `weakened` 的主张、最近一次数字审计未核验的 `performance` 或 `factual` 主张、缺失或过期的整篇 `CLAIMS_*` / `CITES_*` 审计以及其余未关闭跟进项作为可记录放行的软发现，SUBMISSION 记录连同放行一并列出它们。它写 `cycls/<cycle>/SUBMISSION_<date>.md` 记录什么投到了哪里，并创建 git tag `freeze/<cycle>_<date>`——冻结 tag 唯一的出处（规约 §1）。它同样拒绝一个 `notes/adopt.md` 的 `backfilled:` 仍为空的被接入仓库（空待办的新建仓库标记 `backfilled: n/a` 直接通过）——那是唯一一种 `lint.sh` 会在一堆追不到任何东西的数字之上读出"干净"的状态（规约 §9a）。camera-ready 模式还会在 `tasks/<cycle>_promises.md` 仍有未勾选的框时拒绝打包，回应一封 response letter 的期刊修订稿的评审包也是如此：对评审人的承诺要在任何东西发出去之前兑现。
 
-论文取得 venue 自己的形状也在这里发生。`convert` 模式读用户提供的官方模板包——解包进 `cycls/<cycle>/template/`，与该周期的 `venue.yml` 并列，而 `template:` 指名的是模板包里那个 class——并在 `wkdrs/` 下生成一份能在 venue 的 class 下编译的独立副本：标题、作者与 abstract 用模板包自己的宏，`stys/stage.cls` 提供过而 venue class 没有的那一小撮由一个精简的 `compat.sty` 补上，`stys/stage.sty` 则逐字带过去——那一层本来就是为跨模板存活而建的。`manus/` 永不被编辑，也不往里新增任何东西——模板包待在 `lint.sh` 会扫 `\todo` 与身份泄漏的那棵树之外——而副本每次运行都从头重新生成，所以没有第二份真值源，也没有漂移。模板绝不去抓、也绝不凭记忆重建——管数字的那条边界同样管版式（规约 §9）。`convert` 刻意跳过所有冻结关口：把论文塞进页数上限要转很多次，而每一次都发生在手稿里还有 `\todo` 的时候。`page_limit_main` 量的是转换出的副本的页数，不是预印本构建的页数。转换替你做不了的事——被丢掉的 `\keywords`、需要拍板的附录顺序——会变成 `tasks/<cycle>_venue.md` 里的一行 `- [ ]`，各自点名由哪个 skill 来修。那份清单是被更新而不是被重新生成的，所以拍板过的条目不会再冒出来；而且与 `tasks/<cycle>_promises.md` 不同，它里面未勾选的框不阻断任何东西：那些是发现，不是对评审人的承诺。
+论文取得 venue 自己的形状也在这里发生。`convert` 模式读用户提供的官方模板包——解包进 `cycls/<cycle>/template/`，与该周期的 `venue.yml` 并列，而 `template:` 指名的是模板包里那个 class——并在 `wkdrs/` 下生成一份能在 `TEXINPUTS="" BSTINPUTS=""` 下独立编译的副本：模板包支持文件与精简的 `compat.sty` 放副本根目录，标题、作者与 abstract 用模板包自己的宏，`stys/stage.sty` 逐字带过去——那一层本来就是为跨模板存活而建的。`manus/` 永不被编辑，也不往里新增任何东西——模板包待在 `lint.sh` 会扫 `\todo` 与身份泄漏的那棵树之外——而副本每次运行都从头重新生成，所以没有第二份真值源，也没有漂移。模板绝不去抓、也绝不凭记忆重建——管数字的那条边界同样管版式（规约 §9）。`convert` 刻意跳过所有冻结关口：把论文塞进页数上限要转很多次，而每一次都发生在手稿里还有 `\todo` 的时候。`page_limit_main` 量的是转换出的副本的页数，不是预印本构建的页数。转换替你做不了的事——被丢掉的 `\keywords`、需要拍板的附录顺序——会变成 `tasks/<cycle>_venue.md` 里的一行 `- [ ]`，各自点名由哪个 skill 来修。那份清单是被更新而不是被重新生成的，所以拍板过的条目不会再冒出来；而且与 `tasks/<cycle>_promises.md` 不同，它里面未勾选的框不阻断任何东西：那些是发现，不是对评审人的承诺。
 
 ### stage-pstr-builder
 
-Slash-only。海报不是把论文重新灌进一张更大的纸——它是取舍，而做这个取舍就是这个 skill 的全部。`plan` 从 `notes/story.md` 的 pitch 提炼出一句核心结论，走一遍 `notes/claims.md` 取到达 `verified` 的行，提议出承载贡献的那几条，并把其余的记为可见的排除项，好让后来的运行不再翻已定的案；写任何东西之前由用户确认。`render` 把这份计划变成 `cycls/<cycle>/poster/poster.tex`——一个计划分区一个块，主张的措辞取自记录表那一行而不是重新论证一遍，图从 `manus/figs/srcs/` 原样引入——并编译进 `wkdrs/builds/poster/`。这里从不新画美术素材：一张在海报尺寸下失效的图，是给 `stage-figs-designer` 的发现。
+Slash-only。海报不是把论文重新灌进一张更大的纸——它是取舍，而做这个取舍就是这个 skill 的全部。`plan` 从 `notes/story.md` 的 pitch 提炼出一句核心结论，走一遍 `notes/claims.md` 取到达 `verified` 的行（以及所关联的 `performance` 主张全部达到 `verified` 的 `drafted` 态 `contribution` 行），提议出承载贡献的那几条，并把其余的记为可见的排除项，好让后来的运行不再翻已定的案；写任何东西之前由用户确认。`render` 把这份计划变成 `cycls/<cycle>/poster/poster.tex`——一个计划分区一个块，主张的措辞取自记录表那一行而不是重新论证一遍，图从 `manus/figs/srcs/` 原样引入（支持 `.pdf`/`.png`/`.jpg`/`.jpeg`/`.eps`）或原样复用 `manus/figs/` 的内联 TikZ——并编译进 `wkdrs/builds/poster_<cycle>/`。这里从不新画美术素材：一张在海报尺寸下失效的图，是给 `stage-figs-designer` 的发现。
 
-两条边界让它是一个 STAGE skill，而不是一个通用海报工具。数字带 `% src:` 注释指向带指纹的 `mates/` 证据，与表格行的做法完全一致；而手稿的第三种状态在这里不存在——`check` 遇到 `\todo` 就硬失败，因为标记是给没人印出来的草稿用的，而这张纸是要印的。可读性也是算术而不是观感：纸张尺寸是用户确认过、记在海报计划里的事实，所以有效字号按印刷尺寸折算，对着这个 skill 自带的 `references/poster-layout.md` 里的下限核对，并点名纸面上最小的那处文字连同其量出的字号。海报还是唯一不继承 `ANON` 的产物——它带作者名，因为你就站在它旁边；这也正是它放在 `cycls/` 而绝不放在 `manus/` 的原因，后者是 `lint.sh` 搜捕身份泄漏的那棵树。会议给了官方海报模板包就逐字节照抄且从不编辑；只给了尺寸，就用自带的 `tikzposter` 模板按该尺寸出图，而模板包绝不抓取、也绝不凭记忆重建（规约 §9）。
+两条边界让它是一个 STAGE skill，而不是一个通用海报工具。数字带 `% src:` 注释指向带指纹的 `mates/` 证据，与表格行的做法完全一致；而手稿的第三种状态在这里不存在——`check`（由 `poster_check.py`、`import.sh --verify` 与 `inputs.py check --has-current-all` 支撑）遇到 `\todo`、被篡改证据或过期的数字审计就硬失败，因为标记是给没人印出来的草稿用的，而这张纸是要印的。可读性也是算术而不是观感：纸张尺寸是用户确认过、记在海报计划里的事实，所以有效字号按印刷尺寸折算，对着这个 skill 自带的 `references/poster-layout.md` 里的下限核对，并点名纸面上最小的那处文字连同其量出的字号。海报还是唯一不继承 `ANON` 的产物——它带作者名，因为你就站在它旁边；这也正是它放在 `cycls/` 而绝不放在 `manus/` 的原因，后者是 `lint.sh` 搜捕身份泄漏的那棵树。会议给了官方海报模板包就逐字节照抄且从不编辑；只给了尺寸，就用自带的 `tikzposter` 模板按该尺寸出图（美制 `36 × 48` / `48 × 36` in 通过显式 `geometry` 覆写），而模板包绝不抓取、也绝不凭记忆重建（规约 §9）。
 
 ### stage-flow-status
 

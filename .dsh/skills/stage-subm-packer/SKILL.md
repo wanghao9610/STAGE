@@ -71,39 +71,43 @@ third-party file nobody here is allowed to edit.
    under `ANON=true` — block the pack and are never waived, argued down, or patched here. A
    `\todo` is §9a's marker for a number with no evidence; packing it would ship the third state
    that must not exist. Only the page gate moves, and it stays hard: in a pack run whose
-   `template:` names a kit, lint measures the preprint rather than what ships, so a lint run whose
-   only hard failure is the page count is recorded and passes here, and step 7's count of the
-   venue copy is the gate (Principle 8).
+   `template:` names a kit (non-empty and not `arxiv`), Step 4 runs
+   `lint.sh --no-build --skip-page-limit` so lint skips the preprint page count cleanly, and
+   Step 5's count of the converted venue copy is the hard gate (Principle 8).
 2. **A freeze tag tells the truth or it lies forever.** `freeze/<cycle>_<date>` is created only
    on a clean tree: uncommitted changes under `manus/`, `mates/`, `notes/`, or `cycls/`, or in
-   `tasks/<cycle>_promises.md`, stop the run before the gates — those commits belong to the
-   runs that made the edits (§1), and a `mates/` change is the user's to commit, since
-   `stage-evid-curator` never does. An existing tag is never moved or deleted; when today's name
-   is already taken, say so and stop. This is the only skill in the roster allowed to create a
-   tag, and it creates at most one per pack (step 9).
+   `tasks/<cycle>_promises.md`, `tasks/claims_followups.md`, `tasks/cites_followups.md`, or
+   `tasks/<cycle>_venue.md`, stop the run before the gates (Step 2 ignores only an untracked
+   today's `cycls/<cycle>/SUBMISSION_<date>.md` left by a prior declined freeze) — those commits
+   belong to the runs that made the edits (§1), and a `mates/` change is the user's to commit,
+   since `stage-evid-curator` never does. An existing tag is never moved or deleted; when today's
+   name is already taken, say so and stop. This is the only skill in the roster allowed to create
+   a tag, and it creates at most one per pack (Step 9).
 3. **Venue facts are user-confirmed or absent.** Page limits, deadlines, checklist family, and
    anonymization come from `cycls/<cycle>/venue.yml` and bind only when its `confirmed:` is set
    and the value is filled (§9c). An unconfirmed profile, or a blank value the pack needs, stops
-   the run — route to stage-stry-coach; never fill in a limit from memory to keep the pack moving.
+   the run — route to `stage-stry-coach`; never fill in a limit from memory to keep the pack moving.
 4. **Camera-ready honors every promise.** In `camera` mode, and in a review pack when `venue.yml`
    has `response_type: response-letter` and `cycls/<cycle>/response/` holds a `RESPONSE_*` whose
    `sources:` names a `received_*` review (that pack is the revision the letter describes), any
    unchecked `- [ ]` in `tasks/<cycle>_promises.md` refuses the pack: each box is a change
    promised to a reviewer in writing, and a camera-ready that silently drops one is a broken
-   commitment. List the open boxes with the skill that closes each; never check a box yourself.
+   commitment. (Simulated-review prep in `tasks/<cycle>_sim_promises.md` is non-blocking.) List
+   the open boxes with the skill that closes each; never check a box yourself.
 5. **Soft findings are waived only on the record.** Outline rows short of `polished` (Sections) or
    `final` (Figures, Tables), evidence drift from `import.sh --diff`, a claim the latest audit did
-   not verify, an open audit follow-up other than a naked number (step 4) — present the list,
-   ask, and write the user's waivers into the SUBMISSION record. A waiver that is not recorded
-   did not happen.
+   not verify, a missing or stale whole-manuscript `CLAIMS_*` or `CITES_*` audit, or an open audit
+   follow-up other than an `unsourced`, `mismatched`, or `dead evidence link` finding (Step 4) —
+   present the list, ask, and write the user's waivers into the SUBMISSION record. A waiver that
+   is not recorded did not happen.
 6. **The package leaks nothing.** The bundle holds what compiles the paper — sources, figures,
    styles, bibliography — and nothing else: no `mates/`, no `notes/`, no `tasks/`, no `.env`;
    under an anonymized cycle, nothing lint's anon families flag. `wkdrs/` is never committed
    (§1); the durable record is the SUBMISSION file and the tag. Editable figure sources stay
-   home too: from `manus/figs/srcs/` ships only each graphic a shipped figure file's
-   `\includegraphics` names — never a `.pptx`, plotting script, `.drawio` file, `.sources.md`,
-   `.render.yml`, or `.assets/` directory, which carry paths, usernames, and machine names that
-   the rendered graphic does not.
+   home too: from `manus/figs/srcs/` ships only each graphic referenced by `\includegraphics` in
+   `manus/` (`main.tex`, `secs/`, `tabs/`, `figs/*.tex`) — never a `.pptx`, plotting script,
+   `.drawio` file, `.sources.md`, `.render.yml`, or `.assets/` directory, which carry paths,
+   usernames, and machine names that the rendered graphic does not.
 7. **The venue template is supplied, never synthesized.** A venue's class, style, and `.bst`
    files come from an official kit the user hands over, are copied byte-for-byte, and are never
    edited — not to fix a compile error, not to shave a margin. Never fetch a kit, never rebuild
@@ -118,127 +122,115 @@ third-party file nobody here is allowed to edit.
    preprint build's, is what `page_limit_main` means: `lint.sh` measures a different document in
    a different class, which is a drafting proxy and not the answer.
 
-9. **Fan out the sweeps, never the gates (§6).** Step 5's completeness sweep splits by its own
+9. **Fan out the sweeps, never the gates (§6).** Step 6's completeness sweep splits by its own
    checks once the ledger holds more than 6 stated claims (below that the main agent reads them
    itself) — one delegate for the outline's three tables, one for the rendered figure graphics
-   against their sources in `figs/srcs/` and `mates/MANIFEST.md`, one for the claim ledger with its audit coverage and input fingerprints —
-   each returning its own shortfalls as findings and nothing else; `import.sh --diff` and the
-   audit follow-up lists are one script call and one read the main agent does itself, and the
-   promises file is step 3's gate, not a sweep; Step 6's checklist walk is one delegate per
-   checklist item once the list carries more
-   than 6. The hard gates never
-   split and never delegate: `execs/run.sh`, `execs/scpts/lint.sh`,
-   and the tree check are single script calls whose exit codes the main agent reads itself (§6.3).
-   Neither does anything from Step 8 on — the package, the record, the commit, and the freeze tag
-   stay with the main agent (§6.4–§6.5).
+   against their sources in `figs/srcs/` and `mates/MANIFEST.md`, one for the claim ledger with
+   its audit coverage — each returning its own shortfalls as findings and nothing else;
+   `import.sh --diff`, `inputs.py check --has-current-all`, `cite_check.py check --has-current-all`,
+   and the audit follow-up lists are single script calls and reads the main agent runs itself, and
+   the promises file is Step 3's gate, not a sweep. Step 7's checklist walk batches items into
+   3–4 thematic groups (one delegate per group, never one delegate per single item) once the list
+   carries more than 6 items. The hard gates never split and never delegate: `preflight.py`,
+   `import.sh --verify`, `execs/run.sh`, `execs/scpts/lint.sh`, and Step 5's venue conversion and
+   page-limit check stay with the main agent (§6.3). Neither does anything from Step 8 on — the
+   package, `verify-pkg`, the record, the commit, and the freeze tag stay with the main agent
+   (§6.4–§6.5).
 
 ## Workflow
 
-1. **Load and resolve.** Read the conventions in full. Resolve the mode from the argument and the
-   active cycle per §5; read `cycls/<cycle>/venue.yml` and stop unless `confirmed:` is set and
+1. **Load and resolve.** Read the conventions in full. Resolve the mode (`review`, `camera`, or
+   `convert`) from the argument and the active cycle per §5. **Reject `kit=<path>` without
+   `convert` right here**: if `kit=<path>` is passed without `convert`, stop immediately and warn
+   rather than ignoring it silently, routing to `stage-subm-packer convert kit=<path>`. Read
+   `cycls/<cycle>/venue.yml` and, for `review` / `camera`, stop unless `confirmed:` is set and
    `page_limit_main`, `anonymized:`, and `checklist:` are filled. Stop, naming the `.env` `ANON`
    line to set before rerunning, when `ANON` does not fit the mode: a review pack needs it equal
    to `anonymized:`, and a camera pack needs `ANON=false` whatever `anonymized:` says, since that
    field records the venue's review rule and stays set. In a pack run whose `template:` names a
-   kit, stop here too when `cycls/<cycle>/template/` is missing — route to
-   `stage-subm-packer convert kit=<path>` — or when `bash execs/run.sh --help` does not list
-   `--main` — route to `bash execs/update.sh`.
-   **`convert` runs step 7 and nothing else** — no tree check, no promise gate, no build or lint
-   gate, no sweep, no checklist, no package, no freeze commit, no tag — its own commit is step
-   7's. That is deliberate: fitting a
-   paper into a venue's page limit takes many conversions, and every one of them happens while
-   `\todo` markers are still in the manuscript and `lint.sh` is still red. A conversion that only
-   ran on a submittable paper could never be used to make one submittable. `convert` also relaxes
-   the `venue.yml` stop to a warning — it reports the page count either way and says when the
-   limit is unconfirmed or blank (§9c: an unconfirmed limit binds nothing).
-2. **Tree check.** Stop on uncommitted changes under `manus/`, `mates/`, `notes/`, or `cycls/`,
-   or in `tasks/<cycle>_promises.md` (Principle 2). Stop when tag `freeze/<cycle>_<date>` already
-   exists.
-3. **Promise gate (`camera`, or a response-letter revision's review pack per Principle 4).** Scan
-   `tasks/<cycle>_promises.md` for `- [ ]`. Any hit → refuse: quote each open promise with the
-   skill that closes it. A missing promises file beside a `RESPONSE_*` whose `sources:` names a
-   `received_*` review is an inconsistency — flag it and ask before treating it as "no promises
-   made". `camera` also refuses a `manus/main.tex` that still carries the shipped
-   `\title{Untitled STAGE Manuscript}` (route to `stage-outl-planner`), the placeholder
-   `\author{Anonymous Authors}`, or the `anon` class option — the last two are the author's own
-   edits, named by line — and asks once whether the acknowledgments an anonymized draft left out
-   are restored.
-4. **Hard gates.** One is cheaper than the scripts and runs first: a `notes/adopt.md` whose
-   `backfilled:` is empty. That is the adopted-draft state in which the manuscript's pre-existing
-   numbers trace to nothing while `lint.sh` — which counts markers, and they carry none — reports
-   clean (conventions §9a, §8.9). The marker count proves less than it appears to, so refuse and
-   route to `stage-clms-auditor` to work the backlog down and set the field. A repository with no
-   `notes/adopt.md` never started from a draft and skips this gate.
-   Then compare `shasum -a 256` (or `sha256sum`) of every file `mates/MANIFEST.md` lists with its
-   entry's `sha256:`: a mismatch is tampered evidence (§8.2, §9d), which refuses the pack and
-   routes to `stage-evid-curator check` — never a waivable soft finding (§9e). An `n/a` checksum,
-   or a host with neither tool, is a degraded check (§3.5), named in the SUBMISSION record.
-   Then run `execs/run.sh` (record the PDF path and page count), then
-   `execs/scpts/lint.sh --no-build`. Any hard failure stops the run and routes: `\todo` → the
-   number's owner (stage-sect-drafter, stage-tabs-builder, or stage-figs-designer; stage-clms-auditor when
-   unclear); undefined citations → stage-cite-auditor or stage-refs-curator; undefined
-   references → the owner of the Tables or Figures row the label names (stage-tabs-builder or
-   stage-figs-designer, with the row named) while its file is missing, else stage-sect-drafter;
-   over the page limit → stage-copy-editor; identity leak → name the file and line. Lint's page
-   count is the preprint build's: in a pack run whose `template:` names a kit, an over-limit
-   count there is recorded and the run goes on, because step 7 re-checks it in the venue's own
-   format and that is the count the limit means (Principle 8); with no kit the preprint is what
-   ships, and lint's count is the gate.
-   Then read `notes/claims.md`: a claim with a non-empty `Stated in` at `unsourced` is a hard
-   failure too — lint has just shown no `\todo{` remains, so the row is a stale ledger or a marker
-   deleted with its value kept (§9a, §9e); stop and route to `stage-clms-auditor`.
-   So is an open `- [ ]` in `tasks/claims_followups.md` whose verdict is `unsourced`: a naked
-   number in a sentence that states no ledger claim, or under a `weakened` or `dropped` row, has
-   no `unsourced` row to show it, and no waiver ships it (§9e); stop and route to the owner the
-   box names — a box whose number already traces or carries its `\todo` closes on a
-   `stage-clms-auditor` re-run.
-5. **Completeness sweep.** Check (split per Principle 9): outline Sections rows at `polished`,
-   Figures and Tables rows at `final`; every rendered graphic a figure file `manus/figs/*.tex`
-   includes from `figs/srcs/` has a source there or a `mates/MANIFEST.md` entry; no claim stated in the manuscript sits at **`weakened` or
-   `dropped`** in `notes/claims.md` — `weakened` means a response conceded it in writing, so a
-   manuscript still asserting it ships a claim its own authors have withdrawn, which reads worse
-   to a reviewer than the original overclaim, and a `dropped` row is read in the files its
-   `Stated in` names, since only a confirmed `stage-sect-drafter` removal trims it; no
-   `performance` or `factual` claim stated in the manuscript sits at `drafted`, which means the
-   latest claims audit did not verify it (`contribution` rows are outside this check: each
-   measurable promise in one is a `performance` row of its own). The completeness sweep needs
-   a current whole-manuscript audit even when no row is `verified`; a stored status alone cannot
-   establish that today's paper and evidence were checked.
-   Run `python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check`
-   once and require a `current` `scope: all` `CLAIMS_*` report, as stage-flow-status does.
-   A section or claim audit cannot replace it: checking one claim does not check other claims
-   sharing its files. Dates never establish freshness, including two runs on the same day.
-   Missing reports, legacy reports without `inputs_sha256:`, or an unavailable checker are
-   unknown freshness and are listed, never assumed current; older stale reports do not
-   disqualify a current whole-manuscript one. A fingerprint proves unchanged inputs, not a
-   passing verdict, so still read that report's claim findings;
-   no open `- [ ]` is left in `tasks/claims_followups.md` or `tasks/cites_followups.md` beyond
-   the `unsourced` ones step 4 refuses — each is listed with the owner it names;
-   `import.sh --diff` reports no drift (skip with a note when `STAR_HOME` is
-   unset). Each miss is a soft finding: present the list with a recommendation and ask via
-   ask_user_question — proceed with named waivers, or abort — recording waivers per Principle 5.
-   Claims the latest audit did not verify route to `stage-clms-auditor` and are listed by ID with
-   their waivers in the SUBMISSION record, and in the reply whether the author waives or aborts;
-   they never block the pack. A `factual` row about a cited work is handed by the claims audit to
-   `stage-cite-auditor`, which never flips a status, so it can stay `drafted` and return at every
-   pack until waived — route it there and say so beside it.
-6. **Checklist walk.** Per `venue.yml` `checklist:` — `none` skips; otherwise take the items from
-   the checklist file the registered kit ships under `cycls/<cycle>/template/`, or, when it ships
-   none, from the user, each entered only as the user confirms it (a mandatory confirmation point,
-   §7.7, §9c) and never from memory of the family; walk them, asking the user for any fact the
-   repo cannot answer (§9c: answers are the user's, never invented), and record the item list and
-   pass / fail / waived per item.
-7. **Convert.** Only when `venue.yml`'s `template:` names a kit — absent, empty, or `arxiv` means
-   the paper ships in its preprint form and this step says so and does nothing. Otherwise follow
-   `references/venue-convert.md`: resolve or register the kit into `cycls/<cycle>/template/`, read
-   the kit's own example `.tex` and class files for the macros it wants, scaffold the copy,
-   generate `compat.sty` and `main.tex`, and build the copy with
-   `execs/run.sh --main <copy>/main.tex` (a pack run adds
-   `--outdir wkdrs/builds/<cycle>_<date>_check/`, so no build product lands in the package). The
-   copy goes to `wkdrs/builds/<cycle>_<template>_<date>/` in `convert` mode and becomes the
-   package's source directory in a pack run. Compare the copy's content page count — counted as
-   `references/venue-convert.md` §6 says, the way `lint.sh` counts the preprint — against
-   `page_limit_main`: over the limit is a hard block in a pack run, routed to
+   kit (non-empty and not `arxiv`), stop here too when `cycls/<cycle>/template/` is missing —
+   route to `stage-subm-packer convert kit=<path>` — or when `bash execs/run.sh --help` does not
+   list `--main` — route to `bash execs/update.sh`.
+   **`convert` runs Step 5 and nothing else** — no tree check, no promise gate, no build or lint
+   gate, no sweep, no checklist, no package, no freeze commit, no tag — its own commit is Step
+   5's. That is deliberate: fitting a paper into a venue's page limit takes many conversions, and
+   every one of them happens while `\todo` markers are still in the manuscript and `lint.sh` is
+   still red. A conversion that only ran on a submittable paper could never be used to make one
+   submittable. `convert` also relaxes the `venue.yml` stop to a warning — it reports the page
+   count either way and says when the limit is unconfirmed or blank (§9c: an unconfirmed limit
+   binds nothing).
+2. **Tree check & preflight gate.** Run
+   `python3 .agents/skills/stage-subm-packer/scripts/preflight.py gate --mode <review|camera> --cycle <cycle>`
+   (bash) from the paper root. It deterministically checks git tree cleanliness across `manus/`,
+   `mates/`, `notes/`, `cycls/`, `tasks/<cycle>_promises.md`, `tasks/claims_followups.md`,
+   `tasks/cites_followups.md`, and `tasks/<cycle>_venue.md`, freeze tag `freeze/<cycle>_<date>`
+   availability, `venue.yml` confirmation and fields, `.env` `ANON` and `camera` placeholders,
+   `notes/adopt.md` `backfilled:`, `mates/MANIFEST.md` SHA-256 integrity, open promises,
+   `notes/claims.md` statuses, and open follow-up boxes.
+   Stop on any `[dirty-tree]` or `[freeze-tag-exists]` blocker (Principle 2), with **one**
+   exception: if `[dirty-tree]` names **only** an untracked today's
+   `cycls/<cycle>/SUBMISSION_<date>.md` left from an earlier declined-freeze run (`packed, not
+   frozen`), ignore that single file and continue; any other dirty or untracked guarded path
+   (including `tasks/*_followups.md` and `tasks/<cycle>_venue.md`) still stops the run.
+3. **Promise gate (`camera`, or a response-letter revision's review pack per Principle 4).**
+   Act on Step 2's `preflight.py gate` `[open-promise]` and `[promises-missing]` findings over
+   `tasks/<cycle>_promises.md`: any unchecked `- [ ]` refuses the pack (quote each open promise
+   with the skill that closes it). A missing promises file beside a `RESPONSE_*` whose `sources:`
+   names a `received_*` review is an inconsistency — flag it and ask before treating it as "no
+   promises made". `camera` also acts on `[camera-placeholder]` and `[camera-anon-option]`
+   (`manus/main.tex` still carrying `\title{Untitled STAGE Manuscript}` → `stage-outl-planner`,
+   placeholder `\author{Anonymous Authors}`, or `anon` class option → author edit, named by line)
+   and asks once whether the acknowledgments an anonymized draft left out are restored.
+4. **Hard gates.** All non-interactive hard checks run before Step 5 and before any interactive
+   waivers or checklist questions:
+   - **Adoption backlog (`notes/adopt.md`).** From `preflight.py gate`: an empty `backfilled:`
+     refuses the pack and routes to `stage-clms-auditor` (conventions §9a, §8.9). A repository
+     with no `notes/adopt.md`, OR a `notes/adopt.md` carrying `backfilled: n/a` (empty greenfield
+     backlog) or a date, passes this gate.
+   - **Evidence integrity (`mates/MANIFEST.md`).** Run `bash execs/scpts/import.sh --verify`
+     (bash) alongside `preflight.py gate` for offline SHA-256 verification and unregistered-file
+     coverage across all `star` and `manual` entries. Any `tampered` or `missing` file refuses
+     the pack and routes to `stage-evid-curator check` — never a waivable soft finding (§8.2,
+     §9d, §9e); an `unchecked` (`n/a` checksum) entry or exit 1 is a degraded check (§3.5), named
+     in the SUBMISSION record.
+   - **Build and lint.** Run `bash execs/run.sh` (record the PDF path and page count), then:
+     - When `venue.yml`'s `template:` names a kit (non-empty and not `arxiv`), run
+       `bash execs/scpts/lint.sh --no-build --skip-page-limit` (Step 5 carries the venue page
+       gate).
+     - Otherwise (`template:` absent, empty, or `arxiv`), run `bash execs/scpts/lint.sh --no-build`
+       (the preprint page count IS the hard gate).
+     Any hard failure stops the run and routes: `\todo` → the number's owner (`stage-sect-drafter`,
+     `stage-tabs-builder`, or `stage-figs-designer`; `stage-clms-auditor` when unclear); undefined
+     citations → `stage-cite-auditor` or `stage-refs-curator`; undefined references → the owner of
+     the Tables or Figures row the label names while its file is missing, else `stage-sect-drafter`;
+     over `page_limit_main` → `stage-copy-editor`; identity leak → name the file and line.
+   - **Claims ledger and audit hard blockers.** From `preflight.py gate` and direct inspection of
+     `notes/claims.md` and `tasks/claims_followups.md`:
+     - Any claim with a non-empty `Stated in` at `unsourced` refuses the pack → route to
+       `stage-clms-auditor` (§9a, §9e).
+     - Any open `- [ ]` box in `tasks/claims_followups.md` whose verdict is **`unsourced`**,
+       **`mismatched`**, or **`dead evidence link`** refuses the pack — even where `preflight.py
+       gate` reports `[claims-followup-mismatched]` or `[claims-followup]` under Soft Findings,
+       proven-wrong numbers and broken evidence links are NEVER waived as soft findings (§9e).
+       Stop and route to the owner named in the box; a resolved box closes on a
+       `stage-clms-auditor` re-run.
+5. **Convert & venue page-limit gate.** Run this step **before** interactive Step 6 waivers and
+   Step 7 checklist Q&A so an over-limit or failing venue conversion stops early without wasting
+   checklist time. Only when `venue.yml`'s `template:` names a kit (absent, empty, or `arxiv`
+   means the paper ships in its preprint form and this step says so and does nothing). Otherwise
+   follow `references/venue-convert.md`: resolve or register the kit into
+   `cycls/<cycle>/template/`, run
+   `python3 .agents/skills/stage-subm-packer/scripts/preflight.py convert-scan` (bash) to scan
+   all `manus/*.tex` files for needed `compat.sty` packages, `stage.cls`-only commands, and every
+   referenced `figs/srcs/` graphic, read the kit's example `.tex` and class files, scaffold the
+   copy (placing kit `.cls`/`.sty`/`.bst`/support files and `compat.sty` at `<copy>/` root for
+   clean standalone compilation), generate `compat.sty` and `main.tex`, and build the copy with
+   `bash execs/run.sh --main <copy>/main.tex` (a pack run writes the copy directly to
+   `wkdrs/builds/<cycle>_<date>/source/` and passes
+   `--outdir wkdrs/builds/<cycle>_<date>_check/`, so no build product lands inside the package;
+   `convert` mode writes to `wkdrs/builds/<cycle>_<template>_<date>/`). Compare the copy's
+   content page count — counted as `references/venue-convert.md` §6 says, matching `lint.sh` —
+   against `page_limit_main`: over the limit is a **hard block** in a pack run, routed to
    `stage-copy-editor`, and a reported number in `convert`. Report what was mapped, what was
    dropped for having no venue equivalent, and what needs a human — never drop content to make
    the copy compile.
@@ -250,24 +242,79 @@ third-party file nobody here is allowed to edit.
    what the user already settled. These are findings, not promises — an open box never blocks a
    pack, because refusing to ship over "`\paperdate` was dropped" teaches the author to ignore
    the gate that matters.
-   **Only `convert` writes that file**, and only `convert` registers a kit: when `kit=<path>` is
-   passed without `convert`, stop and warn rather than ignoring it silently, and point to
-   `stage-subm-packer convert kit=<path>`. `convert` offers one commit for what it wrote outside `wkdrs/` — the kit
-   when it registered one, plus `tasks/<cycle>_venue.md` — subject
-   `stage-subm-packer: convert <cycle> <template>` (§1). A pack run reads the list, reports its
-   open items, and records this run's conversion findings in the SUBMISSION record instead; it
-   writes no task file, because a file written after step 2's tree check would leave the freeze
-   tag sitting on a tree that is no longer clean.
-8. **Package.** Assemble `wkdrs/builds/<cycle>_<date>/`: the source directory — step 7's
-   converted copy when the cycle has a template, otherwise the arXiv-ready form: `main.tex`,
-   `secs/`, `tabs/`, `figs/*.tex` with the `figs/srcs/` graphics they include (Principle 6), the
-   needed `stys/`, and `bibs/reference.bib` plus the build's
-   `.bbl` — then rebuild it with
-   `bash execs/run.sh --main <source>/main.tex --outdir wkdrs/builds/<cycle>_<date>_check/`: a
-   bundle that does not compile is not a package. That build's PDF goes into the package beside
-   the source (review or camera per mode). List the package tree in the SUBMISSION record, and
-   stop on a `.build/`, `*.aux`, `*.log`, or `*.fls` in it, or a `/Users/` or `/home/` path in a
-   shipped text file.
+   **Only `convert` writes `tasks/<cycle>_venue.md`**, and only `convert` registers a kit (Step 1
+   already rejected `kit=<path>` without `convert`). `convert` offers one commit for what it wrote
+   outside `wkdrs/` — the kit when it registered one, plus `tasks/<cycle>_venue.md` — subject
+   `stage-subm-packer: convert <cycle> <template>` (§1), and ends here. A pack run reads
+   `tasks/<cycle>_venue.md`, reports its open items, and records this run's conversion findings in
+   the SUBMISSION record instead; it writes no task file, because a file written after Step 2's
+   tree check would leave the freeze tag sitting on a tree that is no longer clean.
+6. **Completeness sweep.** Check (split per Principle 9):
+   - Outline Sections rows at `polished`, Figures and Tables rows at `final`; every rendered
+     graphic referenced by `\includegraphics` in `manus/` has a source in `figs/srcs/` or a
+     `mates/MANIFEST.md` entry.
+   - Claims ledger (`notes/claims.md` / `preflight.py gate` soft findings): no stated claim sits
+     at **`weakened` or `dropped`**, and no stated `performance` or `factual` claim sits at
+     `drafted` (`contribution` rows are outside this check: each measurable promise in one is a
+     `performance` row of its own).
+   - **Whole-manuscript claims audit freshness**: run
+     `python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check --has-current-all` (bash)
+     and require a `current` `scope: all` `CLAIMS_*` report (even when no row is `verified`; a
+     scoped audit cannot replace it; dates never establish freshness; missing/legacy/unavailable
+     is `unknown`, never current; still read that report's findings).
+   - **Whole-manuscript citation audit freshness**: run
+     `python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py check --has-current-all`
+     (bash) and require a `current` `scope: all` `CITES_*` report (missing, stale, scoped-only,
+     or `unknown` is a soft finding routed to `stage-cite-auditor`).
+   - Remaining non-blocking open `- [ ]` boxes in `tasks/claims_followups.md` (beyond the
+     `unsourced`, `mismatched`, and `dead evidence link` boxes Step 4 already refused) and open
+     boxes in `tasks/cites_followups.md` — each listed with the owner it names.
+   - **Upstream evidence staleness**: whenever `mates/MANIFEST.md` has **any** `source-type: star`
+     entries (not only when `STAR_HOME` is set in `.env` — `import.sh --diff` checks every
+     recorded `star` slug against its recorded source!), run `bash execs/scpts/import.sh --diff`
+     (bash) and report any drift or unreachable source (`exit 1` when source is unreachable is
+     reported as unknown/degraded, never silently skipped; skip with a note only when
+     `MANIFEST.md` has zero `source-type: star` entries).
+   Each miss is a soft finding: present the list with a recommendation and ask via your question
+   tool — proceed with named waivers, or abort — recording waivers per Principle 5. Claims the
+   latest audit did not verify route to `stage-clms-auditor` and are listed by ID with their
+   waivers in the SUBMISSION record, and in the reply whether the author waives or aborts; they
+   never block the pack. A `factual` row about a cited work is handed by the claims audit to
+   `stage-cite-auditor`, which never flips a status, so it can stay `drafted` and return at every
+   pack until waived — route it there and say so beside it.
+7. **Checklist walk.** Per `venue.yml` `checklist:` — `none` skips; otherwise take the items from
+   the checklist file the registered kit ships under `cycls/<cycle>/template/`, or, when it ships
+   none, from the user, each entered only as the user confirms it (a mandatory confirmation point,
+   §7.7, §9c) and never from memory of the family; walk them (when `> 6` items, batch repo-checkable
+   items into 3–4 thematic groups for Principle 9 fan-out rather than 1 delegate per item), asking
+   the user for any fact the repo cannot answer (§9c: answers are the user's, never invented), and
+   record the item list and pass / fail / waived per item.
+8. **Package.** Assemble `wkdrs/builds/<cycle>_<date>/`:
+   - **Converted copy (`template:` names a kit):** Step 5 already scaffolded
+     `wkdrs/builds/<cycle>_<date>/source/` and built it into
+     `wkdrs/builds/<cycle>_<date>_check/` — do **not** run a redundant second build of
+     `<source>/main.tex`! Copy `wkdrs/builds/<cycle>_<date>_check/main.bbl` to
+     `<source>/main.bbl` (when BibTeX produced one) so portal/arXiv source uploads have the
+     matching precompiled bibliography, and copy `wkdrs/builds/<cycle>_<date>_check/main.pdf` into
+     `wkdrs/builds/<cycle>_<date>/` beside `source/` (review or camera per mode).
+   - **Preprint / arXiv (`template:` absent, empty, or `arxiv`):** assemble
+     `wkdrs/builds/<cycle>_<date>/source/` with `main.tex`, `secs/`, `tabs/`, `figs/*.tex` plus
+     only the `figs/srcs/` graphics reported by `preflight.py convert-scan` (Principle 6),
+     `stys/stage.cls`, `stys/stage.sty`, `stys/stage.bst` AND a copy of `stage.bst` at
+     `<source>/stage.bst` (so `\bibliographystyle{stage}` resolves cleanly under empty
+     `BSTINPUTS=""`), `bibs/reference.bib`, and `wkdrs/builds/main.bbl` copied to
+     `<source>/main.bbl` (when present); copy `wkdrs/builds/main.pdf` beside `source/`.
+   - **Verify the assembled package.** Run
+     `python3 .agents/skills/stage-subm-packer/scripts/preflight.py verify-pkg wkdrs/builds/<cycle>_<date>/source [--anon] --compile`
+     (shell, passing `--anon` whenever `ANON=true` / anonymous review pack). `verify-pkg` blocks
+     forbidden build/source files (`.build/`, `.aux`, `.log`, `.fls`, `.pptx`, `.py`, `.drawio`,
+     `.sources.md`, `.render.yml`, `.assets/`, `mates/`, `notes/`, `tasks/`, `.env`), `/Users/` or
+     `/home/` path leaks, typeset anonymity leaks, and verifies clean standalone compilation in a
+     temp copy with `TEXINPUTS="" BSTINPUTS=""` (proving arXiv/portal self-containment without
+     polluting `source/`!). Any violation (exit 2) stops the pack. Surface any `--anon` comment
+     warnings (`[anon-comment]` for commented-out identity lines, `[anon-src-comment]` for
+     `% src: mates/...` lines in shipped `.tex`) so the user can decide whether to strip comments
+     in the shipped copy before upload. List the package tree in the SUBMISSION record.
 9. **Record, commit, tag.** Write `cycls/<cycle>/SUBMISSION_<date>.md` (shape below; real date
    per §4), quote it (§7.12), and ask once, at every involve level — the freeze is the decision
    this slash-only skill exists for (§7.7, §11.1) — whether to commit it and tag that commit.

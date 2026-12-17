@@ -81,11 +81,13 @@
 
 "装得下"那条检查（§6）把渲染出的页面钉在已确认的纸张上，所以对文档字号而言比例是 1，文档类的基准字号就是有效字号。比例要紧的是被引入的图内部的文字：`effective_pt = label_pt × placed_width / natural_width`，其中 `natural_width` 是 `pdfinfo manus/figs/srcs/<nn>_<slug>.pdf` 报出的该图 `Page size`，`placed_width` 是它在 `poster.tex` 里的 `width=`。一张 72pt 宽的图里的 10pt 标签，放成 600pt 宽时印出来约 83pt；同样的标签在一张 500pt 宽的图里、放成 600pt 宽时印出来是 12pt，不达标。要算，不要看。
 
-有两处字号脱离文档类的基准字号，必须单独核对：被引入的图 PDF **内部**的文字，它随图被放置的框缩放而不随文档字号；以及任何用显式 `\fontsize` 排的东西。`check` 闸会点名纸面上最小的文字连同其算出的字号；一张图若其内部标签在被放置的宽度下低于 20pt，那是给 `stage-figs-designer` 的发现——绝不在这里重画（`SKILL.md` 原则 4）。
+有两处字号脱离文档类的基准字号，必须单独核对：被引入的图（PDF、位图 `.png`/`.jpg`、`.eps` 或内联 TikZ）**内部**的文字，它随图被放置的框缩放而不随文档字号；以及任何用显式 `\fontsize` 排的东西。对于没有 PDF `Page size` 的位图（`.png`/`.jpg`），由像素宽度与放置宽度计算有效印刷 DPI，且若 `pdftotext -bbox` 无法提取其中文字则将 Legible 报为降级。`check` 闸会点名纸面上最小的文字连同其算出的字号；一张图若其内部标签在被放置的宽度下低于 20pt，那是给 `stage-figs-designer` 的发现——绝不在这里重画（`SKILL.md` 原则 4）。
 
 ## 4. 自带模板
 
 会议给了尺寸但没给模板包时使用。文档类用 `tikzposter`：它是独立文档类，它的块模型与计划的分区表一一对应，一个分区一个 `\block` 让生成过程机械到可以审计。
+
+**ISO 尺寸（`a0paper`、`a1paper`、`a2paper`）**直接作为文档类选项传入：
 
 ```latex
 \documentclass[a0paper, portrait, 25pt]{tikzposter}
@@ -116,11 +118,26 @@
 \end{document}
 ```
 
+**美制尺寸（`36 × 48 in` 竖版、`48 × 36 in` 横版）及自定义尺寸。** `tikzposter` 原生仅内置 ISO 的 `a0paper`、`a1paper`、`a2paper`，加载时默认执行 `a0paper` 并立即由 `\textwidth` 与 `\textheight` 缓存 `\TP@visibletextwidth` 和 `\TP@visibletextheight`。不要把 `36x48` 写成文档类选项；在 `\documentclass` 之后立即通过 `\geometry` 覆写纸张尺寸并重算 `tikzposter` 版心尺寸：
+
+```latex
+\documentclass[25pt, portrait]{tikzposter}          % 或 landscape
+\geometry{paperwidth=36in, paperheight=48in}        % 横版改为 48in x 36in
+\makeatletter
+\setlength{\TP@visibletextwidth}{\textwidth-2\TP@innermargin}
+\setlength{\TP@visibletextheight}{\textheight-2\TP@innermargin}
+\setlength{\TP@titlewidth}{\TP@visibletextwidth}
+\setlength{\titlewidth}{\TP@visibletextwidth}
+\makeatother
+```
+
+（用 `poster_check.py` / `pdfinfo` 核验输出 PDF：`36 × 48 in` 实测须在 `914.4 × 1219.2 mm` 的 1 mm 误差内。）
+
 无论用哪个文档类都成立的规则：
 
 1. **一个分区一个块，顺序照计划。** 有块无行、或有行无块，就是不带参数的审计要报出的漂移。
 2. **`% src:` 写在它所来源的那个数字的上一行**，一个数字一条——比 `stage-tabs-builder` 每个数据行一条更细，好让 `check` 闸的 Sourced 一项（`SKILL.md` Step 5.1）能把海报上的每个数字走到它的指纹。`stage-clms-auditor` 只读 `manus/`，不审计海报。
-3. **图从 `manus/figs/srcs/` 引入，路径写成相对 `poster.tex` 的路径**（`../../../manus/figs/srcs/<nn>_<slug>.pdf`；`run.sh` 在入口文件所在目录里编译），不作修改。只用 `width` 参数缩放；绝不 `trim`、`clip` 或改配色。
+3. **图从 `manus/figs/srcs/` 引入，路径写成相对 `poster.tex` 的路径**（`../../../manus/figs/srcs/<nn>_<slug>.<ext>`，支持 `.pdf`、`.png`、`.jpg`、`.jpeg`、`.eps`；`run.sh` 在入口文件所在目录里编译），不作修改——或原样复用 `manus/figs/<nn>_<slug>.tex` 中的内联 TikZ 图。只用 `width` 参数缩放；绝不 `trim`、`clip` 或改配色。
 4. **这里根本不定义 `\todo` 宏。** 手稿的第三种状态在海报上不存在（`SKILL.md` 原则 3），而一个宏未定义的文档类会在编译期大声失败，而不是把一个标记印到墙上。
 5. **各栏宽度之和要小于 1。** `tikzposter` 会加栏间距；和恰好为 1 的宽度会溢出纸张，而"装得下"那条检查要等到白渲染一次之后才抓得到。
 
@@ -132,7 +149,8 @@
 
 ## 6. 需要跑命令的检查
 
-- **页面尺寸与页数。** 从渲染产物上读，而不是信任文档类：`pdfinfo wkdrs/builds/poster/poster.pdf` 报出以点为单位的 `Page size`（1 in = 72 pt）与 `Pages`，后者必须恰好是 1。与已确认纸张尺寸比对到毫米。
-- **最小文字。** `pdftotext -bbox wkdrs/builds/poster/poster.pdf -` 列出纸面上的每个词，图内文字按其被放置后的比例一并列出。词框高度（`yMax − yMin`，pt）读数略小于设定字号，所以偏向判不达标。图里转成轮廓的文字它看不见：`label_pt` 从图的源文件和框高都读不出来时，把 Legible 一项报为降级（规约 §3.5），绝不报为通过。
+- **自动化检查套件。** 运行 `python3 .agents/skills/stage-pstr-builder/scripts/poster_check.py --cycle <cycle> --pdf wkdrs/builds/poster_<cycle>/poster.pdf`：一次完成 `POSTER_PLAN.md` 的 SHA-256（对照 `mates/MANIFEST.md` 与磁盘）、`poster.tex` 的 `\todo`/数字/插图扫描、`pdfinfo` 以及 `pdftotext -bbox`，并按 §3 下限输出最小的 10 个词及其精确字号。
+- **页面尺寸与页数。** 从渲染产物上读，而不是信任文档类：`pdfinfo wkdrs/builds/poster_<cycle>/poster.pdf` 报出以点为单位的 `Page size`（1 in = 72 pt）与 `Pages`，后者必须恰好是 1。与已确认纸张尺寸比对到毫米。
+- **最小文字。** `pdftotext -bbox wkdrs/builds/poster_<cycle>/poster.pdf -`（由 `poster_check.py` 解析）列出纸面上的每个词，矢量图内文字按其被放置后的比例一并列出。词框高度（`yMax − yMin`，pt）读数略小于设定字号，所以偏向判不达标。图里转成轮廓或位图的文字它看不见：`label_pt` 从图的源文件和框高都读不出来时，把 Legible 一项报为降级（规约 §3.5），绝不报为通过。
 - **灰度。** 转一份副本出来看——海报所依赖的每一处区分（数据系列、高亮、面板分组）都必须存活。工具链转不了时，如实说明，并点名改用推敲配色的方式核对了什么；绝不汇报一项没有真正跑过的检查。
 - **二维码目标。** URL 或 DOI 是用户的，由其提供并记进计划的 frontmatter。不抓取任何东西来拼出它，也绝不凭记忆写一个 arXiv id——错的二维码会把一整个展厅送到别人的论文上。

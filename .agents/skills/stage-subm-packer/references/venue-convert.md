@@ -43,7 +43,9 @@ is a different cycle with a different kit, and neither has to be told apart from
 the other by a directory name.
 
 `template:` in `venue.yml` names the **class inside the kit**, not a directory:
-`template: cvpr` means the generated `main.tex` says `\documentclass{stys/cvpr}`.
+`template: cvpr` means the generated `main.tex` says `\documentclass{cvpr}` (with the kit's
+`.cls`, `.sty`, `.bst`, and support files placed at `<copy>/` root so the bundle compiles
+standalone under empty `TEXINPUTS="" BSTINPUTS=""`, §3).
 A kit ships several class and style files and often more than one plausible entry,
 so the field is what picks one.
 
@@ -91,23 +93,36 @@ switch gets none, and the report says the anonymity had to be handled another wa
 ## 3. Scaffold the copy
 
 Output directory: `wkdrs/builds/<cycle>_<template>_<date>/` in `convert` mode; the
-package's source directory in a pack run. Either way it is regenerated whole.
+package's `source/` directory (`wkdrs/builds/<cycle>_<date>/source/`) in a pack run. Either way
+it is regenerated whole.
+
+Run `python3 .agents/skills/stage-subm-packer/scripts/preflight.py convert-scan` first to
+deterministically inventory every needed `compat.sty` package, every `stage.cls`-only command in
+`manus/main.tex`, and every `\includegraphics` graphic referenced anywhere across `manus/main.tex`,
+`manus/secs/`, `manus/tabs/`, and `manus/figs/*.tex` (not only `figs/*.tex`, since adopted drafts
+or inline figures may call `\includegraphics` from sections or tables).
 
 Copy in, byte-for-byte and unedited:
 
-- every `.cls`, `.sty`, and `.bst` from `cycls/<cycle>/template/` → the copy's `stys/`
-  (the kit's example `.tex`, README, and sample figures stay behind — the copy holds
-  what compiles the paper, nothing else)
-- `manus/stys/stage.sty` → the copy's `stys/` — **the authoring layer ships
+- every kit support file from `cycls/<cycle>/template/` — `.cls`, `.sty`, `.bst`, `.clo`, `.def`,
+  `.cfg`, `.fd`, and any official venue logos/badges/graphics the class itself loads — → the
+  copy's **root** `<copy>/` (leaving behind the kit's example `.tex`, README, and sample paper
+  figures). Root placement guarantees `\documentclass{<template>}` and
+  `\bibliographystyle{<kit-bst>}` resolve cleanly under `TEXINPUTS="" BSTINPUTS=""` (which arXiv
+  and submission portals enforce, and which `preflight.py verify-pkg --compile` tests). For a
+  preprint/arXiv pack without conversion, copy `manus/stys/stage.bst` to `<copy>/stage.bst` at
+  root alongside `stys/` for the same reason.
+- `manus/stys/stage.sty` → the copy's `stys/stage.sty` — **the authoring layer ships
   verbatim.** It is a self-contained package, loads its content-level packages
   without options (so a second load under a class that already has them is a
   no-op), and carries `\todo`, `\parahead`, `\cmark`, `\tablestyle`, the `x`/`y`/`z`/
-  `P`/`Y` column types, the `Light*` row colors, `\figref`/`\tabref`/`\eqnref`, the
-  `accentcolor` fallback, and `\graphicspath{{figs/srcs/}}`. This is the layer that was
-  designed to survive the swap; do not re-implement any of it in `compat.sty`.
+  `P`/`Y` column types, the `Light*` row colors, `\figref`/`\tabref`/`\eqnref`, the one- and
+  two-argument `\algref`, the `accentcolor` fallback, and `\graphicspath{{figs/srcs/}}`. This is
+  the layer that was designed to survive the swap; do not re-implement any of it in `compat.sty`.
 - `manus/secs/`, `manus/tabs/` → unedited
 - `manus/figs/*.tex` → the copy's `figs/`, unedited, and from `manus/figs/srcs/`
-  only each graphic those figure files `\includegraphics` → the copy's `figs/srcs/`.
+  only each graphic reported by `preflight.py convert-scan` (referenced by `\includegraphics` in
+  `manus/main.tex`, `secs/`, `tabs/`, or `figs/*.tex`) → the copy's `figs/srcs/`.
   **Nothing else under `figs/srcs/`**: rendered graphics are what the paper needs,
   and a `.pptx`, plotting script, `.drawio` file, `.sources.md`, `.render.yml`, or
   `.assets/` directory can carry a path, a username, or a machine name into an
@@ -119,6 +134,7 @@ the generated `main.tex`, never an edit to `reference.bib`.
 
 ## 4. Generate `compat.sty`
 
+Write `compat.sty` at the copy's **root** `<copy>/compat.sty` (loaded as `\usepackage{compat}`).
 `stage.sty` covers the macros the writing skills emit. What it deliberately does
 **not** cover is the content-level packages `stys/stage.cls` loads on top of it —
 and a section or table written against those breaks under a venue class that loads
@@ -126,30 +142,65 @@ none of them. `compat.sty` closes exactly that gap:
 
 | Provided by `stage.cls`, absent from `stage.sty` | Reaches body files as |
 |---|---|
-| `algorithm`, `algpseudocode` | `\begin{algorithm}`, `\State`, `\Require` |
-| `\algref{alg}{line}` — the class's two-argument form (`stage.cls:117`) | a line-level algorithm reference; `stage.sty` provides only the one-argument fallback |
+| `algorithm`, `algpseudocode`, plus `\renewcommand{\algorithmicrequire}{\textbf{Input:}}` and `\renewcommand{\algorithmicensure}{\textbf{Output:}}` | `\begin{algorithm}`, `\State`, `\Require`, `\Ensure` |
 | `mathtools`, `bm` | `\coloneqq`, `\bm{}`, `\DeclarePairedDelimiter` |
 | `siunitx` | `\SI{}`, `\num{}` |
 | `nicematrix` | `NiceTabular` |
 | `enumitem` | `\begin{itemize}[leftmargin=*]` |
-| `cleveref` | `\cref{}`, `\Cref{}` |
+| `natbib` (only if the venue class does not already load `natbib` or `biblatex`) | `\citep`, `\citet`, `\citealt`, `\citeauthor`, `\citeyear` |
+| `url` (only if neither class nor `hyperref` loads it) | `\url{}`, `\nolinkurl{}` |
+| `hyperref` (only if the venue class does not already load it; load before `cleveref`) | `\href{}`, `\autoref{}`, `\hypersetup{}` |
+| `cleveref` (load after `amsmath` and `hyperref`) | `\cref{}`, `\Cref{}` |
 | `placeins` | `\FloatBarrier` |
 | `tcolorbox` | `\begin{tcolorbox}` |
+| `textcomp` | `\textdegree`, `\textcelsius`, `\textmu` |
+| `hyphenat` | `\nohyphens`, `\hyp` |
+| `setspace` | `\setstretch`, `\onehalfspacing`, `\doublespacing` |
+| `etoolbox` | `\ifdefempty`, `\gappto`, `\ifblank`, `\AtBeginEnvironment` |
 
-**Add only what the copied body files actually use.** Scan `secs/`, `tabs/`, and
-`figs/` for each construct and include its package only on a hit. Copying
-`stage.cls`'s whole `\RequirePackage` list into `compat.sty` is how option clashes
-get manufactured: the venue class has usually loaded its own hyperref, geometry,
-and caption setup with options that a bare second load will fight.
+**Do NOT redefine `\theALG@line` in `compat.sty` alongside `stage.sty`'s `\algref`.** `stage.sty`
+already ships both one-argument `\algref{alg:x}` and two-argument `\algref{alg:x}{ln:y}` (which
+expands to `Algorithm~\ref{alg:x}.\ref{ln:y}`). Redefining `\theALG@line` to include
+`\thealgorithm.` — as `stage.cls` does for its own `\algref` — causes double numbering
+(`Algorithm 2.2.3`) under `stage.sty`. Leave `algpseudocode`'s default `\theALG@line` intact and
+let `stage.sty`'s built-in `\algref` handle both forms cleanly.
 
-One line goes into every `compat.sty`, whatever the body uses:
-`\ifdefined\AddToHook \AddToHook{env/thebibliography/before}{\label{stage@refs}}\fi`, the hook `stage.cls`
-carries, so the copy's `.aux` records the page its reference list starts on and
-§6 counts content pages the way `lint.sh` counts the preprint's.
+**Add only what the copied body files actually use.** Start from `preflight.py convert-scan`'s
+needed-package list (plus checking `textcomp`, `hyphenat`, `setspace`, `etoolbox` if used) and
+include each package only on a hit — and never duplicate a package the venue class already loads
+with options (especially `natbib`, `hyperref`, `geometry`, `caption`). Copying `stage.cls`'s
+whole `\RequirePackage` list into `compat.sty` is how option clashes get manufactured.
 
-Load order in the generated `main.tex`: the venue class, then `stys/stage`, then
-`compat`. Anything `compat.sty` defines that the venue class already defines uses
-`\providecommand` — never `\renewcommand` over a venue macro.
+**Page-boundary hooks go into every `compat.sty`**, whatever the body uses, matching `stage.cls`
+and `lint.sh` so §6 counts content pages accurately whether references start mid-page, at the top
+of a new page, or before/after the appendix:
+
+```latex
+\ifdefined\AddToHook
+  \AddToHook{env/thebibliography/before}{%
+    \par
+    \if@firstcolumn
+      \ifdim\pagetotal=0pt
+        \ifdim\@colroom=\@colht
+          \label{stage@refs@top}%
+        \fi
+      \fi
+    \fi
+    \label{stage@bodyend}%
+  }%
+  \AddToHook{env/thebibliography/begin}{%
+    \label{stage@refs}%
+  }%
+\fi
+```
+
+When the manuscript has an appendix, also emit `\label{stage@appx}` at the appendix start (e.g.,
+right after `\appendix` in the generated `main.tex`, or via
+`\AddToHook{cmd/appendix/after}{\label{stage@appx}}` in `compat.sty`).
+
+Load order in the generated `main.tex`: the venue class (`\documentclass{<template>}`), then
+`\usepackage{stys/stage}`, then `\usepackage{compat}`. Anything `compat.sty` defines that the
+venue class already defines uses `\providecommand` — never `\renewcommand` over a venue macro.
 
 ## 5. Generate `main.tex`
 
@@ -181,15 +232,15 @@ venue class each one is either re-expressed through a native equivalent or dropp
 
 | `stage.cls` command | Line | Becomes |
 |---|---|---|
-| `\affiliation[key]{...}` | 340 | the venue's affiliation macro |
-| `\contribution[mark]{...}` | 345 | the venue's equal-contribution / corresponding-author note, or a `\thanks` |
-| `\keywords{...}` | 351 | the venue's keywords macro, or dropped when it has none |
-| `\code` `\demo` `\project` `\dataset` | 361–364 | a links line in the venue's own idiom, or dropped; redacted under anonymity |
-| `\correspondence{...}`, `\email{...}` | 365, 360 | the venue's corresponding-author note; dropped under anonymity |
-| `\paperdate{...}` | 366 | dropped — venue classes date the proceedings themselves |
-| `\paperstyle{...}` `\papercolor{...}` `\papertheme{...}` | 369, 189, 196 | **dropped.** These drive `stage.cls`'s title panel and have no venue equivalent |
-| `\beginappendix` | 626 | the venue's appendix mechanism, usually `\appendix` |
-| `\metadata[label]{value}` | 352 | a links line, or dropped; redacted under anonymity |
+| `\affiliation[key]{...}` | 357 | the venue's affiliation macro |
+| `\contribution[mark]{...}` | 362 | the venue's equal-contribution / corresponding-author note, or a `\thanks` |
+| `\keywords{...}` | 368 | the venue's keywords macro, or dropped when it has none |
+| `\code` `\demo` `\project` `\dataset` | 378–381 | a links line in the venue's own idiom, or dropped; redacted under anonymity |
+| `\correspondence{...}`, `\email{...}` | 382, 377 | the venue's corresponding-author note; dropped under anonymity |
+| `\paperdate{...}` | 383 | dropped — venue classes date the proceedings themselves |
+| `\paperstyle{...}` `\papercolor{...}` `\papertheme{...}` | 386, 157, 164 | **dropped.** These drive `stage.cls`'s title panel and have no venue equivalent |
+| `\beginappendix` | 643 | the venue's appendix mechanism (usually `\appendix`), with `\label{stage@appx}` |
+| `\metadata[label]{value}` | 369 | a links line, or dropped; redacted under anonymity |
 
 ### The abstract moves
 
@@ -256,13 +307,18 @@ that cannot be mapped is reported, not deleted.
 **The page count from this build is the one that counts.** `lint.sh` measures the
 preprint build, which is a different document in a different class: useful as a
 drafting proxy, not as the answer to whether the paper fits. Count it the way
-`lint.sh` counts the preprint: unless `venue.yml` has `references_in_limit: true`,
-the count is the page `\newlabel{stage@refs}` records in this build's `main.aux`
-(`compat.sty`'s hook, §4; the `.aux` sits in the build's output directory), reported
-as `N content pages (through the page the references start on; M total)`. With
-`references_in_limit: true`, or with no such label — a venue bibliography that is
-not a `thebibliography` environment — the count is the PDF's total pages, and the
-report says so. Compare this count against `page_limit_main`:
+`lint.sh` counts the preprint, reading the four page-boundary labels `compat.sty` and `main.tex`
+record in this build's `main.aux` (`stage@appx`, `stage@bodyend`, `stage@refs@top`, `stage@refs`):
+- Unless `venue.yml` has `references_in_limit: true`: if an appendix precedes or opens on the
+  references page (`stage@appx` ≤ `stage@refs`, or `stage@appx` without `stage@refs`), count
+  `stage@appx - 1` (minimum 1) content pages; else if `stage@bodyend < stage@refs`, count
+  `stage@bodyend`; else if `stage@refs@top == stage@refs` and `stage@refs > 1`, count
+  `stage@refs - 1`; else count `stage@refs` (reported with both content pages and total PDF pages).
+- With `references_in_limit: true`: if `stage@appx > stage@refs`, count `stage@appx - 1` (minimum 1)
+  content pages including references; otherwise count total PDF pages.
+- With none of those labels — a venue bibliography that is not a `thebibliography` environment or
+  a TeX kernel older than 2020-10-01 — the count is the PDF's total pages, and the report says so.
+Compare this count against `page_limit_main`:
 
 - **pack run, over the limit** — a hard block, routed to `stage-copy-editor`.
 - **`convert` run, over the limit** — reported with the overflow, no gate.

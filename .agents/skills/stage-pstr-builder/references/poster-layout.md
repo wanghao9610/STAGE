@@ -104,16 +104,21 @@ figure: `effective_pt = label_pt × placed_width / natural_width`, with `natural
 500pt wide placed 600pt wide prints at 12pt and fails. Compute it; do not look at it.
 
 Two sizes escape the class's base font and must be checked separately: text **inside** an included
-figure PDF, which scales with the box the figure is placed in, not with the document font; and
-anything set in an explicit `\fontsize`. The `check` gate names the smallest text on the sheet with
-its computed size, and a figure whose internal labels fall under 20pt at its placed width is a
-finding for `stage-figs-designer` — never a re-plot here (SKILL.md Principle 4).
+figure (PDF, raster `.png`/`.jpg`, `.eps`, or inline TikZ), which scales with the box the figure is
+placed in rather than the document font; and anything set in an explicit `\fontsize`. For a raster
+graphic (`.png`/`.jpg`) without PDF `Page size`, compute effective print DPI from pixel width and
+placed width, and report internal raster text as degraded if `pdftotext -bbox` cannot extract it.
+The `check` gate names the smallest text on the sheet with its computed size, and a figure whose
+internal labels fall under 20pt at its placed width is a finding for `stage-figs-designer` — never a
+re-plot here (SKILL.md Principle 4).
 
 ## 4. The house template
 
 Used when the venue supplies a size but no kit. `tikzposter` is the class: it is standalone, its
 block model maps one-to-one onto the plan's zone table, and one `\block` per zone row keeps
 generation mechanical enough to audit.
+
+**ISO sheets (`a0paper`, `a1paper`, `a2paper`)** pass directly as class options:
 
 ```latex
 \documentclass[a0paper, portrait, 25pt]{tikzposter}
@@ -144,6 +149,26 @@ generation mechanical enough to audit.
 \end{document}
 ```
 
+**US sheets (`36 × 48 in` portrait, `48 × 36 in` landscape) and custom dimensions.** `tikzposter`
+only ships ISO `a0paper`, `a1paper`, and `a2paper` natively and executes `a0paper` at class load,
+immediately caching `\TP@visibletextwidth` and `\TP@visibletextheight` from `\textwidth` and
+`\textheight`. Do not pass `36x48` as a class option; override the paper size through `\geometry`
+and recompute `tikzposter`'s layout dimensions right after `\documentclass`:
+
+```latex
+\documentclass[25pt, portrait]{tikzposter}          % or landscape
+\geometry{paperwidth=36in, paperheight=48in}        % 48in x 36in for landscape
+\makeatletter
+\setlength{\TP@visibletextwidth}{\textwidth-2\TP@innermargin}
+\setlength{\TP@visibletextheight}{\textheight-2\TP@innermargin}
+\setlength{\TP@titlewidth}{\TP@visibletextwidth}
+\setlength{\titlewidth}{\TP@visibletextwidth}
+\makeatother
+```
+
+(Verify the resulting PDF with `poster_check.py` / `pdfinfo`: `36 × 48 in` must measure
+`914.4 × 1219.2 mm` within 1 mm.)
+
 Rules that hold whichever class is in play:
 
 1. **One block per zone row, in the plan's order.** A block with no row, or a row with no block, is
@@ -153,8 +178,10 @@ Rules that hold whichever class is in play:
    Step 5.1) can walk every number on the poster to its fingerprint. `stage-clms-auditor` reads
    only `manus/` and does not audit the poster.
 3. **Figures are included from `manus/figs/srcs/` by their path relative to `poster.tex`**
-   (`../../../manus/figs/srcs/<nn>_<slug>.pdf`; `run.sh` compiles from the entry point's directory),
-   unmodified. Scale with the `width` argument only; never `trim`, `clip`, or a recolor.
+   (`../../../manus/figs/srcs/<nn>_<slug>.<ext>`, supporting `.pdf`, `.png`, `.jpg`, `.jpeg`, and
+   `.eps`; `run.sh` compiles from the entry point's directory), unmodified — or an inline TikZ
+   picture is reused verbatim from `manus/figs/<nn>_<slug>.tex`. Scale with the `width` argument
+   only; never `trim`, `clip`, or a recolor.
 4. **No `\todo` macro is defined here at all.** The manuscript's third state does not exist on a
    poster (SKILL.md Principle 3), and a class where the macro is undefined fails loudly at compile
    time rather than printing a marker onto a wall.
@@ -178,14 +205,20 @@ compile locally is wrong in a way that surfaces at the print shop.
 
 ## 6. Checks that need a command
 
+- **Automated check suite.** Run
+  `python3 .agents/skills/stage-pstr-builder/scripts/poster_check.py --cycle <cycle> --pdf wkdrs/builds/poster_<cycle>/poster.pdf`:
+  it runs the `POSTER_PLAN.md` SHA-256 check against `mates/MANIFEST.md` and disk, the `poster.tex`
+  `\todo`/number/graphic scan, `pdfinfo`, and `pdftotext -bbox` in one pass, printing the 10
+  smallest words with exact point heights against §3's floors.
 - **Page size and count.** Read them off the render rather than trusting the class:
-  `pdfinfo wkdrs/builds/poster/poster.pdf` reports `Page size` in points (1 in = 72 pt) and `Pages`,
-  which must be exactly 1. Compare against the confirmed sheet within a millimeter.
-- **Smallest text.** `pdftotext -bbox wkdrs/builds/poster/poster.pdf -` lists every word on the
-  sheet, figure text included at its placed scale. A word box's height (`yMax − yMin`, pt) reads
-  slightly under the set size, so it errs toward failing. Text a figure carries as outlines is
-  invisible to it: where `label_pt` can be read neither from the figure source nor from box
-  heights, report Legible as degraded (conventions §3.5), never passed.
+  `pdfinfo wkdrs/builds/poster_<cycle>/poster.pdf` reports `Page size` in points (1 in = 72 pt) and
+  `Pages`, which must be exactly 1. Compare against the confirmed sheet within a millimeter.
+- **Smallest text.** `pdftotext -bbox wkdrs/builds/poster_<cycle>/poster.pdf -` (parsed by
+  `poster_check.py`) lists every word on the sheet, vector figure text included at its placed
+  scale. A word box's height (`yMax − yMin`, pt) reads slightly under the set size, so it errs
+  toward failing. Text a figure carries as outlines or rasters is invisible to it: where `label_pt`
+  can be read neither from the figure source nor from box heights, report Legible as degraded
+  (conventions §3.5), never passed.
 - **Grayscale.** Convert a copy and look at it — every distinction the poster relies on (series,
   highlight, panel grouping) must survive. Where the toolchain cannot convert, say so and name what
   was checked by reasoning about the palette instead; do not report a check that was not run.
