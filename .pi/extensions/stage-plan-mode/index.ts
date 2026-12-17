@@ -188,7 +188,7 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 			if (writers.length > 0) {
 				return {
 					block: true,
-					reason: `Plan mode: ${writers.join(", ")} can edit files. Delegate to a read-only agent, or use /stage-plan to disable plan mode first.`,
+					reason: `Plan mode: ${writers.join(", ")} can edit files or run unrestricted bash. Delegate to a read-only agent, or use /stage-plan to disable plan mode first.`,
 				};
 			}
 			return;
@@ -369,9 +369,12 @@ After completing a step, include a [DONE:n] tag in your response.`;
 
 	// Restore state on session start/resume
 	pi.on("session_start", async (_event, ctx) => {
-		if (pi.getFlag("stage-plan") === true) {
-			planModeEnabled = true;
-		}
+		const wasPlanMode = planModeEnabled;
+		const previousTools = toolsBeforePlanMode;
+		planModeEnabled = pi.getFlag("stage-plan") === true;
+		executionMode = false;
+		todoItems = [];
+		toolsBeforePlanMode = undefined;
 
 		const entries = ctx.sessionManager.getEntries();
 
@@ -415,6 +418,9 @@ After completing a step, include a [DONE:n] tag in your response.`;
 
 		if (planModeEnabled) {
 			enablePlanModeTools();
+		} else if (wasPlanMode) {
+			toolsBeforePlanMode = previousTools;
+			restoreNormalModeTools();
 		}
 		updateStatus(ctx);
 	});

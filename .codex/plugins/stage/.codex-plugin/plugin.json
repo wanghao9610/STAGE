@@ -1,10 +1,21 @@
 {
   "name": "stage",
   "version": "0.2.0",
-  "description": "Route STAGE requests to the project's academic-writing workflow skills.",
+  "description": "Route STAGE requests to the project's evidence-bound academic-writing workflow skills.",
   "author": {
     "name": "STAGE"
   },
+  "homepage": "https://github.com/wanghao9610/STAGE",
+  "repository": "https://github.com/wanghao9610/STAGE",
+  "license": "MIT",
+  "keywords": [
+    "paper",
+    "academic-writing",
+    "research",
+    "latex",
+    "evidence",
+    "workflow"
+  ],
   "skills": "./skills/",
   "interface": {
     "displayName": "STAGE",
@@ -12,9 +23,17 @@
     "longDescription": "Adds the $stage router for choosing and running one STAGE academic-writing workflow skill in the current project, and $stage-auto for pursuing a stated paper goal across the unmarked skills, stopping at any explicit-only one.",
     "developerName": "STAGE",
     "category": "Productivity",
-    "capabilities": ["Read", "Write"],
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/wanghao9610/STAGE",
     "defaultPrompt": [
-      "Use $stage to show the current paper status."
-    ]
+      "Use $stage to show the current paper status.",
+      "Use $stage to choose the right workflow for my request."
+    ],
+    "brandColor": "#0A0F1E",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
   }
 }

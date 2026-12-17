@@ -15,6 +15,7 @@ REF_SET=false
 ADOPT=false
 DIFF=false
 FORCE=false
+PRUNE_RETIRED=false
 HARNESSES_ARG=""
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -198,6 +199,26 @@ HOOK_CONFIGS=(
     ".qwen/settings.json"
 )
 
+# Known STAGE artifacts retired in later releases. Reported in --diff and normal
+# updates without deleting them; pass --prune-retired to remove any that remain
+# absent from the target upstream ref.
+RETIRED_STAGE_PATHS=(
+    ".agents/scripts/bash_gate_core.sh"
+    ".agents/scripts/commit_guard_core.sh"
+    ".agents/scripts/memory_index.sh"
+)
+
+FOUND_RETIRED=()
+detect_retired_paths() {
+    local rel
+    FOUND_RETIRED=()
+    for rel in "${RETIRED_STAGE_PATHS[@]}"; do
+        [[ -e "${ROOT_DIR}/${rel}" || -L "${ROOT_DIR}/${rel}" ]] || continue
+        [[ -e "${SOURCE_DIR}/${rel}" || -L "${SOURCE_DIR}/${rel}" ]] && continue
+        FOUND_RETIRED+=("${rel}")
+    done
+}
+
 # The named harness trees selectable through --harnesses and STAGE_HARNESSES.
 # Which paths belong to each harness is decided by path_harness(), so a new path
 # under one of these roots is classified without being added to another list.
@@ -317,10 +338,20 @@ harness_rels() {
 # "unrecorded". A missing permission is not a missing hook, so it gets a note of
 # its own rather than a name in report_unregistered_hooks' list.
 note_resolver_rule() { # $1 = config path relative to the project root
-    [[ "$1" == ".claude/settings.json" && -e "${ROOT_DIR}/$1" ]] || return 0
-    grep -q 'stage_model_id\.sh --resolve' "${ROOT_DIR}/$1" 2>/dev/null && return 0
-    log "NOTE: $1 does not allow the model-id resolver, so a delegate's model_id reads unrecorded."
-    log "      Copy \"Bash(bash .claude/hooks/stage_model_id.sh --resolve:*)\" from upstream $1 into its permissions.allow."
+    case "$1" in
+        .claude/settings.json)
+            [[ -e "${ROOT_DIR}/$1" ]] || return 0
+            grep -q 'stage_model_id\.sh --resolve' "${ROOT_DIR}/$1" 2>/dev/null && return 0
+            log "NOTE: $1 does not allow the model-id resolver, so a delegate's model_id reads unrecorded."
+            log "      Copy \"Bash(bash .claude/hooks/stage_model_id.sh --resolve:*)\" from upstream $1 into its permissions.allow."
+            ;;
+        .qwen/settings.json)
+            [[ -e "${ROOT_DIR}/$1" ]] || return 0
+            grep -q 'stage_model_id\.sh --resolve' "${ROOT_DIR}/$1" 2>/dev/null && return 0
+            log "NOTE: $1 does not allow the model-id resolver."
+            log "      Copy \"Bash(bash .qwen/hooks/stage_model_id.sh --resolve *)\" from upstream $1 into its permissions.allow."
+            ;;
+    esac
 }
 
 # A kept .codex/hooks.json from before the memory hook got a SessionStart group
@@ -427,6 +458,8 @@ report_unregistered_hooks() {
             .claude/settings.json|.devin/hooks.v1.json)
                 hooks+=("stage_bash_gate.sh|bash gate") ;;
         esac
+        [[ "${cfg}" == ".devin/hooks.v1.json" ]] && \
+            hooks+=("stage_involve_record.sh|UserPromptSubmit involve recorder")
         # A delegate starts with none of the context the two session hooks
         # inject, and SessionStart does not fire for one. Claude Code is the
         # only harness here with an event that does — SubagentStart — so it is
@@ -590,6 +623,9 @@ while (( $# > 0 )); do
             ;;
         --force)
             FORCE=true
+            ;;
+        --prune-retired)
+            PRUNE_RETIRED=true
             ;;
         -*)
             fail "Unknown option: $1"
@@ -953,6 +989,18 @@ if [[ "${ADOPT}" == false ]]; then
             done < <(harness_rels)
         fi
 
+        if [[ -z "${SKILL_NAME}" ]]; then
+            detect_retired_paths
+            for rel in ${FOUND_RETIRED[@]+"${FOUND_RETIRED[@]}"}; do
+                if [[ "${PRUNE_RETIRED}" == true ]]; then
+                    printf '  retired  %s (--prune-retired removes it)\n' "${rel}"
+                    changed=$(( changed + 1 ))
+                else
+                    printf '  retired  %s (retired STAGE artifact; pass --prune-retired to remove)\n' "${rel}"
+                fi
+            done
+        fi
+
         if (( changed + added > 0 )); then
             hint="bash execs/update.sh"
             [[ "${REF_SET}" == false ]] || hint="${hint} ${STAGE_REF}"
@@ -1075,6 +1123,18 @@ if [[ "${ADOPT}" == false ]]; then
         if (( harness_kept > 0 )); then
             log "NOTE: ${harness_kept} harness config file(s) differ from upstream and were kept."
             log "      See which with 'bash execs/update.sh --diff'; take upstream's with --force."
+        fi
+        detect_retired_paths
+        if (( ${#FOUND_RETIRED[@]} > 0 )); then
+            if [[ "${PRUNE_RETIRED}" == true ]]; then
+                for rel in "${FOUND_RETIRED[@]}"; do
+                    rm -rf -- "${ROOT_DIR}/${rel}"
+                    log "Removed retired STAGE path: ${rel}"
+                done
+            else
+                log "NOTE: retired STAGE artifacts are present and were left untouched: ${FOUND_RETIRED[*]}."
+                log "      Remove them manually or re-run with 'bash execs/update.sh --prune-retired'."
+            fi
         fi
         report_unregistered_hooks
     fi

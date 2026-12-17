@@ -14,7 +14,7 @@ trap 'rm -rf "$sandbox"' EXIT
 project=$sandbox/project
 mkdir -p "$project" "$sandbox/bin" "$sandbox/tmp" "$sandbox/kimi"
 export PROBE_LOG=$sandbox/probe.log
-for executable in python python3 jq; do
+for executable in python python3 jq perl; do
     cat > "$sandbox/bin/$executable" <<'BLOCK'
 #!/bin/sh
 printf '%s\n' "$0 $*" >> "$PROBE_LOG"
@@ -305,13 +305,88 @@ case_ 'Involve tokenless Skill does not reset the user level'
 run 0 '' "$sandbox/level.sh" "$level_helper" "$level_payload" "$project"
 assert_equal low
 printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Skill\",\"input\":{\"skill\":\"$p-flow-status\",\"args\":\"x involve=medium\"}}]}}" >> "$project/involve.jsonl"
-case_ 'Involve follows a forwarded Skill token'
+case_ 'Involve follows a forwarded Skill token (escalating low -> medium)'
 run 0 '' "$sandbox/level.sh" "$level_helper" "$level_payload" "$project"
 assert_equal medium
+printf '%s\n' "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Skill\",\"input\":{\"skill\":\"$p-flow-status\",\"args\":\"x involve=low\"}}]}}" >> "$project/involve.jsonl"
+case_ 'Involve Skill token only escalates and cannot lower typed high to low'
+write involve-escalate.jsonl "{\"type\":\"user\",\"message\":{\"content\":\"<command-name>/$p-auto</command-name><command-args>goal involve=high</command-args>\"}}
+{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Skill\",\"input\":{\"skill\":\"$p-sect-drafter\",\"args\":\"01 involve=low\"}}]}}"
+escalate_payload=$("${p}_json_object" transcript_path "$project/involve-escalate.jsonl")
+run 0 '' "$sandbox/level.sh" "$level_helper" "$escalate_payload" "$project"
+assert_equal high
 printf '%s\n' "{\"type\":\"user\",\"message\":{\"content\":\"<command-name>/$p-flow-status</command-name>\"}}" >> "$project/involve.jsonl"
 case_ 'Involve next typed command without a token restores the environment'
 run 0 '' "$sandbox/level.sh" "$level_helper" "$level_payload" "$project"
 assert_equal high
+
+# Devin UserPromptSubmit recorder persists per-session involve= token (0600) and
+# both Devin edit and bash gates honor it over .env.
+write .env 'INVOLVE=high'
+hook_path devin involve_record
+case_ 'Devin UserPromptSubmit records /stage-auto involve=low for session'
+run 0 "$("${p}_json_object" prompt "/$p-auto draft 01 involve=low" session_id devin-rec-1)" "$hook"
+hook_path devin involve_gate
+case_ 'Devin edit gate honors recorded involve=low over INVOLVE=high in .env'
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"session_id",string(a(2))); print json(r)' "$project/src/example.sh" devin-rec-1)" "$hook"
+assert_json 'if(!equal(at(r,".decision"),parse("\"approve\""))) exit 1'
+hook_path devin bash_gate
+case_ 'Devin bash gate honors recorded involve=low over INVOLVE=high in .env'
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"command",string(a(1))); put(r,"tool_input",x); put(r,"session_id",string(a(2))); print json(r)' 'rg --files src' devin-rec-1)" "$hook"
+assert_json 'if(!equal(at(r,".decision"),parse("\"approve\""))) exit 1'
+hook_path devin involve_record
+case_ 'Devin UserPromptSubmit bare /stage command clears session override back to .env'
+run 0 "$("${p}_json_object" prompt "/$p-flow-status" session_id devin-rec-1)" "$hook"
+hook_path devin involve_gate
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"session_id",string(a(2))); print json(r)' "$project/src/example.sh" devin-rec-1)" "$hook"
+assert_equal ''
+
+# 4-harness transcript involve resolution: Codex and Qwen honor per-invocation involve=low.
+write .env 'INVOLVE=high'
+write codex-involve.jsonl "{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"\$$p-auto draft 01 involve=low\"}}"
+hook_path codex involve_gate
+case_ 'Codex edit gate honors per-invocation involve=low from transcript_path'
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"command",string(a(1))); put(r,"tool_input",x); put(r,"transcript_path",string(a(2))); print json(r)' '*** Begin Patch
+*** Update File: src/example.sh
+*** End Patch' "$project/codex-involve.jsonl")" "$hook"
+assert_json 'if(!equal(at(r,".hookSpecificOutput.decision.behavior"),parse("\"allow\""))) exit 1'
+write qwen-involve.jsonl "{\"type\":\"user\",\"message\":{\"parts\":[{\"text\":\"/$p-sect-drafter 01 involve=low\"}]}}"
+hook_path qwen involve_gate
+case_ 'Qwen edit gate honors per-invocation involve=low from transcript_path'
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"transcript_path",string(a(2))); print json(r)' "$project/src/example.sh" "$project/qwen-involve.jsonl")" "$hook"
+assert_json 'if(!equal(at(r,".hookSpecificOutput.permissionDecision"),parse("\"allow\""))) exit 1'
+
+# Internal symlink escapes: dir symlink to outside, file symlink to .env/mates, broken symlink, symlink loop.
+write .env 'INVOLVE=low'
+mkdir -p "$sandbox/outside-dir" "$project/mates" "$project/sub"
+ln -s "$sandbox/outside-dir" "$project/link_out"
+ln -s "$project/.env" "$project/link_env"
+ln -s "$project/mates/MANIFEST.md" "$project/link_mates"
+ln -s "$sandbox/nonexistent-out" "$project/link_broken"
+ln -s "$project/link_loop_b" "$project/link_loop_a"
+ln -s "$project/link_loop_a" "$project/link_loop_b"
+for host in claude qwen devin agy codex; do
+    hook_path "$host" involve_gate
+    for bad_link in "$project/link_out/secret.txt" "$project/link_out/new/deep.txt" \
+        "$project/link_env" "$project/link_mates" "$project/link_broken" "$project/link_loop_a"; do
+        case_ "$host edit gate blocks internal symlink escape $bad_link"
+        case "$host" in
+            agy) run 0 "$(agy_call Path "$bad_link")" "$hook" ;;
+            codex) run 0 "$(tool_input command "*** Begin Patch
+*** Update File: $bad_link
+*** End Patch")" "$hook" ;;
+            *) run 0 "$(tool_input file_path "$bad_link")" "$hook" ;;
+        esac
+        assert_equal ''
+    done
+done
+hook_path codex involve_gate
+case_ 'Codex edit gate blocks relative patch when cwd is an escaping symlink inside root'
+data=$(cd "$project" && printf '%s' "$("${p}_json_new" 'r=object(); x=object(); put(x,"command",string(a(1))); put(r,"tool_input",x); put(r,"cwd",string(a(2))); print json(r)' '*** Begin Patch
+*** Update File: secret.txt
+*** End Patch' "$project/link_out")" | "$BASH" "$hook" 2>"$sandbox/stderr")
+assert_equal ''
+rm -f "$project/link_out" "$project/link_env" "$project/link_mates" "$project/link_broken" "$project/link_loop_a" "$project/link_loop_b"
 
 # Edit gates allow ordinary project files at low involvement only.
 write .env 'INVOLVE=low'
@@ -560,6 +635,15 @@ END-MSG
         'mkdir -p cycls/x_2026/poster/template' \
         'cp draft.csv Mates/MANIFEST.md' \
         'echo x > .ENV' \
+        'touch .claude/evil.sh' \
+        'echo x > .env.local' \
+        'touch .stage/memory/evil.md' \
+        'node -e "console.log(1)"' \
+        'ruby -e "puts 1"' \
+        'perl -i -pe "s/a/b/" manus/main.tex' \
+        'mpm --install booktabs' \
+        'bash -ce "rm -rf build"' \
+        'env -S"rm -rf build"' \
         'touch CYCLS/x_2026/Poster/Template/a.sty' \
         'pushd /tmp && popd && echo x > manus/main.tex' \
         'popd && echo x > manus/main.tex' \
@@ -616,7 +700,14 @@ for host in $hosts; do
         'git checkout -fB main origin/main' 'git checkout -- ././' 'git checkout ":(top)"' \
         'git restore ././' 'git restore ":(top)"' \
         'git switch -fC topic' 'git tag -d freeze/v1' \
-        'git tag --del v1.0' 'git push --repo=origin --delete freeze/v1'; do
+        'git tag --del v1.0' 'git push --repo=origin --delete freeze/v1' \
+        'git update-ref --stdin' 'git update-ref -d refs/tags/v1.0' \
+        'git filter-branch --tree-filter true' 'git filter-repo --force' \
+        'git push -f origin main' 'git push -d origin old-branch' \
+        'git push origin +main' 'git push origin :old-branch' \
+        'bash -ce "git push --force"' 'bash -c -e "git push --force"' \
+        'bash -c -- "git push --force"' 'env bash -ce "git reset --hard"' \
+        'env -S"git push --force"' 'env --split-string="git push --force"'; do
         case_ "$host guard declines $command_text"
         case "$host" in cursor|devin) expected=2 ;; pi) expected=1 ;; *) expected=0 ;; esac
         if [ "$host" = pi ]; then run "$expected" '' "$hook" "$command_text"
@@ -635,6 +726,7 @@ for host in $hosts; do
         'git tag --format=%(refname:short)' 'git branch --format=%(refname:short)' \
         'git commit -m "fix: --amend is mentioned in prose"' \
         'git commit -uall -m message' 'git commit -Sabc123 -m message' \
+        'bash -cn "git add -A"' 'bash -c -n "git push --force"' \
         'git commit -F- <<\EOF
 git add -A
 EOF' \
@@ -723,28 +815,60 @@ for host in claude codex qwen dsh cursor kimi-code agy devin; do
     esac
 done
 
+# Memory edge cases: leading broken symlink & subdir must not hide sibling memories,
+# and non-frontmatter `---` inside body must not break indexing.
+mkdir -p "$project/.$p/memory/000-dir.md"
+ln -s "$sandbox/missing-target" "$project/.$p/memory/000-broken.md"
+write ".$p/memory/001-no-fm.md" 'Plain heading
+---
+type: env
+verified: 2000-01-01
+---'
+hook_path claude memory
+case_ 'Memory skips leading broken symlink/dir and anchors frontmatter on FNR == 1'
+run 0 '' "$hook" --list
+assert_contains 'Fresh environment'
+assert_contains 'CRLF memory entry'
+rmdir "$project/.$p/memory/000-dir.md"
+rm -f "$project/.$p/memory/000-broken.md" "$project/.$p/memory/001-no-fm.md"
+
 # Registrations point at each harness's own copies on the documented matchers.
 case_ 'Antigravity hooks.json registers both CLI and IDE file tools under .agy'
 assertions=$((assertions + 1))
 grep -qF '"matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content"' "$repo/.agents/hooks.json" || fail 'agy involve gate matcher'
 grep -qF "../.agy/hooks/${p}_commit_guard.sh" "$repo/.agents/hooks.json" || fail 'agy guard registration'
-case_ 'Devin hooks.v1.json anchors its matchers'
+case_ 'Devin hooks.v1.json anchors its matchers and registers UserPromptSubmit recorder'
 assertions=$((assertions + 1))
 grep -qF '"matcher": "^exec$"' "$repo/.devin/hooks.v1.json" || fail 'devin exec matcher'
 grep -qF '"matcher": "^(edit|write|notebook_edit)$"' "$repo/.devin/hooks.v1.json" || fail 'devin edit matcher'
 grep -qF ".devin/hooks/${p}_commit_guard.sh" "$repo/.devin/hooks.v1.json" || fail 'devin guard registration'
-case_ 'Qwen settings.json anchors its file-edit matcher'
+grep -qF ".devin/hooks/${p}_involve_record.sh" "$repo/.devin/hooks.v1.json" || fail 'devin involve recorder registration'
+case_ 'Qwen settings.json anchors both matchers and allows model_id --resolve'
 assertions=$((assertions + 1))
 grep -qF '"matcher": "^(edit|write_file|notebook_edit)$"' "$repo/.qwen/settings.json" || fail 'qwen edit matcher'
+grep -qF '"matcher": "^run_shell_command$"' "$repo/.qwen/settings.json" || fail 'qwen shell matcher'
+grep -qF 'stage_model_id.sh --resolve *' "$repo/.qwen/settings.json" || fail 'qwen model_id resolve allow'
+case_ 'Claude, Codex, Cursor, and DSH commit guards set timeout 60'
+assertions=$((assertions + 1))
+for cfg in .claude/settings.json .codex/hooks.json .cursor/hooks.json .dsh/hooks.json; do
+    grep -qE '"timeout"[[:space:]]*:[[:space:]]*60' "$repo/$cfg" || fail "$cfg missing timeout: 60"
+done
+grep -qF 'stage-flow-status/scripts/scan.sh' "$repo/.claude/settings.json" || fail '.claude/settings.json missing scan.sh allow'
+case_ 'Codex plugin ships icon.png and full metadata'
+assertions=$((assertions + 1))
+[ -f "$repo/.codex/plugins/stage/assets/icon.png" ] || fail 'codex icon.png missing'
+grep -qF '"composerIcon": "./assets/icon.png"' "$repo/.codex/plugins/stage/.codex-plugin/plugin.json" || fail 'codex plugin.json missing composerIcon'
 case_ 'Cursor skill-roots.mdc lists .agy/skills/ and .devin/skills/'
 assertions=$((assertions + 1))
 grep -qF '.agy/skills/' "$repo/.cursor/rules/skill-roots.mdc" || fail 'cursor skill-roots missing .agy/skills/'
 grep -qF '.devin/skills/' "$repo/.cursor/rules/skill-roots.mdc" || fail 'cursor skill-roots missing .devin/skills/'
-case_ 'Pi extension splits pendingMemory/pendingModel and passes ctx.cwd'
+case_ 'Pi extensions have fail-closed GUARD_PRECHECK, split flags, ctx.cwd, and -[a-z]*r rm guard'
 assertions=$((assertions + 1))
 grep -qF 'pendingMemory' "$repo/.pi/extensions/stage-hooks/index.ts" || fail 'pi missing pendingMemory'
 grep -qF 'pendingModel' "$repo/.pi/extensions/stage-hooks/index.ts" || fail 'pi missing pendingModel'
+grep -qF 'GUARD_PRECHECK' "$repo/.pi/extensions/stage-hooks/index.ts" || fail 'pi missing GUARD_PRECHECK'
 grep -qF 'ctx.cwd' "$repo/.pi/extensions/stage-hooks/index.ts" || fail 'pi missing ctx.cwd'
+grep -qF '(-[a-z]*r|--recursive)' "$repo/.pi/extensions/stage-permission-gate.ts" || fail 'pi permission gate missing -[a-z]*r'
 
 # Installers ignore commented-out lines and preserve existing .stage-bak backups.
 kimi_inst=$sandbox/kimi-inst
@@ -760,16 +884,20 @@ assertions=$((assertions + 1))
 [ "$(cat "$kimi_inst/config.toml.stage-bak")" = 'original-kimi-backup' ] || fail 'kimi install overwrote existing .stage-bak'
 
 dsh_inst=$sandbox/dsh-inst
-mkdir -p "$dsh_inst"
-printf "# name: '@deepseek-ai/dsh-hooks-claude-code'\n" > "$dsh_inst/cordis.patch.yml"
+mkdir -p "$dsh_inst/profiles"
+printf "# name: '@deepseek-ai/dsh-hooks-claude-code'\n- insert:\n    - id: other-hooks\n      name: '@deepseek-ai/dsh-hooks-claude-code'\n      config:\n        configPath: /other/hooks.json\n" > "$dsh_inst/cordis.patch.yml"
 printf 'original-dsh-backup\n' > "$dsh_inst/cordis.patch.yml.stage-bak"
-case_ 'DSH install.sh ignores commented lines and preserves existing .stage-bak'
+case_ 'DSH install.sh checks same-block bridge+configPath, handles 0 profiles, and writes timestamped backup'
 data=$(DSH_HOME="$dsh_inst" "$BASH" "$project/.dsh/hooks/install.sh" 2>"$sandbox/stderr")
 assert_contains 'Registered the STAGE hook bridge'
+assert_contains 'Add the bridge to each profile'
 assertions=$((assertions + 1))
-grep -qE "^[[:space:]]*name: '@deepseek-ai/dsh-hooks-claude-code'" "$dsh_inst/cordis.patch.yml" || fail 'dsh install did not register active bridge'
+grep -qE "^[[:space:]]*configPath:[[:space:]]*\./\.dsh/hooks\.json" "$dsh_inst/cordis.patch.yml" || fail 'dsh install did not register active ./.dsh/hooks.json row'
 assertions=$((assertions + 1))
 [ "$(cat "$dsh_inst/cordis.patch.yml.stage-bak")" = 'original-dsh-backup' ] || fail 'dsh install overwrote existing .stage-bak'
+case_ 'DSH install.sh is idempotent once bridge+configPath row is active'
+data=$(DSH_HOME="$dsh_inst" "$BASH" "$project/.dsh/hooks/install.sh" 2>"$sandbox/stderr")
+assert_contains 'already registered'
 
 # Offline adopt & update regression for Antigravity: verifies tree isolation
 # and stale path notes on kept .agents/hooks.json.
@@ -806,7 +934,7 @@ grep -q 'does not point at ../.agy/hooks/' "$sandbox/update.log" || fail "missin
 case_ 'Payload commands were never executed'
 assertions=$((assertions + 1))
 [ ! -e "$project/payload-executed" ] || fail 'a hook executed payload text'
-case_ 'No Python or jq was invoked'
+case_ 'No Python, jq, or Perl was invoked'
 assertions=$((assertions + 1))
 [ ! -e "$PROBE_LOG" ] || fail "invoked: $(cat "$PROBE_LOG")"
 printf 'PASS: %s cases, %s assertions\n' "$cases" "$assertions"

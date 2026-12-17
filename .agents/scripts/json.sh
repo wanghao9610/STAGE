@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Portable JSON operations for STAGE scripts. Requires Bash 3.2 and POSIX awk.
-STAGE_JSON_LIB="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/json.awk"
+if declare -F stage_json_awk >/dev/null 2>&1 && [ -r "${STAGE_JSON_LIB:-}" ]; then
+    return 0 2>/dev/null || exit 0
+fi
+_stage_json_dir="${BASH_SOURCE[0]}"
+case "${_stage_json_dir}" in */*) _stage_json_dir="${_stage_json_dir%/*}" ;; *) _stage_json_dir=. ;; esac
+STAGE_JSON_LIB="$(cd -- "${_stage_json_dir}" && pwd -P)/json.awk"
 # The arguments travel as environment variables, exported in a subshell so they
 # never stay behind in the caller's shell for its later commands to inherit.
 stage_json_awk() (
@@ -15,94 +20,309 @@ stage_json_awk() (
 stage_json_eval() { local program=$1; shift; stage_json_awk "END { r = document(); $program }" "$@"; }
 stage_json_new() { local program=$1; shift; stage_json_awk "END { $program }" "$@" </dev/null; }
 stage_json_get() { stage_json_eval 'raw(at(r,a(1)))' "$1"; }
+stage_json_string() { stage_json_new 'print quote(a(1))' "$1"; }
 stage_json_object() {
-    stage_json_new 'r=object(); for(i=1;i<=ENVIRON["STAGE_JSON_ARG_COUNT"];i+=2) put(r,a(i),string(a(i+1))); print json(r)' "$@"
+    stage_json_new 'r=object(); for(i=1;i<=ENVIRON["STAGE_JSON_ARG_COUNT"]+0;i+=2) put(r,a(i),string(a(i+1))); print json(r)' "$@"
 }
 stage_json_field() { stage_json_eval 'x=at(r,a(1)); if(type(x)=="string") raw(x)' "$1"; }
-stage_json_string() { stage_json_new 'print quote(a(1))' "$1"; }
-# Read INVOLVE from $1/.env strictly: tolerates optional leading whitespace,
-# `export `, matching single/double quotes, CRLF, and an inline `#` comment
-# after whitespace; prints low, medium, or high, or nothing when absent/invalid.
-stage_env_involve() {
-    [ -r "$1/.env" ] || return 0
-    LC_ALL=C awk '
-        /^[[:blank:]]*(export[[:blank:]]+)?INVOLVE=/ {
-            sub(/^[^=]*=/, "")
-            sub(/\r$/, "")
-            value = $0
+# Extract one or more string fields in a single JSON parse. Each argument is a
+# dotted path or `|`-separated fallback chain; output is line-count-framed so
+# values with newlines, quotes, tabs, or trailing spaces survive losslessly.
+stage_json_fields() {
+    stage_json_eval '
+    n=ENVIRON["STAGE_JSON_ARG_COUNT"]+0
+    for(i=1;i<=n;i++) {
+        m=split(a(i), alts, "|"); v=""
+        for(j=1;j<=m;j++) {
+            x=at(r, alts[j])
+            if(type(x)=="string" && val(x)!="") { v=val(x); break }
         }
-        END {
-            q = sprintf("%c", 39)
-            if (value ~ ("^(low|\"low\"|" q "low" q ")([[:blank:]]+#[^\r]*)?[[:blank:]]*$")) print "low"
-            else if (value ~ ("^(medium|\"medium\"|" q "medium" q ")([[:blank:]]+#[^\r]*)?[[:blank:]]*$")) print "medium"
-            else if (value ~ ("^(high|\"high\"|" q "high" q ")([[:blank:]]+#[^\r]*)?[[:blank:]]*$")) print "high"
-        }
-    ' "$1/.env"
+        if(v=="") { print 0 }
+        else { k=split(v, lines, "\n"); print k; for(j=1;j<=k;j++) print lines[j] }
+    }' "$@"
+}
+# Single-pass multi-field reader into named shell variables (Bash 3.2 safe).
+# Usage: stage_json_read "$json" var1 'path1' var2 'path2a|path2b' ...
+stage_json_read() {
+    local _sjr_in="$1"
+    shift
+    local -a _sjr_vars=() _sjr_paths=()
+    while (( $# >= 2 )); do
+        _sjr_vars+=("$1")
+        _sjr_paths+=("$2")
+        printf -v "$1" '%s' ""
+        shift 2
+    done
+    (( ${#_sjr_vars[@]} > 0 )) || return 0
+    local _sjr_idx=0 _sjr_count _sjr_i _sjr_line _sjr_val
+    while (( _sjr_idx < ${#_sjr_vars[@]} )); do
+        IFS= read -r _sjr_count || break
+        case "${_sjr_count}" in ''|*[!0-9]*) break ;; esac
+        _sjr_val=""
+        for ((_sjr_i = 0; _sjr_i < _sjr_count; _sjr_i++)); do
+            IFS= read -r _sjr_line || _sjr_line=""
+            if (( _sjr_i == 0 )); then _sjr_val="${_sjr_line}"; else _sjr_val="${_sjr_val}"$'\n'"${_sjr_line}"; fi
+        done
+        printf -v "${_sjr_vars[_sjr_idx]}" '%s' "${_sjr_val}"
+        _sjr_idx=$((_sjr_idx + 1))
+    done < <(printf '%s' "${_sjr_in}" | stage_json_fields "${_sjr_paths[@]}" 2>/dev/null)
 }
 stage_json_context() {
-    stage_json_new 'r=object(); if(a(1)=="cursor") put(r,"additional_context",string(a(3))); else if(a(1)=="agy") { s=object(); put(s,"systemMessage",string(a(3))); m=object(); put(m,"systemMessage",s); arr=array(); add(arr,m); put(r,"injectSteps",arr) } else { x=object(); put(x,"hookEventName",string(a(2))); put(x,"additionalContext",string(a(3))); put(r,"hookSpecificOutput",x) }; print json(r)' "$@"
+    stage_json_new 'r=object(); if(a(1)=="cursor") put(r,"additional_context",string(a(3))); else if(a(1)=="agy") { s=object(); put(s,"systemMessage",string(a(3))); m=object(); put(m,"systemMessage",s); arr=array(); add(arr,m); put(r,"injectSteps",arr) } else if(a(1)=="devin") { x=object(); put(x,"hookEventName",string(a(2))); put(x,"additionalContext",string(a(3))); put(r,"hookSpecificOutput",x) } else { x=object(); put(x,"hookEventName",string(a(2))); put(x,"additionalContext",string(a(3))); put(r,"hookSpecificOutput",x) }; print json(r)' "$@"
+}
+# Reverse line readers seek from EOF on regular files so transcript queries stop
+# on the first matching line instead of reading an entire session log.
+stage__json_can_reverse() {
+    [ -f /dev/stdin ] || return 1
+    if [ -z "${STAGE_JSON_REV+x}" ]; then
+        if command -v tac >/dev/null 2>&1; then
+            STAGE_JSON_REV=tac
+        elif tail -r </dev/null >/dev/null 2>&1; then
+            STAGE_JSON_REV='tail -r'
+        else
+            STAGE_JSON_REV=none
+        fi
+    fi
+    [ "${STAGE_JSON_REV}" != none ]
 }
 stage_json_models() {
-    stage_json_awk '
-    BEGIN { streaming=1 }
-    # Only a line naming a "model" key can carry one; skipping the rest before the
-    # parse keeps a long transcript cheap.
+    local rev=0 prog
+    if stage__json_can_reverse; then rev=1; fi
+    prog='
+    BEGIN { streaming=1; rev=(a(1)=="1"); h=a(2); arg2=a(3) }
+    function check_model(r,    x,d,p,v) {
+        x=0
+        if(h=="claude" && field(r,"type")=="assistant" && (arg2=="true" || field(r,"isSidechain")!="true")) x=at(r,"message.model")
+        else if(h=="codex" && field(r,"type")=="turn_context") x=at(r,"payload.model")
+        else if(h=="qwen" && field(r,"type")=="assistant") x=get(r,"model")
+        else if(h=="agy" && field(r,"type")=="PLANNER_RESPONSE") x=get(r,"model")
+        else if(h=="dsh") {
+            d=0; if(field(r,"type")=="request/context") d=get(r,"data")
+            else if(field(r,"type")=="request/header") d=at(r,"data.header.config")
+            x=get(d,"model"); if(type(x)=="string") { p=field(d,"provider"); if(p!="") x=string(p "/" val(x)) }
+        }
+        if(type(x)=="string") {
+            v=val(x)
+            if(v!="" && v!="<synthetic>" && v!="auto") { last=v; return 1 }
+        }
+        return 0
+    }
+    function handle_line(line,    r,arr,i,k,subline) {
+        reset_json(); r=tryparse(line)
+        if(r) { if(check_model(r) && rev) exit; return }
+        if(!(rev && NR==1)) return
+        if(parse_failure=="extra JSON data") {
+            reset_json(); arr=trystream(line)
+            if(arr) for(i=0;i<size(arr);i++) if(check_model(get(arr,i))) exit
+            return
+        }
+        subline=line
+        while((k=index(substr(subline,2),"{"))>0) {
+            subline=substr(subline,k+1)
+            reset_json(); r=tryparse(subline)
+            if(r) { if(check_model(r)) exit; return }
+        }
+    }
     index($0, "\"model\"") == 0 { next }
-    { reset_json(); r=tryparse($0); if(!r) next; x=0
-      if(a(1)=="claude" && field(r,"type")=="assistant" && (a(2)=="true" || field(r,"isSidechain")!="true")) x=at(r,"message.model")
-      if(a(1)=="codex" && field(r,"type")=="turn_context") x=at(r,"payload.model")
-      if(a(1)=="qwen" && field(r,"type")=="assistant") x=get(r,"model")
-      if(a(1)=="agy" && field(r,"type")=="PLANNER_RESPONSE") x=get(r,"model")
-      if(a(1)=="dsh") {
-          d=0; if(field(r,"type")=="request/context") d=get(r,"data")
-          else if(field(r,"type")=="request/header") d=at(r,"data.header.config")
-          x=get(d,"model"); if(type(x)=="string") { p=field(d,"provider"); if(p!="") x=string(p "/" val(x)) }
-      }
-      if(type(x)=="string" && val(x)!="" && val(x)!="<synthetic>" && val(x)!="auto") last=val(x)
-    }
-    END { if(last!="") print last }' "$@"
+    h=="claude" && index($0, "\"assistant\"") == 0 { next }
+    h=="codex" && index($0, "\"turn_context\"") == 0 { next }
+    h=="qwen" && index($0, "\"assistant\"") == 0 { next }
+    h=="agy" && index($0, "\"PLANNER_RESPONSE\"") == 0 { next }
+    h=="dsh" && index($0, "request") == 0 { next }
+    { handle_line($0) }
+    END { if(last!="") print last }'
+    if [ "$rev" -eq 1 ]; then
+        ( set +o pipefail 2>/dev/null || true
+          # shellcheck disable=SC2086
+          ${STAGE_JSON_REV} 2>/dev/null | stage_json_awk "$prog" 1 "${1:-}" "${2:-}" )
+    else
+        ( set +o pipefail 2>/dev/null || true
+          LC_ALL=C grep -F '"model"' 2>/dev/null | stage_json_awk "$prog" 0 "${1:-}" "${2:-}" )
+    fi
 }
-# The argument text of the last STAGE invocation: a typed /stage* command (its
-# <command-args>, empty when it carried none) or a Skill call to a stage* skill
-# whose args name a whitespace-bounded involve=<level> token (or, for agy, the
-# last USER_INPUT whose <USER_REQUEST> opens with /stage*). Whitespace runs
-# collapse to one space.
+# Extract STAGE command invocations from a harness transcript JSONL.
+# $1 = mode: claude (default/empty), agy, codex, or qwen.
+# $2 = skip_first: "1" when reading from a mid-file tail chunk (drops NR==1).
+# Output (chronological, oldest first, starting from the latest typed command):
+# - claude: `T<tab><args>` for the latest typed STAGE command (if any), followed
+#   by `S<tab><args>` for each subsequent Skill call dispatching a stage skill
+#   with a whitespace-bounded involve=(low|medium|high) token.
+# - agy / codex / qwen: at most one line, `T<tab><args>` for the latest
+#   matching typed STAGE command (empty args for a bare command).
 stage_json_invocations() {
-    stage_json_awk '
-    BEGIN { streaming=1; agy=(a(1)=="agy") }
-    # Only a STAGE command line or a Skill tool call can carry an invocation; this
-    # runs on every gated tool call, so the rest of the transcript is not parsed.
-    agy && (index($0, "\"USER_INPUT\"") == 0 || (index($0, "/stage") == 0 && index($0, "\\/stage") == 0)) { next }
-    !agy && index($0, "command-name") == 0 && index($0, "\"Skill\"") == 0 { next }
-    { reset_json(); r=tryparse($0); if(!r) next
-      if(agy) {
-          if(field(r,"type")!="USER_INPUT") next
-          text=field(r,"content")
-          if(match(text, /<USER_REQUEST>[[:space:]]*/)) {
-              text=substr(text, RSTART+RLENGTH)
-              end=index(text, "</USER_REQUEST>")
-              if(end) text=substr(text, 1, end-1)
-          }
-          sub(/^[[:space:]]+/, "", text)
-          sub(/[[:space:]]+$/, "", text)
-          if(match(text, /^\/stage([a-z-]*)([[:space:]]+|$)/)) {
-              last=substr(text, RSTART+RLENGTH); found=1
-          }
-          next
-      }
-      if(field(r,"isSidechain")=="true") next
-      c=at(r,"message.content")
-      if(field(r,"type")=="user") {
-          text=""; if(type(c)=="string") text=val(c)
-          else for(i=0;i<size(c);i++) { x=get(c,i); if(field(x,"type")=="text") text=text (text!="" ? " " : "") field(x,"text") }
-          if(text ~ /<command-name>[[:space:]]*\/?stage/) {
-              last=""; found=1
-              if(match(text,/<command-args>/)) { args=substr(text,RSTART+RLENGTH); end=index(args,"</command-args>"); if(end) last=substr(args,1,end-1) }
-          }
-      } else if(field(r,"type")=="assistant") for(i=0;i<size(c);i++) {
-          x=get(c,i); args=val(at(x,"input.args"))
-          if(field(x,"type")=="tool_use" && field(x,"name")=="Skill" && val(at(x,"input.skill")) ~ /^stage/ && args ~ /(^|[[:space:]])involve=(low|medium|high)([[:space:]]|$)/) {last=args; found=1}
-      }
+    local rev=0 mode="${1:-claude}" skip_first="${2:-0}" prog
+    [ -n "${mode}" ] || mode="claude"
+    if [ "${skip_first}" != "1" ] && stage__json_can_reverse; then rev=1; fi
+    prog='
+    function join_text(node,    out,i,x,t) {
+        if(type(node)=="string") return val(node)
+        if(type(node)!="array") return ""
+        out=""
+        for(i=0;i<size(node);i++) {
+            x=get(node,i); t=field(x,"type")
+            if(t=="text" || t=="input_text" || (t=="" && has(x,"text"))) {
+                t=field(x,"text")
+                if(t!="") out=out (out!="" ? " " : "") t
+            }
+        }
+        return out
     }
-    END { if(found) { gsub(/[[:space:]]+/," ",last); print last } }' "$@"
+    function norm_ws(s) {
+        gsub(/[[:space:]]+/, " ", s)
+        sub(/^ /, "", s)
+        sub(/ $/, "", s)
+        return s
+    }
+    function record_t(args) {
+        has_t=1; t_args=norm_ws(args)
+        if(!rev) ns=0
+        return 1
+    }
+    function check_inv(r,    text,end,c,i,x,args,name,rest,rt,p,m,pts) {
+        if(mode=="agy") {
+            if(field(r,"type")!="USER_INPUT") return 0
+            text=field(r,"content")
+            if(match(text, /<USER_REQUEST>[[:space:]]*/)) {
+                text=substr(text, RSTART+RLENGTH)
+                end=index(text, "</USER_REQUEST>")
+                if(end) text=substr(text, 1, end-1)
+            }
+            sub(/^[[:space:]]+/, "", text); sub(/[[:space:]]+$/, "", text)
+            if(match(text, /^(\/[a-z0-9_-]+[[:space:]]+)?\/stage(-[a-z0-9-]+)?([[:space:]]+|$)/)) {
+                return record_t(substr(text, RSTART+RLENGTH))
+            }
+            return 0
+        }
+        if(mode=="codex") {
+            rt=field(r,"type"); text=""
+            if(rt=="event_msg") {
+                p=get(r,"payload")
+                if(field(p,"type")!="user_message") return 0
+                text=field(p,"message")
+            } else if(rt=="response_item") {
+                p=get(r,"payload")
+                if(field(p,"type")!="message" || field(p,"role")!="user") return 0
+                text=join_text(get(p,"content"))
+            } else if(rt=="user") {
+                if(field(r,"isSidechain")=="true" || field(r,"isMeta")=="true") return 0
+                m=get(r,"message")
+                if(type(m)=="string") text=val(m)
+                else if(type(m)=="object") text=join_text(get(m,"content"))
+                else text=join_text(get(r,"content"))
+            } else return 0
+            sub(/^[[:space:]]+/, "", text); sub(/[[:space:]]+$/, "", text)
+            if(match(text, /^(\/[a-z0-9_-]+[[:space:]]+)?[$\/]stage(-[a-z0-9-]+)?([[:space:]]+|$)/)) {
+                return record_t(substr(text, RSTART+RLENGTH))
+            }
+            return 0
+        }
+        if(mode=="qwen") {
+            if(field(r,"type")!="user" || field(r,"isSidechain")=="true" || field(r,"isMeta")=="true") return 0
+            m=get(r,"message"); text=""
+            if(type(m)=="string") text=val(m)
+            else if(type(m)=="object") {
+                pts=get(m,"parts")
+                if(type(pts)=="array") text=join_text(pts)
+                else text=join_text(get(m,"content"))
+            } else text=join_text(get(r,"content"))
+            sub(/^[[:space:]]+/, "", text); sub(/[[:space:]]+$/, "", text)
+            if(text ~ /^<command-(name|message)>/) {
+                name=""; if(match(text,/<command-name>[^<]*<\/command-name>/)) { name=norm_ws(substr(text,RSTART+14,RLENGTH-29)) }
+                args=""; if(match(text,/<command-args>/)) { rest=substr(text,RSTART+RLENGTH); end=index(rest,"</command-args>"); if(end) args=substr(rest,1,end-1) }
+                if(name ~ /^\/?stage(-[a-z0-9-]+)?$/ || args ~ /^[[:space:]]*\/stage(-[a-z0-9-]+)?([[:space:]]|$)/) return record_t(args)
+            } else if(match(text, /^(\/[a-z0-9_-]+[[:space:]]+)?\/stage(-[a-z0-9-]+)?([[:space:]]+|$)/)) {
+                return record_t(substr(text, RSTART+RLENGTH))
+            } else if(match(text, /^Read `\.agents\/commands\/stage(-auto)?\.md`[^\[\n]*\[/)) {
+                rest=substr(text, RSTART+RLENGTH)
+                end=index(rest, "]")
+                if(end) return record_t(substr(rest, 1, end-1))
+            }
+            return 0
+        }
+        if(field(r,"isSidechain")=="true") return 0
+        c=at(r,"message.content")
+        if(field(r,"type")=="user") {
+            if(field(r,"isMeta")=="true") return 0
+            if(type(c)!="string" && type(c)!="array") return 0
+            text=join_text(c)
+            if(text !~ /^[[:space:]]*<command-(name|message)>/) return 0
+            name=""; if(match(text,/<command-name>[^<]*<\/command-name>/)) { name=norm_ws(substr(text,RSTART+14,RLENGTH-29)) }
+            args=""; if(match(text,/<command-args>/)) { rest=substr(text,RSTART+RLENGTH); end=index(rest,"</command-args>"); if(end) args=substr(rest,1,end-1) }
+            if(name ~ /^\/?stage(-[a-z0-9-]+)?$/ || args ~ /^[[:space:]]*\/stage(-[a-z0-9-]+)?([[:space:]]|$)/) return record_t(args)
+            return 0
+        } else if(field(r,"type")=="assistant" && type(c)=="array") {
+            if(rev) {
+                for(i=size(c)-1;i>=0;i--) {
+                    x=get(c,i); args=field(get(x,"input"),"args")
+                    if(field(x,"type")=="tool_use" && field(x,"name")=="Skill" && field(get(x,"input"),"skill") ~ /^stage(-[a-z0-9-]+)?$/ && args ~ /(^|[[:space:]])involve=(low|medium|high)([[:space:]]|$)/) {
+                        s_list[++ns]=norm_ws(args)
+                    }
+                }
+            } else {
+                for(i=0;i<size(c);i++) {
+                    x=get(c,i); args=field(get(x,"input"),"args")
+                    if(field(x,"type")=="tool_use" && field(x,"name")=="Skill" && field(get(x,"input"),"skill") ~ /^stage(-[a-z0-9-]+)?$/ && args ~ /(^|[[:space:]])involve=(low|medium|high)([[:space:]]|$)/) {
+                        s_list[++ns]=norm_ws(args)
+                    }
+                }
+            }
+        }
+        return 0
+    }
+    function handle_line(line,    r,arr,i,k,subline) {
+        reset_json(); r=tryparse(line)
+        if(r) { if(check_inv(r) && rev) exit; return }
+        if(!(rev && NR==1)) return
+        if(parse_failure=="extra JSON data") {
+            reset_json(); arr=trystream(line)
+            if(arr) for(i=0;i<size(arr);i++) if(check_inv(get(arr,i))) exit
+            return
+        }
+        subline=line
+        while((k=index(substr(subline,2),"{"))>0) {
+            subline=substr(subline,k+1)
+            reset_json(); r=tryparse(subline)
+            if(r) { if(check_inv(r)) exit; return }
+        }
+    }
+    BEGIN {
+        streaming=1
+        rev=(a(1)=="1")
+        mode=a(2); if(mode=="") mode="claude"
+        skip_first=(a(3)=="1")
+        has_t=0; ns=0
+    }
+    skip_first && NR == 1 { next }
+    mode=="claude" && index($0, "<command-") == 0 && index($0, "\"Skill\"") == 0 { next }
+    mode=="agy" && (index($0, "\"USER_INPUT\"") == 0 || index($0, "stage") == 0) { next }
+    mode=="codex" && (index($0, "stage") == 0 || (index($0, "\"event_msg\"") == 0 && index($0, "\"response_item\"") == 0 && index($0, "\"user\"") == 0)) { next }
+    mode=="qwen" && (index($0, "\"user\"") == 0 || index($0, "stage") == 0) { next }
+    { handle_line($0) }
+    END {
+        if(has_t) print "T\t" t_args
+        if(mode=="claude") {
+            if(rev) { for(i=ns;i>=1;i--) print "S\t" s_list[i] }
+            else { for(i=1;i<=ns;i++) print "S\t" s_list[i] }
+        }
+    }'
+    if [ "$rev" -eq 1 ]; then
+        ( set +o pipefail 2>/dev/null || true
+          # shellcheck disable=SC2086
+          ${STAGE_JSON_REV} 2>/dev/null | stage_json_awk "$prog" 1 "$mode" 0 )
+    elif [ "${skip_first}" = "1" ]; then
+        ( set +o pipefail 2>/dev/null || true
+          stage_json_awk "$prog" 0 "$mode" 1 )
+    elif [ "$mode" = "agy" ]; then
+        ( set +o pipefail 2>/dev/null || true
+          LC_ALL=C grep -F '"USER_INPUT"' 2>/dev/null | LC_ALL=C grep -F 'stage' 2>/dev/null | stage_json_awk "$prog" 0 "$mode" 0 )
+    elif [ "$mode" = "codex" ]; then
+        ( set +o pipefail 2>/dev/null || true
+          LC_ALL=C grep -F 'stage' 2>/dev/null | stage_json_awk "$prog" 0 "$mode" 0 )
+    elif [ "$mode" = "qwen" ]; then
+        ( set +o pipefail 2>/dev/null || true
+          LC_ALL=C grep -F '"user"' 2>/dev/null | LC_ALL=C grep -F 'stage' 2>/dev/null | stage_json_awk "$prog" 0 "$mode" 0 )
+    else
+        ( set +o pipefail 2>/dev/null || true
+          LC_ALL=C grep -F -e '<command-' -e '"Skill"' 2>/dev/null | stage_json_awk "$prog" 0 "$mode" 0 )
+    fi
 }

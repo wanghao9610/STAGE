@@ -13,10 +13,11 @@
 # Kimi runs hooks from the project root, those entries then cover every STAGE
 # paper repository with no per-project editing.
 #
-# Safe to re-run: each hook is registered only when it is not there already, so a
-# machine set up before the commit guard existed gains just that one. It backs
-# the config up before its first modification, and appends new [[hooks]] table
-# arrays (valid TOML) rather than rewriting anything.
+# Safe to re-run: each hook is registered only when no active `command =` line
+# already references it outside comments, so a machine set up before the commit
+# guard existed gains just that one. It writes a timestamped backup before
+# modifying the config and appends new [[hooks]] table arrays (valid TOML)
+# rather than rewriting anything.
 set -euo pipefail
 
 cfg="${KIMI_CODE_HOME:-$HOME/.kimi-code}/config.toml"
@@ -35,7 +36,7 @@ done
 mkdir -p "$(dirname "$cfg")"
 [ -f "$cfg" ] || : > "$cfg"
 
-has_active_line() { # $1 = file, $2 = literal substring outside comments
+has_active_line() { # $1 = file, $2 = literal substring on an active command= line outside comments
   LC_ALL=C awk -v needle="$2" '
     {
       sub(/\r$/, "")
@@ -54,14 +55,14 @@ has_active_line() { # $1 = file, $2 = literal substring outside comments
         }
         out = out c
       }
-      if (index(out, needle) > 0) { found = 1; exit }
+      if (out ~ /^[[:space:]]*command[[:space:]]*=/ && index(out, needle) > 0) { found = 1; exit }
     }
     END { exit !found }
   ' "$1"
 }
 
 backed_up=false
-wrote_bak=false
+bak=""
 added=0
 for row in "${hooks[@]}"; do
   IFS='|' read -r script label event matcher timeout <<< "$row"
@@ -72,10 +73,8 @@ for row in "${hooks[@]}"; do
   fi
 
   if [ "$backed_up" = false ]; then
-    if [ ! -e "$cfg.stage-bak" ]; then
-      cp "$cfg" "$cfg.stage-bak"
-      wrote_bak=true
-    fi
+    bak="$(mktemp "${cfg}.stage-bak-$(date '+%Y%m%d-%H%M%S')-XXXXXX")"
+    cp -p "$cfg" "$bak"
     backed_up=true
   fi
 
@@ -97,9 +96,5 @@ if (( added == 0 )); then
   exit 0
 fi
 
-if [ "$wrote_bak" = true ]; then
-  echo "  backup written to $cfg.stage-bak"
-else
-  echo "  existing backup preserved at $cfg.stage-bak"
-fi
+echo "  backup written to ${bak}"
 echo "  they now run in every STAGE paper repository — no per-project setup needed."

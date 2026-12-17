@@ -1250,7 +1250,9 @@ for f in .claude/hooks/stage_model_id.sh .codex/hooks/stage_model_id.sh \
          .claude/hooks/stage_involve_gate.sh .claude/hooks/stage_involve_level.sh \
          .claude/hooks/stage_bash_gate.sh \
          .codex/hooks/stage_involve_gate.sh .qwen/hooks/stage_involve_gate.sh \
-         .agy/hooks/stage_involve_gate.sh .devin/hooks/stage_involve_gate.sh .devin/hooks/stage_bash_gate.sh \
+         .agy/hooks/stage_involve_gate.sh .devin/hooks/stage_involve_gate.sh \
+         .devin/hooks/stage_involve_level.sh .devin/hooks/stage_involve_record.sh \
+         .devin/hooks/stage_bash_gate.sh \
          .dsh/hooks/install.sh .kimi-code/hooks/install.sh; do
     [[ -x "${f}" ]] || { fail "${f} is missing or not executable"; hook_errors=1; }
     [[ -f "${f}" ]] && ! bash -n "${f}" 2>/dev/null && { fail "${f} does not parse"; hook_errors=1; }
@@ -1262,11 +1264,19 @@ for f in execs/run.sh execs/update.sh execs/scpts/inputs.sh execs/scpts/import.s
     [[ -x "${f}" ]] || { fail "${f} is missing or not executable"; hook_errors=1; }
     [[ -f "${f}" ]] && ! bash -n "${f}" 2>/dev/null && { fail "${f} does not parse"; hook_errors=1; }
 done
+[[ -f .agents/scripts/json.awk ]] || { fail ".agents/scripts/json.awk is missing"; hook_errors=1; }
 for f in .agents/scripts/json.sh .agents/scripts/shell_heredoc.sh \
-         .agents/scripts/commit_guard_core.sh .agents/scripts/bash_gate_core.sh \
-         .agents/scripts/memory_index.sh; do
+         .agents/scripts/commit_guard.sh .agents/scripts/bash_gate.sh \
+         .agents/scripts/involve.sh .agents/scripts/memory.sh \
+         .agents/scripts/model_id.sh; do
     if [[ ! -f "${f}" ]] || ! bash -n "${f}" 2>/dev/null; then
         fail "${f} is missing or does not parse"
+        hook_errors=1
+    fi
+done
+for obsolete in .agents/scripts/commit_guard_core.sh .agents/scripts/bash_gate_core.sh .agents/scripts/memory_index.sh; do
+    if [[ -e "${obsolete}" ]]; then
+        fail "${obsolete} should be retired now that canonical Phase 1 scripts exist"
         hook_errors=1
     fi
 done
@@ -1324,6 +1334,8 @@ for hook in stage_model_id.sh stage_memory.sh stage_commit_guard.sh stage_involv
         { fail ".agents/hooks.json does not register ../.agy/hooks/${hook}"; hook_errors=1; }
 done
 grep -qF 'stage_bash_gate.sh' .devin/hooks.v1.json || { fail ".devin/hooks.v1.json does not register stage_bash_gate.sh"; hook_errors=1; }
+grep -qF 'stage_involve_record.sh' .devin/hooks.v1.json || { fail ".devin/hooks.v1.json does not register stage_involve_record.sh"; hook_errors=1; }
+[[ -f .codex/plugins/stage/assets/icon.png ]] || { fail ".codex/plugins/stage/assets/icon.png is missing"; hook_errors=1; }
 grep -qF '.agy/skills' .agents/skills.json || \
     { fail ".agents/skills.json does not register Antigravity's /stage wrapper folder"; hook_errors=1; }
 for key in claude codex cursor; do
@@ -1340,23 +1352,23 @@ for w in .agy/skills/stage .agy/skills/stage-auto; do
 done
 grep -qF 'note_agy_hooks' execs/update.sh || \
     { fail "execs/update.sh lacks note_agy_hooks"; hook_errors=1; }
-#     The memory index lives once in .agents/scripts/memory_index.sh and every
+#     The memory index lives once in .agents/scripts/memory.sh and every
 #     harness's stage_memory.sh is a thin adapter sourcing it. Pin the shared
 #     core's field separator (' · '), 180-day aging window (BSD and GNU), literal
 #     type `env` gate, CRLF stripping, and non-source boundary, and verify all
 #     nine adapters delegate to the shared core rather than duplicating it.
-for f in .agents/scripts/memory_index.sh "${CONV_EN}"; do
+for f in .agents/scripts/memory.sh "${CONV_EN}"; do
     grep -qF ' · ' "${f}" 2>/dev/null || \
         { fail "${f} no longer carries the memory index separator ' · '"; hook_errors=1; }
 done
-{ grep -qF -- '-v-180d' .agents/scripts/memory_index.sh && grep -qF '180 days ago' .agents/scripts/memory_index.sh; } || \
-    { fail ".agents/scripts/memory_index.sh lost a spelling of the 180-day cutoff (-v-180d / '180 days ago')"; hook_errors=1; }
-grep -qF 'f["type"] == "env"' .agents/scripts/memory_index.sh || \
-    { fail ".agents/scripts/memory_index.sh no longer gates the stale mark on the literal type env"; hook_errors=1; }
-grep -qF 'sub(/\r$/, "")' .agents/scripts/memory_index.sh || \
-    { fail ".agents/scripts/memory_index.sh no longer strips trailing CR for CRLF memory files"; hook_errors=1; }
-grep -qF 'A memory is never a source for a number' .agents/scripts/memory_index.sh || \
-    { fail ".agents/scripts/memory_index.sh no longer states that a memory is never a source"; hook_errors=1; }
+{ grep -qF -- '-v-180d' .agents/scripts/memory.sh && grep -qF '180 days ago' .agents/scripts/memory.sh; } || \
+    { fail ".agents/scripts/memory.sh lost a spelling of the 180-day cutoff (-v-180d / '180 days ago')"; hook_errors=1; }
+grep -qF 'f["type"] == "env"' .agents/scripts/memory.sh || \
+    { fail ".agents/scripts/memory.sh no longer gates the stale mark on the literal type env"; hook_errors=1; }
+grep -qF 'sub(/\r$/, "")' .agents/scripts/memory.sh || \
+    { fail ".agents/scripts/memory.sh no longer strips trailing CR for CRLF memory files"; hook_errors=1; }
+grep -qF 'A memory is never a source for a number' .agents/scripts/memory.sh || \
+    { fail ".agents/scripts/memory.sh no longer states that a memory is never a source"; hook_errors=1; }
 grep -qF '180 days' "${CONV_EN}" || \
     { fail "conventions §12 (project memory) no longer states the 180-day aging window"; hook_errors=1; }
 for f in .claude/hooks/stage_memory.sh .codex/hooks/stage_memory.sh \
@@ -1364,10 +1376,10 @@ for f in .claude/hooks/stage_memory.sh .codex/hooks/stage_memory.sh \
          .dsh/hooks/stage_memory.sh .pi/extensions/stage-hooks/stage_memory.sh \
          .agy/hooks/stage_memory.sh .devin/hooks/stage_memory.sh \
          .qwen/hooks/stage_memory.sh; do
-    { grep -qF '.agents/scripts/memory_index.sh' "${f}" && grep -qF 'stage_memory_list' "${f}" && grep -qF 'stage_memory_context' "${f}"; } || \
-        { fail "${f} is not a thin adapter over .agents/scripts/memory_index.sh"; hook_errors=1; }
+    { grep -qF '.agents/scripts/memory.sh' "${f}" && grep -qF 'stage_memory_run' "${f}"; } || \
+        { fail "${f} is not a thin adapter over .agents/scripts/memory.sh"; hook_errors=1; }
     if grep -qE '^[[:space:]]*entries\(\)' "${f}"; then
-        fail "${f} duplicates entries() instead of delegating to .agents/scripts/memory_index.sh"
+        fail "${f} duplicates entries() instead of delegating to .agents/scripts/memory.sh"
         hook_errors=1
     fi
 done
@@ -1409,48 +1421,52 @@ if [[ -n "${memory_fixture}" ]]; then
     rm -rf "${memory_fixture}"
 fi
 
-# The commit guard, Bash gate, and heredoc reader live once as shared cores
-# under .agents/scripts/ and each harness script is a thin adapter sourcing its
-# core. Pin the shared cores' required symbols and guarantees, and verify every
-# harness adapter delegates instead of duplicating rule logic.
-{ grep -qE '^strip_heredocs\(\)' .agents/scripts/shell_heredoc.sh && grep -qE '^open_quote\(\)' .agents/scripts/shell_heredoc.sh; } || \
-    { fail ".agents/scripts/shell_heredoc.sh must define strip_heredocs() and open_quote()"; hook_errors=1; }
-grep -qF 'shell_heredoc.sh' .agents/scripts/commit_guard_core.sh || \
-    { fail ".agents/scripts/commit_guard_core.sh does not source shell_heredoc.sh"; hook_errors=1; }
-grep -qE '^stage_commit_guard_run\(\)' .agents/scripts/commit_guard_core.sh || \
-    { fail ".agents/scripts/commit_guard_core.sh does not define stage_commit_guard_run()"; hook_errors=1; }
-grep -qF 'a freeze tag is the immutable record of what was submitted' .agents/scripts/commit_guard_core.sh || \
-    { fail ".agents/scripts/commit_guard_core.sh: freeze-tag protection (conventions §1.4) is missing"; hook_errors=1; }
+# The commit guard, Bash gate, involve core, and heredoc reader live once as
+# canonical scripts under .agents/scripts/ and each harness script is a thin
+# adapter sourcing its core. Pin required symbols and guarantees, and verify
+# every harness adapter delegates instead of duplicating rule logic.
+{ grep -qE '^stage_strip_heredocs\(\)' .agents/scripts/shell_heredoc.sh && grep -qE '^stage_open_quote\(\)' .agents/scripts/shell_heredoc.sh; } || \
+    { fail ".agents/scripts/shell_heredoc.sh must define stage_strip_heredocs() and stage_open_quote()"; hook_errors=1; }
+grep -qF 'shell_heredoc.sh' .agents/scripts/commit_guard.sh || \
+    { fail ".agents/scripts/commit_guard.sh does not source shell_heredoc.sh"; hook_errors=1; }
+grep -qE '^stage_commit_guard_run\(\)' .agents/scripts/commit_guard.sh || \
+    { fail ".agents/scripts/commit_guard.sh does not define stage_commit_guard_run()"; hook_errors=1; }
+grep -qF 'a freeze tag is the immutable record of what was submitted' .agents/scripts/commit_guard.sh || \
+    { fail ".agents/scripts/commit_guard.sh: freeze-tag protection (conventions §1.4) is missing"; hook_errors=1; }
 for f in .claude/hooks/stage_commit_guard.sh .codex/hooks/stage_commit_guard.sh \
          .cursor/hooks/stage_commit_guard.sh .dsh/hooks/stage_commit_guard.sh \
          .kimi-code/hooks/stage_commit_guard.sh .pi/extensions/stage-hooks/stage_commit_guard.sh \
          .agy/hooks/stage_commit_guard.sh .devin/hooks/stage_commit_guard.sh \
          .qwen/hooks/stage_commit_guard.sh; do
-    { grep -qF '.agents/scripts/commit_guard_core.sh' "${f}" && grep -qF 'stage_commit_guard_run' "${f}"; } || \
-        { fail "${f} is not a thin adapter over .agents/scripts/commit_guard_core.sh"; hook_errors=1; }
-    if grep -qE '^[[:space:]]*strip_heredocs\(\)' "${f}"; then
-        fail "${f} duplicates strip_heredocs() instead of delegating to .agents/scripts/commit_guard_core.sh"
+    { grep -qF '.agents/scripts/commit_guard.sh' "${f}" && grep -qE 'stage_commit_guard_(json|run)' "${f}"; } || \
+        { fail "${f} is not a thin adapter over .agents/scripts/commit_guard.sh"; hook_errors=1; }
+    if grep -qE '^[[:space:]]*(stage_)?strip_heredocs\(\)' "${f}"; then
+        fail "${f} duplicates strip_heredocs() instead of delegating to .agents/scripts/commit_guard.sh"
         hook_errors=1
     fi
 done
-grep -qF 'shell_heredoc.sh' .agents/scripts/bash_gate_core.sh || \
-    { fail ".agents/scripts/bash_gate_core.sh does not source shell_heredoc.sh"; hook_errors=1; }
-grep -qE '^stage_bash_gate_allow\(\)' .agents/scripts/bash_gate_core.sh || \
-    { fail ".agents/scripts/bash_gate_core.sh does not define stage_bash_gate_allow()"; hook_errors=1; }
-if grep -qF -- '--quoted-pass' .agents/scripts/bash_gate_core.sh .claude/hooks/stage_bash_gate.sh .devin/hooks/stage_bash_gate.sh; then
+grep -qF 'shell_heredoc.sh' .agents/scripts/bash_gate.sh || \
+    { fail ".agents/scripts/bash_gate.sh does not source shell_heredoc.sh"; hook_errors=1; }
+grep -qE '^stage_bash_gate_allow\(\)' .agents/scripts/bash_gate.sh || \
+    { fail ".agents/scripts/bash_gate.sh does not define stage_bash_gate_allow()"; hook_errors=1; }
+if grep -qF -- '--quoted-pass' .agents/scripts/bash_gate.sh .claude/hooks/stage_bash_gate.sh .devin/hooks/stage_bash_gate.sh; then
     fail "bash gate still uses a --quoted-pass subprocess fork instead of an in-process Pass 2 call"
     hook_errors=1
 fi
 for f in .claude/hooks/stage_bash_gate.sh .devin/hooks/stage_bash_gate.sh; do
-    { grep -qF '.agents/scripts/bash_gate_core.sh' "${f}" && grep -qF 'stage_bash_gate_allow' "${f}"; } || \
-        { fail "${f} is not a thin adapter over .agents/scripts/bash_gate_core.sh"; hook_errors=1; }
-    if grep -qE '^[[:space:]]*strip_heredocs\(\)' "${f}"; then
-        fail "${f} duplicates strip_heredocs() instead of delegating to .agents/scripts/bash_gate_core.sh"
+    { grep -qF '.agents/scripts/bash_gate.sh' "${f}" && grep -qF 'stage_bash_gate_allow' "${f}"; } || \
+        { fail "${f} is not a thin adapter over .agents/scripts/bash_gate.sh"; hook_errors=1; }
+    if grep -qE '^[[:space:]]*(stage_)?strip_heredocs\(\)' "${f}"; then
+        fail "${f} duplicates strip_heredocs() instead of delegating to .agents/scripts/bash_gate.sh"
         hook_errors=1
     fi
 done
 grep -qF '"matcher": "^(edit|write_file|notebook_edit)$"' .qwen/settings.json || \
     { fail ".qwen/settings.json edit matcher is not anchored to ^(edit|write_file|notebook_edit)$"; hook_errors=1; }
+grep -qF '"matcher": "^run_shell_command$"' .qwen/settings.json || \
+    { fail ".qwen/settings.json shell matcher is not anchored to ^run_shell_command$"; hook_errors=1; }
+grep -qF 'stage_model_id.sh --resolve *' .qwen/settings.json || \
+    { fail ".qwen/settings.json permissions.allow missing stage_model_id.sh --resolve *"; hook_errors=1; }
 #     Parity shows the nine rule bodies agree, not what they decide, and each
 #     prelude still filters and parses on its own. Every copy runs, in a scratch
 #     repository at its own depth and fed the way its harness feeds it, over
@@ -1605,7 +1621,7 @@ deny|git push --mirror origin
 pass|git push origin main
 pass|git push origin refs/tags/freeze/x_2026-09-24
 pass|git push --tags
-pass|git push -d origin old-branch
+deny|git push -d origin old-branch
 deny|git push --delete origin freeze/x_2026-09-24
 deny|git push origin :tags/freeze/x_2026-09-24
 deny|git push --del origin v1.0
@@ -1617,15 +1633,15 @@ deny|git push --delete origin \\\nfreeze/x_2026-09-24
 deny|timeout 60 git push --delete origin freeze/x_2026-09-24
 deny|git commit --amen -m x
 pass|git push origin v1.0
-pass|git push -f production main
-pass|git push --prune origin 'refs/heads/*:refs/heads/*'
+deny|git push -f production main
+deny|git push --prune origin 'refs/heads/*:refs/heads/*'
 pass|git push -oci.variable=DEPLOY=false origin main v1.0
 pass|git push -u origin main
 pass|git push origin main # never --mirror
 pass|git add notes/claims.md # not -A
 pass|git push -n -d origin v1.0
-pass|git push -f tag feat
-pass|git push -f -o "merge_request.title=Fix tag v1.0" origin feat
+deny|git push -f tag feat
+deny|git push -f -o "merge_request.title=Fix tag v1.0" origin feat
 deny|doas -u me git push -d origin v1.0
 deny|caffeinate -t 600 git push origin :v1.0
 deny|git push -d origin v1.0 # a real delete
@@ -1636,6 +1652,16 @@ deny|git reset --ha
 deny|git tag --del v1.0
 deny|git stage --al
 deny|git push --repo=origin --delete freeze/x_2026-09-24
+deny|git update-ref --stdin
+deny|git update-ref -d refs/tags/v1.0
+deny|git filter-branch --tree-filter true
+deny|git filter-repo --force
+deny|bash -ce "git push --force"
+deny|bash -c -e "git push --force"
+deny|bash -c -- "git push --force"
+deny|env -S"git push --force"
+deny|env --split-string="git push --force"
+pass|bash -cn "git add -A"
 CASES
 )
     (( guard_errors == 0 )) && note "all nine commit guards decline a blanket add however git is spelled, and pass a named one"
@@ -1645,14 +1671,14 @@ fi
 for f in .claude/settings.json .codex/hooks.json .qwen/settings.json; do
     grep -qF stage_involve_gate.sh "${f}" || { fail "${f} does not register stage_involve_gate.sh"; hook_errors=1; }
 done
-for f in .claude/hooks/stage_involve_gate.sh .codex/hooks/stage_involve_gate.sh .qwen/hooks/stage_involve_gate.sh; do
-    grep -qF '"${involve}" == "low"' "${f}" || { fail "${f} no longer gates on involve=low"; hook_errors=1; }
-    grep -qF 'mates/*' "${f}" || { fail "${f} no longer keeps the prompt for mates/"; hook_errors=1; }
+grep -qF 'mates|mates/*|cycls/*/template|cycls/*/template/*' .agents/scripts/involve.sh || \
+    { fail ".agents/scripts/involve.sh no longer protects mates/ and cycls/*/template/"; hook_errors=1; }
+for f in .claude/hooks/stage_involve_gate.sh .codex/hooks/stage_involve_gate.sh .qwen/hooks/stage_involve_gate.sh .agy/hooks/stage_involve_gate.sh; do
+    { grep -qF '.agents/scripts/involve.sh' "${f}" && grep -qF 'stage_involve_path_ok' "${f}" && grep -qF 'stage_resolve_involve_level' "${f}"; } || \
+        { fail "${f} is not a thin adapter over .agents/scripts/involve.sh"; hook_errors=1; }
 done
-# Claude's gate takes the level from the shared resolver, so an invocation's
-# involve= token reaches it (conventions §7.7); a gate back on .env alone drops it.
-grep -qF 'involve="$(stage_involve_level "${input}" "${root}")"' .claude/hooks/stage_involve_gate.sh || \
-    { fail ".claude/hooks/stage_involve_gate.sh no longer takes its level from stage_involve_level.sh"; hook_errors=1; }
+{ grep -qF 'stage_involve_level.sh' .devin/hooks/stage_involve_gate.sh && grep -qF 'stage_involve_path_ok' .devin/hooks/stage_involve_gate.sh && grep -qF 'stage_devin_involve_low' .devin/hooks/stage_involve_gate.sh; } || \
+    { fail ".devin/hooks/stage_involve_gate.sh is not a thin adapter over stage_involve_level.sh"; hook_errors=1; }
 # The five edit gates allow an edit at involve=low and keep the prompt for
 # mates/, however the path spells it: a `..` climbing back in, or a doubled
 # slash that a plain `mates/*` test misses.
@@ -1720,8 +1746,8 @@ fi
 # cwd (Claude) / tool_input.workdir (Devin) in that directory of the fixture.
 grep -qF stage_bash_gate.sh .claude/settings.json || \
     { fail ".claude/settings.json does not register stage_bash_gate.sh"; hook_errors=1; }
-grep -qF 'involve="$(stage_involve_level "${input}" "${root}")"' .claude/hooks/stage_bash_gate.sh || \
-    { fail ".claude/hooks/stage_bash_gate.sh no longer takes its level from stage_involve_level.sh"; hook_errors=1; }
+grep -qF 'stage_resolve_involve_level claude' .claude/hooks/stage_bash_gate.sh || \
+    { fail ".claude/hooks/stage_bash_gate.sh no longer takes its level from involve.sh"; hook_errors=1; }
 if make_temp_dir stage-bash-gate-check; then
     gate_dir="${TMP_DIR}"
 else
@@ -1868,13 +1894,15 @@ CASES
     rm -rf "${gate_dir}"
 fi
 
+grep -qF 'writing-workflow-conventions section 8' .agents/scripts/model_id.sh 2>/dev/null || \
+    { fail ".agents/scripts/model_id.sh no longer points at writing-workflow-conventions section 8"; hook_errors=1; }
 for f in .claude/hooks/stage_model_id.sh .codex/hooks/stage_model_id.sh \
          .cursor/hooks/stage_model_id.sh .dsh/hooks/stage_model_id.sh \
          .kimi-code/hooks/stage_model_id.sh .pi/extensions/stage-hooks/stage_model_id.sh \
          .agy/hooks/stage_model_id.sh .devin/hooks/stage_model_id.sh \
          .qwen/hooks/stage_model_id.sh; do
-    grep -qF 'writing-workflow-conventions section 8' "${f}" 2>/dev/null || \
-        { fail "${f} no longer points at writing-workflow-conventions section 8"; hook_errors=1; }
+    { grep -qF '.agents/scripts/model_id.sh' "${f}" && grep -qF 'stage_model_id_run' "${f}"; } || \
+        { fail "${f} is not a thin adapter over .agents/scripts/model_id.sh"; hook_errors=1; }
 done
 grep -qF 'stage_model_id.sh --check' "${CONV_EN}" || \
     { fail "conventions §13 (harness hooks) no longer spells the Codex post-write check"; hook_errors=1; }

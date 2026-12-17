@@ -1,7 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "Bash(bash .claude/hooks/stage_model_id.sh --resolve:*)"
+      "Bash(bash .claude/hooks/stage_model_id.sh --resolve:*)",
+      "Bash(bash .claude/skills/stage-flow-status/scripts/scan.sh)",
+      "Bash(bash .claude/skills/stage-flow-status/scripts/scan.sh:*)"
     ]
   },
   "hooks": {
@@ -20,7 +22,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stage_commit_guard.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stage_commit_guard.sh",
+            "timeout": 60
           },
           {
             "type": "command",

@@ -100,7 +100,7 @@ test("plan mode refuses unsupported shell syntax and malformed arguments", () =>
 	]) assert.equal(isSafeCommand(command), false, command);
 });
 
-test("plan mode refuses delegates that can edit, in every dispatch shape", () => {
+test("plan mode refuses delegates that can edit or run unrestricted bash, in every dispatch shape", () => {
 	const agents = [
 		{ name: "stage-collector", tools: ["read", "grep", "find", "ls", "bash"] },
 		{ name: "stage-auditor", tools: ["read", "grep", "find", "ls"] },
@@ -108,12 +108,15 @@ test("plan mode refuses delegates that can edit, in every dispatch shape", () =>
 		{ name: "empty-tools", tools: [] },
 		{ name: "untyped" },
 	];
-	assert.deepEqual(writeCapableAgents({ agent: "stage-collector" }, agents), []);
+	assert.deepEqual(writeCapableAgents({ agent: "stage-auditor" }, agents), []);
+	assert.deepEqual(writeCapableAgents({ agent: "stage-collector" }, agents), ["stage-collector"]);
 	assert.deepEqual(writeCapableAgents({ agent: "stage-implementer" }, agents), ["stage-implementer"]);
 	assert.deepEqual(writeCapableAgents({ agent: "empty-tools" }, agents), ["empty-tools"]);
 	assert.deepEqual(writeCapableAgents({ agent: "untyped" }, agents), ["untyped"]);
+	assert.deepEqual(writeCapableAgents({ tasks: [{ agent: "stage-auditor" }, { agent: "stage-collector" }] }, agents), ["stage-collector"]);
 	assert.deepEqual(writeCapableAgents({ tasks: [{ agent: "stage-auditor" }, { agent: "stage-implementer" }] }, agents), ["stage-implementer"]);
-	assert.deepEqual(writeCapableAgents({ chain: [{ agent: "stage-collector" }, { agent: "untyped" }] }, agents), ["untyped"]);
+	assert.deepEqual(writeCapableAgents({ chain: [{ agent: "stage-collector" }, { agent: "untyped" }] }, agents), ["stage-collector", "untyped"]);
+	assert.deepEqual(writeCapableAgents({ chain: [{ agent: "stage-auditor" }] }, agents), []);
 	assert.deepEqual(writeCapableAgents({ agent: "unknown" }, agents), []);
 });
 

@@ -1,6 +1,7 @@
 {
   "permissions": {
     "allow": [
+      "Bash(bash .qwen/hooks/stage_model_id.sh --resolve *)",
       "Bash(bash .qwen/skills/stage-flow-status/scripts/scan.sh)",
       "Bash(bash .qwen/skills/stage-flow-status/scripts/scan.sh *)"
     ]
@@ -18,7 +19,7 @@
         ]
       },
       {
-        "matcher": "run_shell_command",
+        "matcher": "^run_shell_command$",
         "hooks": [
           {
             "type": "command",

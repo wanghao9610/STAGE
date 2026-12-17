@@ -14,8 +14,9 @@
 # STAGE project with no per-project editing, and a project without .dsh/hooks.json
 # registers nothing.
 #
-# Safe to re-run: the row is added only when it is not there already, the file is
-# backed up before its first modification, and the row is appended as a new patch
+# Safe to re-run: the row is added only when no active list item already loads
+# the bridge with configPath ./.dsh/hooks.json, the file is backed up to a
+# timestamped file before modification, and the row is appended as a new patch
 # operation rather than rewriting anything.
 #
 # It installs no packages. The bridge is not a dsh dependency, so this script
@@ -36,12 +37,17 @@ done
 mkdir -p "${dsh_home}"
 [ -f "${patch}" ] || : > "${patch}"
 
-has_active_line() { # $1 = file, $2 = literal substring outside comments
-  LC_ALL=C awk -v needle="$2" '
-    {
-      sub(/\r$/, "")
-      if ($0 ~ /^[[:space:]]*#/) next
-      line = $0; out = ""; q = ""
+# True when an active (non-commented) YAML list item carries both the bridge
+# package name and `configPath: ./.dsh/hooks.json` (or `.dsh/hooks.json`).
+# Quote-aware comment stripping keeps `#` inside quoted scalars while ignoring
+# full-line and trailing comments; block-scoped matching keeps another repo's
+# or user's custom configPath on the same bridge from masking STAGE's row.
+has_active_bridge_row() { # $1 = file, $2 = bridge package name
+  LC_ALL=C awk -v b="$2" '
+    function strip_comment(line,    out, q, i, c) {
+      sub(/\r$/, "", line)
+      if (line ~ /^[[:space:]]*#/) return ""
+      out = ""; q = ""
       for (i = 1; i <= length(line); i++) {
         c = substr(line, i, 1)
         if (q == "") {
@@ -55,20 +61,31 @@ has_active_line() { # $1 = file, $2 = literal substring outside comments
         }
         out = out c
       }
-      if (index(out, needle) > 0) { found = 1; exit }
+      return out
     }
-    END { exit !found }
+    {
+      line = strip_comment($0)
+      if (line ~ /^[[:space:]]*$/) next
+      if (line ~ /^[[:space:]]*-[[:space:]]+(insert|id|name):/) {
+        if (has_bridge && has_cfg) found = 1
+        has_bridge = 0
+        has_cfg = 0
+      }
+      if (index(line, b) > 0) has_bridge = 1
+      if (line ~ /^[[:space:]]*configPath:[[:space:]]*["\047]?(\.\/)?\.dsh\/hooks\.json["\047]?[[:space:]]*$/) has_cfg = 1
+    }
+    END {
+      if (has_bridge && has_cfg) found = 1
+      exit !found
+    }
   ' "$1"
 }
 
-if has_active_line "${patch}" "${bridge}" 2>/dev/null; then
-  echo "The hook bridge is already registered in ${patch} — left alone."
+if has_active_bridge_row "${patch}" "${bridge}" 2>/dev/null; then
+  echo "STAGE's ./.dsh/hooks.json bridge entry is already registered in ${patch} — left alone."
 else
-  wrote_bak=false
-  if [ ! -e "${patch}.stage-bak" ]; then
-    cp "${patch}" "${patch}.stage-bak"
-    wrote_bak=true
-  fi
+  bak="$(mktemp "${patch}.stage-bak-$(date '+%Y%m%d-%H%M%S')-XXXXXX")"
+  cp -p "${patch}" "${bak}"
   {
     printf '\n# --- STAGE hooks (added by .dsh/hooks/install.sh) ---\n'
     printf '# configPath is relative on purpose: it resolves against the directory dsh was\n'
@@ -81,11 +98,7 @@ else
     printf '        configPath: ./.dsh/hooks.json\n'
   } >> "${patch}"
   echo "Registered the STAGE hook bridge in ${patch}"
-  if [ "${wrote_bak}" = true ]; then
-    echo "  backup written to ${patch}.stage-bak"
-  else
-    echo "  existing backup preserved at ${patch}.stage-bak"
-  fi
+  echo "  backup written to ${bak}"
   echo "  it now applies in every STAGE project you launch dsh from — no per-project setup."
 fi
 
@@ -93,17 +106,19 @@ fi
 # A profile missing it fails the row at boot, which is worth naming here rather
 # than leaving to a startup error.
 needs=()
+profiles_found=0
 if [ -d "${dsh_home}/profiles" ]; then
   for dir in "${dsh_home}"/profiles/*/; do
     [ -d "${dir}" ] || continue
     name="$(basename "${dir}")"
     [ "${name}" = "node_modules" ] && continue
+    profiles_found=$((profiles_found + 1))
     [ -d "${dir}node_modules/${bridge}" ] || needs+=("${name}")
   done
 fi
 
 echo
-if (( ${#needs[@]} == 0 )) && [ -d "${dsh_home}/profiles" ]; then
+if (( profiles_found > 0 && ${#needs[@]} == 0 )); then
   echo "Every profile already carries ${bridge}."
 else
   echo "Add the bridge to each profile you use — it is not a dsh dependency:"
