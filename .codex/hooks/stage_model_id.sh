@@ -35,7 +35,7 @@ if [ "${1:-}" = "--resolve" ]; then
   fi
 
   if [ -z "${resolved}" ]; then
-    [ -n "${session_model}" ] && printf '%s\n' "${session_model}"
+    [ -n "${session_model}" ] && [ "${session_model}" != "auto" ] && printf '%s\n' "${session_model}"
     exit 0
   fi
   case "${session_model}" in
@@ -72,7 +72,9 @@ if [ "${1:-}" = "--check" ]; then
   # The session model goes along so the check expects exactly what the resolver
   # told the skill to write, suffix included.
   expected=$(bash "$0" --resolve "${transcript}" "${session_model}")
-  [ -n "${expected}" ] || expected="${session_model}"
+  if [ -z "${expected}" ] && [ -n "${session_model}" ] && [ "${session_model}" != "auto" ]; then
+    expected="${session_model}"
+  fi
   [ -n "${expected}" ] || expected="unrecorded"
 
   # STAGE artifacts carry model_id in one registered shape, a YAML frontmatter
@@ -108,13 +110,14 @@ input=$(cat)
 payload_field() { printf '%s' "$input" | stage_json_field "$1" 2>/dev/null; }
 
 model=$(payload_field model)
+[ "${model}" = "auto" ] && model=""
 transcript=$(payload_field transcript_path)
 # Codex offers no project-directory variable, and registers this hook by the same
 # relative path, which resolves from the project root a skill also runs in.
 self=".codex/hooks/stage_model_id.sh"
 printf -v transcript_arg '%q' "${transcript:-}"
 printf -v model_arg '%q' "${model:-}"
-ctx="STAGE provenance: session_model_id = ${model:-unrecorded}. This is the exact id SessionStart reported, stated directly even when a rollout exists. Before a STAGE skill records a model_id or a model_trail entry (writing-workflow-conventions section 8), run: bash ${self} --resolve ${transcript_arg} ${model_arg}. Copy its output verbatim; if it prints nothing, use session_model_id, and use 'unrecorded' only when both are absent. Never infer an id from a family description such as 'GPT-5 family'. After writing each file that section 8 requires to carry a model_id (never one under manus/ or mates/, a venue.yml, poster.tex, or a template kit), run: bash ${self} --check <artifact> ${transcript_arg} ${model_arg}, replacing <artifact> with its path. A nonzero result blocks reporting completion or committing."
+ctx="STAGE provenance: session_model_id = ${model:-unrecorded}. This is the exact id SessionStart reported, stated directly even when a rollout exists. Before a STAGE skill records a model_id or a model_trail entry (writing-workflow-conventions section 8), run: bash ${self} --resolve ${transcript_arg} ${model_arg} — then copy its output verbatim; if it prints nothing, use session_model_id, and use 'unrecorded' only when both are absent. Never infer an id from a family description such as 'GPT-5 family'. After writing each file that section 8 requires to carry a model_id (never one under manus/ or mates/, a venue.yml, poster.tex, or a template kit), run: bash ${self} --check <artifact> ${transcript_arg} ${model_arg} — replacing <artifact> with its path. A nonzero result blocks reporting completion or committing."
 
 # Encode context without losing quotes, backslashes or line breaks.
 stage_json_context hook SessionStart "${ctx}"

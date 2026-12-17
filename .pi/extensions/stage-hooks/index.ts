@@ -29,10 +29,12 @@ const HOOK_DIR = dirname(fileURLToPath(import.meta.url));
 
 export default function (pi: ExtensionAPI) {
     // The context message is injected at a prompt rather than at session start,
-    // because session_start cannot add to the conversation. Pending is set again
-    // on a model change so the provenance line that reaches the writing turn is
-    // the model actually writing.
-    let pending = true;
+    // because session_start cannot add to the conversation. Memory is injected
+    // once at session start (pendingMemory), while model provenance is
+    // re-injected on model_select (pendingModel) so the writing turn sees the
+    // model actually writing without repeating the memory index.
+    let pendingMemory = true;
+    let pendingModel = true;
     let injectedModel = "";
 
     const hook = (name: string) => join(HOOK_DIR, name);
@@ -57,23 +59,29 @@ export default function (pi: ExtensionAPI) {
     };
 
     pi.on("session_start", async () => {
-        pending = true;
+        pendingMemory = true;
+        pendingModel = true;
         injectedModel = "";
     });
 
     pi.on("model_select", async (event) => {
-        if (modelId(event.model) !== injectedModel) pending = true;
+        if (modelId(event.model) !== injectedModel) pendingModel = true;
     });
 
     pi.on("before_agent_start", async (_event, ctx) => {
-        if (!pending) return;
-        pending = false;
-        injectedModel = modelId(ctx.model);
-
-        const parts = [
-            await context("stage_model_id.sh", [injectedModel]),
-            await context("stage_memory.sh"),
-        ].filter((part) => part.length > 0);
+        if (!pendingMemory && !pendingModel) return;
+        const parts: string[] = [];
+        if (pendingModel) {
+            pendingModel = false;
+            injectedModel = modelId(ctx.model);
+            const modelPart = await context("stage_model_id.sh", [injectedModel]);
+            if (modelPart.length > 0) parts.push(modelPart);
+        }
+        if (pendingMemory) {
+            pendingMemory = false;
+            const memoryPart = await context("stage_memory.sh");
+            if (memoryPart.length > 0) parts.push(memoryPart);
+        }
         if (parts.length === 0) return;
 
         return {
@@ -85,11 +93,12 @@ export default function (pi: ExtensionAPI) {
         };
     });
 
-    pi.on("tool_call", async (event) => {
+    pi.on("tool_call", async (event, ctx) => {
         if (!isToolCallEventType("bash", event)) return;
         // The guard declines by printing one reason and exiting non-zero; exit 0
         // with no output is its "no decision", and so is a copy that would not run.
-        const { code, text } = await run(hook("stage_commit_guard.sh"), [event.input.command], 60000);
+        const args = ctx?.cwd ? [event.input.command, ctx.cwd] : [event.input.command];
+        const { code, text } = await run(hook("stage_commit_guard.sh"), args, 60000);
         if (code > 0 && text) return { block: true, reason: text };
     });
 }

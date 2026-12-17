@@ -10,9 +10,11 @@ Cursor discovers both `.cursor/skills/` and the tool-neutral shared root `.agent
 | Root | Harness wording |
 |---|---|
 | `.agents/skills/` | tool-neutral shared root; bare skill names and role-based capability wording |
+| `.agy/skills/` | Antigravity: explicit-only `/stage` and `/stage-auto` wrappers (paired with `.agents/skills/`) |
 | `.claude/skills/` | Claude Code: `/stage-*`, `Bash`, `Read`, `AskUserQuestion`, `Agent` |
 | `.codex/skills/` | Codex: per-skill UI manifests (`agents/openai.yaml`) paired with `.agents/skills/` (`$stage-*`) |
 | `.cursor/skills/` | Cursor: `/stage-*`, `Shell`, `Read`, `AskQuestion`, `Task` |
+| `.devin/skills/` | Devin: explicit-only `/stage`, `/stage-auto`, and user-only wrappers for the six † skills (paired with `.agents/skills/`) |
 | `.dsh/skills/` | DSH: `/skill:stage-*`, `bash`, `read`, `ask_user_question`, `subagent` |
 | `.kimi-code/skills/` | Kimi Code: `/skill:stage-*`, `Bash`, `Read`, `AskUserQuestion`, `Agent` |
 | `.pi/skills/` | Pi: `/stage-*`, lower-case built-ins plus STAGE's prefixed extensions |

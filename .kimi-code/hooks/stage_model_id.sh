@@ -42,12 +42,33 @@ if [ -n "${sid}" ]; then
 fi
 
 # --- configured default model from config.toml (global; Kimi has no per-project config) ---
+# Read only top-level non-empty default_model before the first [table] section.
 model=""
 cfg="${KIMI_CODE_HOME:-$HOME/.kimi-code}/config.toml"
 if [ -f "$cfg" ]; then
-  model=$(LC_ALL=C grep -E '^[[:space:]]*default_model[[:space:]]*=' "$cfg" | head -1 \
-            | LC_ALL=C sed -E "s/^[^=]*=[[:space:]]*[\"']?([^\"'#]*)[\"']?.*/\\1/" \
-            | LC_ALL=C sed -E 's/[[:space:]]+$//')
+  model=$(LC_ALL=C awk '
+    { sub(/\r$/, "") }
+    /^[[:space:]]*\[/ { exit }
+    /^[[:space:]]*default_model[[:space:]]*=/ {
+      val = $0
+      sub(/^[^=]*=[[:space:]]*/, "", val)
+      if (substr(val, 1, 1) == "\"") {
+        val = substr(val, 2)
+        i = index(val, "\"")
+        if (i > 0) val = substr(val, 1, i - 1)
+        else val = ""
+      } else if (substr(val, 1, 1) == "\047") {
+        val = substr(val, 2)
+        i = index(val, "\047")
+        if (i > 0) val = substr(val, 1, i - 1)
+        else val = ""
+      } else {
+        sub(/[[:space:]]*#.*$/, "", val)
+        sub(/[[:space:]]+$/, "", val)
+      }
+      if (val != "") { print val; exit }
+    }
+  ' "$cfg")
 fi
 
 if [ -n "${model:-}" ]; then

@@ -35,18 +35,47 @@ done
 mkdir -p "$(dirname "$cfg")"
 [ -f "$cfg" ] || : > "$cfg"
 
+has_active_line() { # $1 = file, $2 = literal substring outside comments
+  LC_ALL=C awk -v needle="$2" '
+    {
+      sub(/\r$/, "")
+      if ($0 ~ /^[[:space:]]*#/) next
+      line = $0; out = ""; q = ""
+      for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (q == "") {
+          if (c == "#") break
+          if (c == "\"" || c == "\047") q = c
+        } else if (q == "\"") {
+          if (c == "\\" && i < length(line)) { out = out c substr(line, ++i, 1); continue }
+          if (c == "\"") q = ""
+        } else if (q == "\047") {
+          if (c == "\047") q = ""
+        }
+        out = out c
+      }
+      if (index(out, needle) > 0) { found = 1; exit }
+    }
+    END { exit !found }
+  ' "$1"
+}
+
 backed_up=false
+wrote_bak=false
 added=0
 for row in "${hooks[@]}"; do
   IFS='|' read -r script label event matcher timeout <<< "$row"
 
-  if grep -qF "${script}" "$cfg" 2>/dev/null; then
+  if has_active_line "$cfg" "${script}" 2>/dev/null; then
     echo "${label} already registered in $cfg — skipped."
     continue
   fi
 
   if [ "$backed_up" = false ]; then
-    cp "$cfg" "$cfg.stage-bak"
+    if [ ! -e "$cfg.stage-bak" ]; then
+      cp "$cfg" "$cfg.stage-bak"
+      wrote_bak=true
+    fi
     backed_up=true
   fi
 
@@ -68,5 +97,9 @@ if (( added == 0 )); then
   exit 0
 fi
 
-echo "  backup written to $cfg.stage-bak"
+if [ "$wrote_bak" = true ]; then
+  echo "  backup written to $cfg.stage-bak"
+else
+  echo "  existing backup preserved at $cfg.stage-bak"
+fi
 echo "  they now run in every STAGE paper repository — no per-project setup needed."

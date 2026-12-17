@@ -72,7 +72,7 @@ stage_json_invocations() {
     BEGIN { streaming=1; agy=(a(1)=="agy") }
     # Only a STAGE command line or a Skill tool call can carry an invocation; this
     # runs on every gated tool call, so the rest of the transcript is not parsed.
-    agy && (index($0, "\"USER_INPUT\"") == 0 || index($0, "/stage") == 0) { next }
+    agy && (index($0, "\"USER_INPUT\"") == 0 || (index($0, "/stage") == 0 && index($0, "\\/stage") == 0)) { next }
     !agy && index($0, "command-name") == 0 && index($0, "\"Skill\"") == 0 { next }
     { reset_json(); r=tryparse($0); if(!r) next
       if(agy) {

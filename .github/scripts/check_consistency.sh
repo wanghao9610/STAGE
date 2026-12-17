@@ -1261,10 +1261,14 @@ for f in execs/run.sh execs/update.sh execs/scpts/import.sh execs/scpts/lint.sh 
     [[ -x "${f}" ]] || { fail "${f} is missing or not executable"; hook_errors=1; }
     [[ -f "${f}" ]] && ! bash -n "${f}" 2>/dev/null && { fail "${f} does not parse"; hook_errors=1; }
 done
-if [[ ! -f .agents/scripts/json.sh ]] || ! bash -n .agents/scripts/json.sh 2>/dev/null; then
-    fail ".agents/scripts/json.sh is missing or does not parse"
-    hook_errors=1
-fi
+for f in .agents/scripts/json.sh .agents/scripts/shell_heredoc.sh \
+         .agents/scripts/commit_guard_core.sh .agents/scripts/bash_gate_core.sh \
+         .agents/scripts/memory_index.sh; do
+    if [[ ! -f "${f}" ]] || ! bash -n "${f}" 2>/dev/null; then
+        fail "${f} is missing or does not parse"
+        hook_errors=1
+    fi
+done
 for f in .agents/hooks.json .agents/skills.json .claude/settings.json .codex/hooks.json \
          .cursor/hooks.json .devin/hooks.v1.json .devin/config.json .dsh/hooks.json \
          .pi/settings.json .qwen/settings.json; do
@@ -1335,45 +1339,36 @@ for w in .agy/skills/stage .agy/skills/stage-auto; do
 done
 grep -qF 'note_agy_hooks' execs/update.sh || \
     { fail "execs/update.sh lacks note_agy_hooks"; hook_errors=1; }
-#     The memory index's field separator — space, middle dot, space — is what all
-#     nine memory hooks build their lines with, and what conventions §12 documents as
-#     the shape a session reads. Reword it in one place and the hooks and §12
-#     describe two different lines.
-for f in .claude/hooks/stage_memory.sh .codex/hooks/stage_memory.sh \
-         .cursor/hooks/stage_memory.sh .kimi-code/hooks/stage_memory.sh \
-         .dsh/hooks/stage_memory.sh .pi/extensions/stage-hooks/stage_memory.sh \
-         .agy/hooks/stage_memory.sh .devin/hooks/stage_memory.sh \
-         .qwen/hooks/stage_memory.sh "${CONV_EN}"; do
+#     The memory index lives once in .agents/scripts/memory_index.sh and every
+#     harness's stage_memory.sh is a thin adapter sourcing it. Pin the shared
+#     core's field separator (' · '), 180-day aging window (BSD and GNU), literal
+#     type `env` gate, CRLF stripping, and non-source boundary, and verify all
+#     nine adapters delegate to the shared core rather than duplicating it.
+for f in .agents/scripts/memory_index.sh "${CONV_EN}"; do
     grep -qF ' · ' "${f}" 2>/dev/null || \
         { fail "${f} no longer carries the memory index separator ' · '"; hook_errors=1; }
 done
-#     The aging rule is copied the same way: every memory hook carries both date
-#     spellings of the 180-day cutoff (BSD and GNU) and gates the stale mark on
-#     the literal type `env` read from the frontmatter, and §12 states the
-#     same window. Change one copy and the others keep answering for a rule the
-#     store no longer follows.
-for f in .claude/hooks/stage_memory.sh .codex/hooks/stage_memory.sh \
-         .cursor/hooks/stage_memory.sh .kimi-code/hooks/stage_memory.sh \
-         .dsh/hooks/stage_memory.sh .pi/extensions/stage-hooks/stage_memory.sh \
-         .agy/hooks/stage_memory.sh .devin/hooks/stage_memory.sh \
-         .qwen/hooks/stage_memory.sh; do
-    { grep -qF -- '-v-180d' "${f}" && grep -qF '180 days ago' "${f}"; } || \
-        { fail "${f} lost a spelling of the 180-day cutoff (-v-180d / '180 days ago')"; hook_errors=1; }
-    grep -qF 'f["type"] == "env"' "${f}" || \
-        { fail "${f} no longer gates the stale mark on the literal type env"; hook_errors=1; }
-done
+{ grep -qF -- '-v-180d' .agents/scripts/memory_index.sh && grep -qF '180 days ago' .agents/scripts/memory_index.sh; } || \
+    { fail ".agents/scripts/memory_index.sh lost a spelling of the 180-day cutoff (-v-180d / '180 days ago')"; hook_errors=1; }
+grep -qF 'f["type"] == "env"' .agents/scripts/memory_index.sh || \
+    { fail ".agents/scripts/memory_index.sh no longer gates the stale mark on the literal type env"; hook_errors=1; }
+grep -qF 'sub(/\r$/, "")' .agents/scripts/memory_index.sh || \
+    { fail ".agents/scripts/memory_index.sh no longer strips trailing CR for CRLF memory files"; hook_errors=1; }
+grep -qF 'A memory is never a source for a number' .agents/scripts/memory_index.sh || \
+    { fail ".agents/scripts/memory_index.sh no longer states that a memory is never a source"; hook_errors=1; }
 grep -qF '180 days' "${CONV_EN}" || \
     { fail "conventions §12 (project memory) no longer states the 180-day aging window"; hook_errors=1; }
-#     Every copy tells the session that a memory is never a source (conventions
-#     §9); drop it from one and that harness reads the index without the
-#     boundary conventions §12 puts on it.
 for f in .claude/hooks/stage_memory.sh .codex/hooks/stage_memory.sh \
          .cursor/hooks/stage_memory.sh .kimi-code/hooks/stage_memory.sh \
          .dsh/hooks/stage_memory.sh .pi/extensions/stage-hooks/stage_memory.sh \
          .agy/hooks/stage_memory.sh .devin/hooks/stage_memory.sh \
          .qwen/hooks/stage_memory.sh; do
-    grep -qF 'A memory is never a source for a number' "${f}" || \
-        { fail "${f} no longer states that a memory is never a source"; hook_errors=1; }
+    { grep -qF '.agents/scripts/memory_index.sh' "${f}" && grep -qF 'stage_memory_list' "${f}" && grep -qF 'stage_memory_context' "${f}"; } || \
+        { fail "${f} is not a thin adapter over .agents/scripts/memory_index.sh"; hook_errors=1; }
+    if grep -qE '^[[:space:]]*entries\(\)' "${f}"; then
+        fail "${f} duplicates entries() instead of delegating to .agents/scripts/memory_index.sh"
+        hook_errors=1
+    fi
 done
 #     What the awk does is shown, not read: every copy is run at its own depth
 #     against one store of four memories — an aged `env`, a fresh `env`, a
@@ -1413,59 +1408,48 @@ if [[ -n "${memory_fixture}" ]]; then
     rm -rf "${memory_fixture}"
 fi
 
-# The commit guard's rule body — everything from its heredoc reader down — is one
-# decision table in nine copies; only the prelude (event wiring, payload
-# parsing, deny encoding, project-root depth) may differ per tree. Existence and
-# parse checks cannot see a tree enforcing someone else's rules: three trees
-# once shipped a guard with no freeze-tag protection and another repository's
-# § numbers, and every check above stayed green. Byte parity over the extracted
-# span is what catches that, and the freeze-tag marker pins the one rule whose
-# loss is a silent hole even if the baseline itself is edited.
-guard_rules() { sed -n '/^# A heredoc body is data, not commands: a commit/,$p' "$1"; }
-GUARD_BASE="$(guard_rules .claude/hooks/stage_commit_guard.sh)"
-if [[ -z "${GUARD_BASE}" ]]; then
-    fail ".claude/hooks/stage_commit_guard.sh: rule body not found (heredoc reader missing)"
-    hook_errors=1
-fi
-for f in .codex/hooks/stage_commit_guard.sh .cursor/hooks/stage_commit_guard.sh \
-         .dsh/hooks/stage_commit_guard.sh .kimi-code/hooks/stage_commit_guard.sh \
-         .pi/extensions/stage-hooks/stage_commit_guard.sh .qwen/hooks/stage_commit_guard.sh \
-         .agy/hooks/stage_commit_guard.sh .devin/hooks/stage_commit_guard.sh; do
-    if [[ "$(guard_rules "${f}")" != "${GUARD_BASE}" ]]; then
-        fail "${f}: commit-guard rule body differs from .claude's — the nine copies decline the same commands, and only the prelude adapts per harness"
-        hook_errors=1
-    fi
-done
+# The commit guard, Bash gate, and heredoc reader live once as shared cores
+# under .agents/scripts/ and each harness script is a thin adapter sourcing its
+# core. Pin the shared cores' required symbols and guarantees, and verify every
+# harness adapter delegates instead of duplicating rule logic.
+{ grep -qE '^strip_heredocs\(\)' .agents/scripts/shell_heredoc.sh && grep -qE '^open_quote\(\)' .agents/scripts/shell_heredoc.sh; } || \
+    { fail ".agents/scripts/shell_heredoc.sh must define strip_heredocs() and open_quote()"; hook_errors=1; }
+grep -qF 'shell_heredoc.sh' .agents/scripts/commit_guard_core.sh || \
+    { fail ".agents/scripts/commit_guard_core.sh does not source shell_heredoc.sh"; hook_errors=1; }
+grep -qE '^stage_commit_guard_run\(\)' .agents/scripts/commit_guard_core.sh || \
+    { fail ".agents/scripts/commit_guard_core.sh does not define stage_commit_guard_run()"; hook_errors=1; }
+grep -qF 'a freeze tag is the immutable record of what was submitted' .agents/scripts/commit_guard_core.sh || \
+    { fail ".agents/scripts/commit_guard_core.sh: freeze-tag protection (conventions §1.4) is missing"; hook_errors=1; }
 for f in .claude/hooks/stage_commit_guard.sh .codex/hooks/stage_commit_guard.sh \
          .cursor/hooks/stage_commit_guard.sh .dsh/hooks/stage_commit_guard.sh \
          .kimi-code/hooks/stage_commit_guard.sh .pi/extensions/stage-hooks/stage_commit_guard.sh \
          .agy/hooks/stage_commit_guard.sh .devin/hooks/stage_commit_guard.sh \
          .qwen/hooks/stage_commit_guard.sh; do
-    grep -qF 'a freeze tag is the immutable record of what was submitted' "${f}" || \
-        { fail "${f}: freeze-tag protection (conventions §1.4) is missing from the commit guard"; hook_errors=1; }
-done
-#     The guards read heredocs with the Bash gate's reader, and the two Bash
-#     gates share the same rule body; a fix to one that misses the other leaves
-#     a body hiding a command from one hook alone.
-heredoc_reader() { sed -n '/^strip_heredocs() {$/,/^}$/p' "$1"; }
-HEREDOC_BASE="$(heredoc_reader .claude/hooks/stage_bash_gate.sh)"
-for f in .claude/hooks/stage_commit_guard.sh .devin/hooks/stage_bash_gate.sh; do
-    if [[ -z "${HEREDOC_BASE}" || "$(heredoc_reader "${f}")" != "${HEREDOC_BASE}" ]]; then
-        fail "${f}: strip_heredocs differs from .claude/hooks/stage_bash_gate.sh's"
+    { grep -qF '.agents/scripts/commit_guard_core.sh' "${f}" && grep -qF 'stage_commit_guard_run' "${f}"; } || \
+        { fail "${f} is not a thin adapter over .agents/scripts/commit_guard_core.sh"; hook_errors=1; }
+    if grep -qE '^[[:space:]]*strip_heredocs\(\)' "${f}"; then
+        fail "${f} duplicates strip_heredocs() instead of delegating to .agents/scripts/commit_guard_core.sh"
         hook_errors=1
     fi
 done
-bash_gate_code() { # $1 = stage_bash_gate.sh -> normalized executable rule body from strip_heredocs down
-    sed -n '/^strip_heredocs() {$/,$p' "$1" |
-        sed -e 's/DEVIN_PROJECT_DIR/CLAUDE_PROJECT_DIR/g' \
-            -e 's|^printf '\''{"decision":"approve","reason":"involve=low (stage_bash_gate.sh)"}\\n'\''$|printf '\''{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"involve=low (stage_bash_gate.sh)"}}\\n'\''|' \
-            -e 's/"decision":"approve"/"permissionDecision":"allow"/g' |
-        grep -vE '^[[:space:]]*(#|$)'
-}
-if [[ "$(bash_gate_code .claude/hooks/stage_bash_gate.sh)" != "$(bash_gate_code .devin/hooks/stage_bash_gate.sh)" ]]; then
-    fail ".devin/hooks/stage_bash_gate.sh: rule body differs from .claude/hooks/stage_bash_gate.sh"
+grep -qF 'shell_heredoc.sh' .agents/scripts/bash_gate_core.sh || \
+    { fail ".agents/scripts/bash_gate_core.sh does not source shell_heredoc.sh"; hook_errors=1; }
+grep -qE '^stage_bash_gate_allow\(\)' .agents/scripts/bash_gate_core.sh || \
+    { fail ".agents/scripts/bash_gate_core.sh does not define stage_bash_gate_allow()"; hook_errors=1; }
+if grep -qF -- '--quoted-pass' .agents/scripts/bash_gate_core.sh .claude/hooks/stage_bash_gate.sh .devin/hooks/stage_bash_gate.sh; then
+    fail "bash gate still uses a --quoted-pass subprocess fork instead of an in-process Pass 2 call"
     hook_errors=1
 fi
+for f in .claude/hooks/stage_bash_gate.sh .devin/hooks/stage_bash_gate.sh; do
+    { grep -qF '.agents/scripts/bash_gate_core.sh' "${f}" && grep -qF 'stage_bash_gate_allow' "${f}"; } || \
+        { fail "${f} is not a thin adapter over .agents/scripts/bash_gate_core.sh"; hook_errors=1; }
+    if grep -qE '^[[:space:]]*strip_heredocs\(\)' "${f}"; then
+        fail "${f} duplicates strip_heredocs() instead of delegating to .agents/scripts/bash_gate_core.sh"
+        hook_errors=1
+    fi
+done
+grep -qF '"matcher": "^(edit|write_file|notebook_edit)$"' .qwen/settings.json || \
+    { fail ".qwen/settings.json edit matcher is not anchored to ^(edit|write_file|notebook_edit)$"; hook_errors=1; }
 #     Parity shows the nine rule bodies agree, not what they decide, and each
 #     prelude still filters and parses on its own. Every copy runs, in a scratch
 #     repository at its own depth and fed the way its harness feeds it, over
@@ -1683,8 +1667,9 @@ if [[ -n "${edit_dir}" ]]; then
                 out="$(python3 -c 'import json, sys; print(json.dumps({"tool_name": "Write", "tool_input": {"file_path": sys.argv[1]}}))' "$2" \
                     | CLAUDE_PROJECT_DIR="${edit_dir}" QWEN_PROJECT_DIR="${edit_dir}" bash ".$1/hooks/stage_involve_gate.sh" 2>/dev/null)" ;;
             codex)
+                # Codex's gate resolves the project root from its own script path, so it runs from a copy.
                 out="$(python3 -c 'import json, sys; print(json.dumps({"tool_name": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Update File: " + sys.argv[1] + "\n*** End Patch\n"}}))' "$2" \
-                    | (cd "${edit_dir}" && bash "${ROOT_DIR}/.codex/hooks/stage_involve_gate.sh") 2>/dev/null)" ;;
+                    | (cd "${edit_dir}" && bash "${edit_dir}/.codex/hooks/stage_involve_gate.sh") 2>/dev/null)" ;;
             devin)
                 out="$(python3 -c 'import json, sys; print(json.dumps({"tool_name": "write", "tool_input": {"file_path": sys.argv[1]}}))' "$2" \
                     | DEVIN_PROJECT_DIR="${edit_dir}" bash .devin/hooks/stage_involve_gate.sh 2>/dev/null)" ;;
@@ -1696,8 +1681,9 @@ if [[ -n "${edit_dir}" ]]; then
         [[ "${out}" == *'allow'* || "${out}" == *'approve'* ]] && printf 'allow' || printf 'prompt'
     }
     edit_errors=0
-    mkdir -p "${edit_dir}/.agy/hooks" "${edit_dir}/.agents"
+    mkdir -p "${edit_dir}/.agy/hooks" "${edit_dir}/.codex/hooks" "${edit_dir}/.agents"
     cp .agy/hooks/stage_involve_gate.sh "${edit_dir}/.agy/hooks/"
+    cp .codex/hooks/stage_involve_gate.sh "${edit_dir}/.codex/hooks/"
     cp -R .agents/scripts "${edit_dir}/.agents/"
     for edit_gate in claude qwen codex devin agy; do
         while IFS='|' read -r edit_want edit_path; do
@@ -1707,10 +1693,14 @@ if [[ -n "${edit_dir}" ]]; then
         done <<'CASES'
 allow|/notes/claims.md
 prompt|/mates/a.csv
+prompt|/Mates/MANIFEST.md
 prompt|//mates/a.csv
 prompt|/notes/../mates/a.csv
 prompt|/.env
+prompt|/.ENV
+prompt|/cycls/x_2026/template
 prompt|/cycls/x_2026/template/k.cls
+prompt|/cycls/x_2026/poster/template
 prompt|/cycls/x_2026/poster/template/p.cls
 allow|/cycls/x_2026/venue.yml
 CASES
@@ -1743,7 +1733,7 @@ if [[ -n "${gate_dir}" ]]; then
     mkdir -p "${gate_dir}/notes" "${gate_dir}/mates" "${gate_dir}/wkdrs"
     printf 'x\n' > "${gate_dir}/notes/claims.md"
     printf 'x\n' > "${gate_dir}/mates/MANIFEST.md"
-    git -C "${gate_dir}" init -q && git -C "${gate_dir}" add notes/claims.md mates/MANIFEST.md
+    git -C "${gate_dir}" init -q && git -C "${gate_dir}" add notes/claims.md mates/MANIFEST.md && git -C "${gate_dir}" -c user.name=ci -c user.email=ci@ci commit -qm init
     gate_errors=0
     while IFS= read -r err; do
         [[ -n "${err}" ]] || continue

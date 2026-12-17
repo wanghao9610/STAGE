@@ -36,10 +36,39 @@ done
 mkdir -p "${dsh_home}"
 [ -f "${patch}" ] || : > "${patch}"
 
-if grep -qF "${bridge}" "${patch}" 2>/dev/null; then
+has_active_line() { # $1 = file, $2 = literal substring outside comments
+  LC_ALL=C awk -v needle="$2" '
+    {
+      sub(/\r$/, "")
+      if ($0 ~ /^[[:space:]]*#/) next
+      line = $0; out = ""; q = ""
+      for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (q == "") {
+          if (c == "#") break
+          if (c == "\"" || c == "\047") q = c
+        } else if (q == "\"") {
+          if (c == "\\" && i < length(line)) { out = out c substr(line, ++i, 1); continue }
+          if (c == "\"") q = ""
+        } else if (q == "\047") {
+          if (c == "\047") q = ""
+        }
+        out = out c
+      }
+      if (index(out, needle) > 0) { found = 1; exit }
+    }
+    END { exit !found }
+  ' "$1"
+}
+
+if has_active_line "${patch}" "${bridge}" 2>/dev/null; then
   echo "The hook bridge is already registered in ${patch} — left alone."
 else
-  cp "${patch}" "${patch}.stage-bak"
+  wrote_bak=false
+  if [ ! -e "${patch}.stage-bak" ]; then
+    cp "${patch}" "${patch}.stage-bak"
+    wrote_bak=true
+  fi
   {
     printf '\n# --- STAGE hooks (added by .dsh/hooks/install.sh) ---\n'
     printf '# configPath is relative on purpose: it resolves against the directory dsh was\n'
@@ -52,7 +81,11 @@ else
     printf '        configPath: ./.dsh/hooks.json\n'
   } >> "${patch}"
   echo "Registered the STAGE hook bridge in ${patch}"
-  echo "  backup written to ${patch}.stage-bak"
+  if [ "${wrote_bak}" = true ]; then
+    echo "  backup written to ${patch}.stage-bak"
+  else
+    echo "  existing backup preserved at ${patch}.stage-bak"
+  fi
   echo "  it now applies in every STAGE project you launch dsh from — no per-project setup."
 fi
 

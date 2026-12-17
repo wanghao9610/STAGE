@@ -8,7 +8,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "edit|write_file|notebook_edit",
+        "matcher": "^(edit|write_file|notebook_edit)$",
         "hooks": [
           {
             "type": "command",

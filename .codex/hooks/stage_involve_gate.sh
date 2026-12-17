@@ -6,20 +6,17 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../.agents/scripts/json.sh" || { ec
 # overwrites, and every venue.yml value entering as confirmed are questions a
 # skill asks, not prompts a hook can answer.
 #
-# Codex's counterpart to Claude's PreToolUse gate, written to Codex's own shapes.
-# PermissionRequest is the event that fires just before the CLI waits on the
-# user, and it is the one that takes decision.behavior; PreToolUse also documents
-# an allow, but a released codex-cli rejected it, so approval goes through the
-# event built for it. Registered under [hooks.PermissionRequest] in
-# .codex/hooks.json, matching apply_patch. Codex offers no project-directory
-# variable and runs hooks with the session cwd as their working directory, which
-# is the project root a skill also runs in.
-#
-# Silence means "no decision", so every other level, every patch this declines,
-# and a project with no .env fall through to the normal approval prompt.
+# Registered under [hooks.PermissionRequest] in .codex/hooks.json, matching
+# apply_patch. Resolves the project root from its own script path rather than
+# ${PWD} so running from a subdirectory cannot mis-resolve .env or protected
+# paths, and requires tool_input.command to be a pure apply_patch envelope with
+# no chained shell commands before or after `*** End Patch`.
 set -uo pipefail
 
-root="${PWD}"
+root_logical="$(cd -- "$(dirname -- "$0")/../.." 2>/dev/null && pwd -L)" || exit 0
+root_physical="$(cd -- "$(dirname -- "$0")/../.." 2>/dev/null && pwd -P)" || exit 0
+root="${root_physical}"
+pwd_physical="$(pwd -P 2>/dev/null)" || pwd_physical=""
 
 # The payload is read before the level is tested: the runtime writes it to this
 # hook's stdin, and a hook that exits without reading leaves that write to fail.
@@ -32,41 +29,70 @@ involve="$(stage_env_involve "${root}")"
 # the paths are the envelope's own headers rather than a field.
 patch_text() { printf '%s' "$input" | stage_json_field tool_input.command 2>/dev/null; }
 
-# Every path the patch names must sit in the project, outside the dot-directories
-# at its root — .git, .codex, .stage, the other tool trees — whose contents are
-# project machinery rather than the manuscript, the notes, or the cycle files a
-# run is writing, outside mates/, the read-only evidence that only
-# execs/scpts/import.sh and stage-evid-curator write, and outside a venue kit
-# under cycls/<cycle>/template/, poster kits included, unpacked whole and never
-# edited (§10.4).
+# Every path the patch names must sit in the project, outside dot-directories
+# (.git, .codex, .stage, .env), outside mates/, and outside a venue/poster kit
+# under cycls/<cycle>/[poster/]template — matched case-insensitively so macOS
+# APFS spellings such as Mates/MANIFEST.md stay protected.
 path_ok() { # $1 = path as the header writes it, relative to cwd or absolute
-    local rel="$1"
+    local rel="$1" rel_lc
     case "$1" in
-        /*) case "$1" in
-                "${root}"/*) rel="${1#"${root}"/}" ;;
+        /*)
+            case "$1" in
+                "${root_physical}"/*) rel="${1#"${root_physical}"/}" ;;
+                "${root_logical}"/*) rel="${1#"${root_logical}"/}" ;;
                 *) return 1 ;;
             esac ;;
+        *)
+            if [[ "${pwd_physical}" == "${root_physical}" ]]; then
+                rel="$1"
+            elif [[ "${pwd_physical}" == "${root_physical}"/* ]]; then
+                rel="${pwd_physical#"${root_physical}"/}/$1"
+            else
+                return 1
+            fi ;;
     esac
-    # A doubled slash hides mates/ from the patterns (`<root>//mates/x`).
-    case "${rel}" in
-        .*|mates|mates/*|cycls/*/template/*|*/..|*/../*|/*|*//*) return 1 ;;
+    [[ -z "${rel}" || "${rel}" == /* || "${rel}" == *//* || "${rel}" == .. || "${rel}" == ../* || "${rel}" == */../* || "${rel}" == */.. ]] && return 1
+    rel_lc="${rel}"
+    case "${rel_lc}" in *[A-Z]*) rel_lc="$(printf '%s' "${rel_lc}" | LC_ALL=C tr 'A-Z' 'a-z')" ;; esac
+    case "${rel_lc}" in
+        .*|mates|mates/*|cycls/*/template|cycls/*/template/*) return 1 ;;
     esac
     return 0
 }
 
-headers="$(patch_text | grep -E '^\*\*\* (Add|Update|Delete) File: |^\*\*\* Move to: ')"
+# Require a pure apply_patch envelope: starts on line 1 with `*** Begin Patch`,
+# ends on the last non-blank line with `*** End Patch`, has no nested patch
+# boundaries (preventing chained shell commands after `*** End Patch`), contains
+# no Delete File or Move to headers, and names at least one added/updated file.
+paths="$(patch_text | LC_ALL=C awk '
+    {
+        sub(/\r$/, "")
+        lines[++n] = $0
+    }
+    END {
+        while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
+        if (n < 3) exit 1
+        if (lines[1] != "*** Begin Patch") exit 1
+        if (lines[n] != "*** End Patch") exit 1
+        count = 0
+        for (i = 2; i < n; i++) {
+            line = lines[i]
+            if (line == "*** Begin Patch" || line == "*** End Patch") exit 1
+            if (line ~ /^\*\*\* (Delete File|Move to): /) exit 1
+            if (line ~ /^\*\*\* (Add|Update) File: /) {
+                sub(/^\*\*\* (Add|Update) File: /, "", line)
+                if (line == "") exit 1
+                print line
+                count++
+            }
+        }
+        if (count == 0) exit 1
+    }
+')" || exit 0
+[[ -n "${paths}" ]] || exit 0
 
-# No envelope, no decision. A Bash command reaching this hook by a mis-set
-# matcher carries no headers either, so it declines rather than admitting a shell
-# command through the gate meant for edits.
-[[ -n "${headers}" ]] || exit 0
-
-# The gate covers what Claude's covers: files added and files updated. A patch
-# that deletes or renames keeps its prompt, deletion being asked at every level.
-printf '%s\n' "${headers}" | grep -qE '^\*\*\* Delete File: |^\*\*\* Move to: ' && exit 0
-
-while IFS= read -r header; do
-    path_ok "${header#*: }" || exit 0
-done <<< "${headers}"
+while IFS= read -r p; do
+    path_ok "${p}" || exit 0
+done <<< "${paths}"
 
 printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\n'

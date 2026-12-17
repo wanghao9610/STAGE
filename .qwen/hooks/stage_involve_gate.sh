@@ -11,7 +11,10 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../.agents/scripts/json.sh" || { ec
 # is read on each call, so editing .env takes effect without a restart.
 set -uo pipefail
 
-root="${QWEN_PROJECT_DIR:-${PWD}}"
+root_raw="${QWEN_PROJECT_DIR:-${PWD}}"
+root_logical="$(cd -- "${root_raw}" 2>/dev/null && pwd -L)" || root_logical="${root_raw%/}"
+root_physical="$(cd -- "${root_raw}" 2>/dev/null && pwd -P)" || root_physical="${root_raw%/}"
+root="${root_physical}"
 
 # The payload is read before the level is tested: the runtime writes it to this
 # hook's stdin, and a hook that exits without reading leaves that write to fail.
@@ -26,20 +29,21 @@ edited_path() { printf '%s' "$input" | stage_json_eval 'x=at(r,"tool_input.file_
 
 path="$(edited_path)"
 case "${path}" in
-    "${root}"/*) rel="${path#"${root}"/}" ;;
+    "${root_physical}"/*) rel="${path#"${root_physical}"/}" ;;
+    "${root_logical}"/*) rel="${path#"${root_logical}"/}" ;;
     *) exit 0 ;;
 esac
 
-# Dot-directories at the project root — .git, .qwen, .stage, the other tool
-# trees — keep their prompt, the way auto-edit mode keeps one for protected
-# paths. Their contents are project machinery, not the manuscript, the notes, or
-# the cycle files a run is writing. mates/ keeps its prompt too: the evidence is
-# read-only, written only through execs/scpts/import.sh and stage-evid-curator.
-# So does a venue kit under cycls/<cycle>/template/, poster kits included: it is
-# unpacked whole and never edited (§10.4). A `..` segment can climb back out of
-# the root, and a doubled slash hides mates/ from the test (`<root>//mates/x`),
-# so a path carrying either keeps its prompt as well.
-[[ "${rel}" == .* || "${rel}" == mates || "${rel}" == mates/* || "${rel}" == cycls/*/template/* || "${rel}" == */../* || "${rel}" == */.. ]] && exit 0
-[[ "${rel}" == /* || "${rel}" == *//* ]] && exit 0
+# Dot-directories at the project root (.git, .qwen, .stage, .env), mates/
+# (read-only evidence), and venue/poster kits under cycls/<cycle>/[poster/]template
+# keep their prompt — matched case-insensitively so macOS APFS spellings such as
+# Mates/MANIFEST.md stay protected. Traversal segments and doubled slashes also
+# keep their prompt.
+[[ -z "${rel}" || "${rel}" == /* || "${rel}" == *//* || "${rel}" == .. || "${rel}" == ../* || "${rel}" == */../* || "${rel}" == */.. ]] && exit 0
+rel_lc="${rel}"
+case "${rel_lc}" in *[A-Z]*) rel_lc="$(printf '%s' "${rel_lc}" | LC_ALL=C tr 'A-Z' 'a-z')" ;; esac
+case "${rel_lc}" in
+    .*|mates|mates/*|cycls/*/template|cycls/*/template/*) exit 0 ;;
+esac
 
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"INVOLVE=low"}}\n'

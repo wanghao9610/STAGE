@@ -5,21 +5,14 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../.agents/scripts/json.sh" || { ec
 # untouched: the STOP line and deletions are questions a skill asks, not
 # permission prompts a hook can answer.
 #
-# Devin's hook payload names the tool call and its input but no transcript
-# path, so the `involve=` token of the most recent STAGE command cannot reach
-# this hook the way Claude Code's can: the level is .env's INVOLVE, resolved
-# on each call so an edit to .env takes effect without a restart. Silence
-# means "no decision", so every other level, every path this declines, and a
-# project that sets none fall through to the normal permission flow.
-#
 # Registered under PreToolUse matching ^(edit|write|notebook_edit)$ in
-# .devin/hooks.v1.json — anchored, because Devin matches a regex anywhere in the
-# tool name, and todo_write or an MCP tool such as mcp__<server>__write_file must
-# not inherit this approve. apply_patch is left out: its input field is not
-# documented, so its edits keep their prompt at every level.
+# .devin/hooks.v1.json.
 set -uo pipefail
 
-root="${DEVIN_PROJECT_DIR:-${PWD}}"
+root_raw="${DEVIN_PROJECT_DIR:-${PWD}}"
+root_logical="$(cd -- "${root_raw}" 2>/dev/null && pwd -L)" || root_logical="${root_raw%/}"
+root_physical="$(cd -- "${root_raw}" 2>/dev/null && pwd -P)" || root_physical="${root_raw%/}"
+root="${root_physical}"
 
 # The payload is read before the level is tested: a hook that exits without
 # reading stdin leaves the runtime's write to fail.
@@ -33,20 +26,21 @@ edited_path() { printf '%s' "$input" | stage_json_eval 'x=at(r,"tool_input.file_
 
 path="$(edited_path)"
 case "${path}" in
-    "${root}"/*) rel="${path#"${root}"/}" ;;
+    "${root_physical}"/*) rel="${path#"${root_physical}"/}" ;;
+    "${root_logical}"/*) rel="${path#"${root_logical}"/}" ;;
     *) exit 0 ;;
 esac
 
-# Dot-directories at the project root — .git, .devin, .stage, the other tool
-# trees — keep their prompt, the way auto-edit mode keeps one for protected
-# paths. Their contents are project machinery, not the manuscript, the notes, or
-# the cycle files a run is writing. mates/ keeps its prompt too: the evidence is
-# read-only, written only through execs/scpts/import.sh and stage-evid-curator.
-# So does a venue kit under cycls/<cycle>/template/, poster kits included: it is
-# unpacked whole and never edited (§10.4). A `..` segment can climb back out of
-# the root, and a doubled slash hides mates/ from the test (`<root>//mates/x`),
-# so a path carrying either keeps its prompt as well.
-[[ "${rel}" == .* || "${rel}" == mates || "${rel}" == mates/* || "${rel}" == cycls/*/template/* || "${rel}" == */../* || "${rel}" == */.. ]] && exit 0
-[[ "${rel}" == /* || "${rel}" == *//* ]] && exit 0
+# Dot-directories at the project root (.git, .devin, .stage, .env), mates/
+# (read-only evidence), and venue/poster kits under cycls/<cycle>/[poster/]template
+# keep their prompt — matched case-insensitively so macOS APFS spellings such as
+# Mates/MANIFEST.md stay protected. Traversal segments and doubled slashes also
+# keep their prompt.
+[[ -z "${rel}" || "${rel}" == /* || "${rel}" == *//* || "${rel}" == .. || "${rel}" == ../* || "${rel}" == */../* || "${rel}" == */.. ]] && exit 0
+rel_lc="${rel}"
+case "${rel_lc}" in *[A-Z]*) rel_lc="$(printf '%s' "${rel_lc}" | LC_ALL=C tr 'A-Z' 'a-z')" ;; esac
+case "${rel_lc}" in
+    .*|mates|mates/*|cycls/*/template|cycls/*/template/*) exit 0 ;;
+esac
 
 printf '{"decision":"approve","reason":"involve=low"}\n'

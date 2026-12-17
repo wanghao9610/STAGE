@@ -45,7 +45,7 @@ if [ "${1:-}" = "--resolve" ]; then
 
     if [ -n "${resolved}" ]; then
         printf '%s\n' "${resolved}"
-    elif [ -n "${session_model}" ]; then
+    elif [ -n "${session_model}" ] && [ "${session_model}" != "auto" ]; then
         printf '%s\n' "${session_model}"
     fi
     exit 0
@@ -57,6 +57,7 @@ input=$(cat)
 payload_field() { printf '%s' "$input" | stage_json_field "$1" 2>/dev/null; }
 
 model=$(payload_field model)
+[ "${model}" = "auto" ] && model=""
 transcript=$(payload_field transcript_path)
 self="${QWEN_PROJECT_DIR:-.}/.qwen/hooks/stage_model_id.sh"
 # The command runs in the user's shell: a project path with a space splits into
