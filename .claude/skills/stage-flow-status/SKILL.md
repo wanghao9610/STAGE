@@ -85,7 +85,7 @@ writes, and never present a guess as a state.
    --has-current-all` for `CLAIMS_*` and `cite_check.py check --has-current-all` for `CITES_*`;
    conventions §8).
    A missing checker or Python is `unknown`, never a current audit. Each says what it cannot
-   check: with `STAR_HOME` unset `import.sh` prints that it has no evidence source, which is the
+   check: with `RESEARCH_HOME` unset `import.sh` prints that it has no evidence source, which is the
    `unknown` verdict, and with nothing under `wkdrs/builds/` `lint.sh` prints that there is no
    finished build, which is `build: none`; after a build that failed it prints that the last
    build failed, which is a broken build (step 7). Never trigger a fresh build.

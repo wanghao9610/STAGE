@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -28,7 +29,7 @@ class Fixture(unittest.TestCase):
         self.paper = self.base / "paper"
         self.paper.mkdir()
         self.env = os.environ.copy()
-        for key in ("STAR_HOME", "STAGE_REPOSITORY", "STAGE_HARNESSES", "LATEX_ENGINE", "ANON"):
+        for key in ("RESEARCH_HOME", "STAR_HOME", "STAGE_REPOSITORY", "STAGE_HARNESSES", "LATEX_ENGINE", "ANON"):
             self.env.pop(key, None)
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
@@ -57,6 +58,7 @@ class Fixture(unittest.TestCase):
 class ImportTests(Fixture):
     def setUp(self):
         super().setUp()
+        self.copy("execs/scpts/inputs.sh")
         self.copy("execs/scpts/import.sh")
         self.source = self.base / "source"
         self.source.mkdir()
@@ -244,6 +246,118 @@ class ImportTests(Fixture):
         tr_block = pinned_manifest.split("## fixture/metds/training.md")[1].split("## ")[0]
         self.assertIn(f"- source-commit: {clean_head}\n", tr_block)
         self.assertIn("- imported: 2026-01-06\n", tr_block)
+
+    def test_research_home_only_no_star_home_fallback(self):
+        # STAR_HOME must NOT be accepted as a fallback (Q14).
+        self.write(".env", f'STAR_HOME="{self.source}"\n')
+        res_old = self.run_cmd("bash", "execs/scpts/import.sh")
+        self.assertEqual(res_old.returncode, 1, res_old.stdout + res_old.stderr)
+        self.assertIn("RESEARCH_HOME", res_old.stderr)
+
+        # RESEARCH_HOME works and stores portable $RESEARCH_HOME/... source paths.
+        self.write(".env", f'export RESEARCH_HOME="{self.source}"\n')
+        res_new = self.run_cmd("bash", "execs/scpts/import.sh", "--slug", "fixture")
+        self.assertEqual(res_new.returncode, 0, res_new.stdout + res_new.stderr)
+        manifest = (self.paper / "mates/MANIFEST.md").read_text(encoding="utf-8")
+        self.assertIn("- source: $RESEARCH_HOME/metds/evaluation.md\n", manifest)
+        # Positional --diff <slug> resolves recorded $RESEARCH_HOME cleanly.
+        diff_pos = self.run_cmd("bash", "execs/scpts/import.sh", "--diff", "fixture")
+        self.assertEqual(diff_pos.returncode, 0, diff_pos.stdout + diff_pos.stderr)
+
+    def test_four_source_types_self_import_and_bib_seed(self):
+        # Self-import refusal
+        for bad in (self.paper, self.paper / "mates"):
+            (self.paper / "mates").mkdir(exist_ok=True)
+            res = self.run_cmd("bash", "execs/scpts/import.sh", "--source", str(bad), "--slug", "self")
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+
+        # Expanded STAR formats + reference.bib auto-seed
+        (self.source / "wkdrs/results").mkdir(parents=True, exist_ok=True)
+        (self.source / "wkdrs/results/m.csv").write_text("a,b\n1,2\n")
+        (self.source / "metds/refs").mkdir(parents=True, exist_ok=True)
+        (self.source / "metds/refs/reference.bib").write_text("@article{k1, title={A}}\n")
+        res_star = self.run_cmd("bash", "execs/scpts/import.sh", "--source", str(self.source), "--slug", "sstar")
+        self.assertEqual(res_star.returncode, 0, res_star.stdout + res_star.stderr)
+        self.assertTrue((self.paper / "mates/sstar/wkdrs/results/m.csv").is_file())
+        self.assertTrue((self.paper / "manus/bibs/reference.bib").is_file())
+        self.assertIn("k1", (self.paper / "manus/bibs/reference.bib").read_text(encoding="utf-8"))
+
+        # STAGE source type
+        stage_src = self.base / "other_stage"
+        (stage_src / ".stage").mkdir(parents=True)
+        (stage_src / "notes").mkdir()
+        (stage_src / "notes/claims.md").write_text("| C1 | claim |\n")
+        (stage_src / "manus/secs").mkdir(parents=True)
+        (stage_src / "manus/secs/01_intro.tex").write_text("Intro.\n")
+        res_stage = self.run_cmd("bash", "execs/scpts/import.sh", "--source", str(stage_src), "--slug", "sstage")
+        self.assertEqual(res_stage.returncode, 0, res_stage.stdout + res_stage.stderr)
+        self.assertTrue((self.paper / "mates/sstage/manus/secs/01_intro.tex").is_file())
+        self.assertIn("- source-type: stage\n", (self.paper / "mates/MANIFEST.md").read_text(encoding="utf-8"))
+
+        # STORY source type
+        story_src = self.base / "other_story"
+        (story_src / ".story").mkdir(parents=True)
+        (story_src / "manus/chaps").mkdir(parents=True)
+        (story_src / "manus/chaps/01_intro.tex").write_text("Chapter.\n")
+        res_story = self.run_cmd("bash", "execs/scpts/import.sh", "--source", str(story_src), "--slug", "sstory")
+        self.assertEqual(res_story.returncode, 0, res_story.stdout + res_story.stderr)
+        self.assertTrue((self.paper / "mates/sstory/manus/chaps/01_intro.tex").is_file())
+        self.assertIn("- source-type: story\n", (self.paper / "mates/MANIFEST.md").read_text(encoding="utf-8"))
+
+        # Generic source type
+        gen_src = self.base / "generic_src"
+        (gen_src / "results").mkdir(parents=True)
+        (gen_src / "results/out.tsv").write_text("k\tv\n1\t2\n")
+        res_gen = self.run_cmd("bash", "execs/scpts/import.sh", "--source", str(gen_src), "--slug", "sgen")
+        self.assertEqual(res_gen.returncode, 0, res_gen.stdout + res_gen.stderr)
+        self.assertTrue((self.paper / "mates/sgen/results/out.tsv").is_file())
+        self.assertIn("- source-type: generic\n", (self.paper / "mates/MANIFEST.md").read_text(encoding="utf-8"))
+
+    def test_check_register_impact_curated_covers_and_pinned(self):
+        self.import_source()
+        # Curate covers: and add - pinned:
+        manifest_path = self.paper / "mates/MANIFEST.md"
+        txt = manifest_path.read_text(encoding="utf-8")
+        txt = txt.replace("- covers: evaluation protocol and headline results", "- pinned: frozen-v1\n- covers: curated eval headline")
+        manifest_path.write_text(txt, encoding="utf-8")
+        # Upstream diverges -> --check reports pinned (upstream diverged) with exit 0
+        (self.source / "metds/evaluation.md").write_text("Upstream changed: 99\n")
+        chk_pin = self.run_cmd("bash", "execs/scpts/import.sh", "--check")
+        self.assertEqual(chk_pin.returncode, 0, chk_pin.stdout + chk_pin.stderr)
+        self.assertIn("pinned (upstream diverged)", chk_pin.stdout)
+
+        # Re-import updates bytes, preserves curated covers:
+        refreshed = self.import_source()
+        self.assertIn("- covers: curated eval headline\n", refreshed)
+
+        # --register copies external file into mates/manual/ and warns if gitignored
+        self.git("init", "-q", cwd=self.paper)
+        self.write(".gitignore", "*.log\n")
+        ext_log = self.base / "run.log"
+        ext_log.write_text("raw log\n")
+        reg = self.run_cmd(
+            "bash", "execs/scpts/import.sh", "--register",
+            "--path", str(ext_log), "--owner", "Dr. Ada", "--created", "2026-01-10", "--note", "calibration log",
+        )
+        self.assertEqual(reg.returncode, 0, reg.stdout + reg.stderr)
+        self.assertIn(".gitignore ignores 1 registered file(s)", reg.stdout)
+        mf = manifest_path.read_text(encoding="utf-8")
+        self.assertIn("## manual/run.log\n", mf)
+        self.assertIn("- owner: Dr. Ada\n", mf)
+        self.assertIn("- created: 2026-01-10\n", mf)
+        self.assertIn("- covers: calibration log\n", mf)
+
+        # Duplicate --register is refused
+        reg_dup = self.run_cmd("bash", "execs/scpts/import.sh", "--register", "--path", str(ext_log))
+        self.assertEqual(reg_dup.returncode, 1, reg_dup.stdout + reg_dup.stderr)
+
+        # --impact finds claims.md and manus/ % src: references
+        self.write("notes/claims.md", "| ID | Claim | Status | Evidence |\n| --- | --- | --- | --- |\n| C1 | Metric 99 | verified | mates/fixture/metds/evaluation.md#main |\n")
+        self.write("manus/secs/04_eval.tex", "% src: mates/fixture/metds/evaluation.md#main\nOur score is 99.\n")
+        imp = self.run_cmd("bash", "execs/scpts/import.sh", "--impact", "mates/fixture/metds/evaluation.md")
+        self.assertEqual(imp.returncode, 0, imp.stdout + imp.stderr)
+        self.assertIn("C1 (verified)", imp.stdout)
+        self.assertIn("manus/secs/04_eval.tex:1:", imp.stdout)
 
 
 class UpdateTests(Fixture):
@@ -528,6 +642,7 @@ class AuditInputTests(Fixture):
 class FmtTests(Fixture):
     def setUp(self):
         super().setUp()
+        self.copy("execs/scpts/inputs.sh")
         self.copy("execs/scpts/fmt.sh")
         self.copy(".latexindent.yaml")
         self.bindir = self.base / "bin"
@@ -542,8 +657,16 @@ class FmtTests(Fixture):
     def test_protected_paths_and_usage_errors(self):
         self.install_stub("exit 0\n")
         self.write("manus/stys/stage.sty", "Keep me.\n")
+        self.write("manus/figs/srcs/01_fig.tex", "Keep me.\n")
         self.write("cycls/v_2026/template/a.tex", "Keep me.\n")
-        for target in ("manus/stys/stage.sty", "cycls/v_2026/template/a.tex", "manus/stys/../stys/stage.sty"):
+        os.symlink("../stys/stage.sty", self.paper / "manus/secs/99_sym.tex") if (self.paper / "manus/secs").mkdir(parents=True, exist_ok=True) or True else None
+        for target in (
+            "manus/stys/stage.sty",
+            "manus/figs/srcs/01_fig.tex",
+            "cycls/v_2026/template/a.tex",
+            "manus/stys/../stys/stage.sty",
+            "manus/secs/99_sym.tex",
+        ):
             with self.subTest(target=target):
                 res = self.run_cmd("bash", "execs/scpts/fmt.sh", "--check", target)
                 self.assertEqual(res.returncode, 3, res.stdout + res.stderr)
@@ -702,12 +825,75 @@ class FmtTests(Fixture):
         recheck = self.run_cmd("bash", "execs/scpts/fmt.sh", "--check", "manus/secs/01_macros.tex")
         self.assertEqual(recheck.returncode, 0, recheck.stdout + recheck.stderr)
 
+    def test_check_equiv_and_indent_bypass(self):
+        orig = self.write(
+            "orig.tex",
+            "Accuracy is 94.2\\% on \\url{https://example.org/a%20b}.\nNext sentence.\n\n"
+            "\\begin{Verbatim}\n  keep   spacing\n\\end{Verbatim}\n",
+        )
+        traced = self.write(
+            "traced.tex",
+            "% src: mates/exp/results.md#acc\n"
+            "Accuracy is 94.2\\% on \\url{https://example.org/a%20b}.\n"
+            "% src: mates/exp/results.md#note\nNext sentence.\n\n"
+            "\\begin{Verbatim}\n  keep   spacing\n\\end{Verbatim}\n",
+        )
+        bad_prose = self.write("bad_prose.tex", "Accuracy is 94.3\\% on \\url{https://example.org/a%20b}.\nNext sentence.\n\n\\begin{Verbatim}\n  keep   spacing\n\\end{Verbatim}\n")
+        bad_verb = self.write("bad_verb.tex", "Accuracy is 94.2\\% on \\url{https://example.org/a%20b}.\nNext sentence.\n\n\\begin{Verbatim}\n  keep spacing\n\\end{Verbatim}\n")
+
+        ok_res = self.run_cmd("bash", "execs/scpts/fmt.sh", "--check-equiv", str(orig), str(traced))
+        self.assertEqual(ok_res.returncode, 0, ok_res.stdout + ok_res.stderr)
+        for bad in (bad_prose, bad_verb):
+            bad_res = self.run_cmd("bash", "execs/scpts/fmt.sh", "--check-equiv", str(orig), str(bad))
+            self.assertEqual(bad_res.returncode, 1, bad_res.stdout + bad_res.stderr)
+
+        # Indent-only change bypasses rewrite (line_shape).
+        self.install_stub('target="${@: -1}"\nperl -pi -e \'s/^/    /\' "${target}"\n')
+        f = self.write("manus/secs/01_ind.tex", "One sentence.\n")
+        res_ind = self.run_cmd("bash", "execs/scpts/fmt.sh", "--check", "manus/secs/01_ind.tex")
+        self.assertEqual(res_ind.returncode, 0, res_ind.stdout + res_ind.stderr)
+        self.assertEqual(f.read_text(encoding="utf-8"), "One sentence.\n")
+
+    @unittest.skipUnless(shutil.which("latexindent"), "latexindent unavailable")
+    def test_real_latexindent_verbatim_cjk_glued_and_closer_guard(self):
+        # Verbatim + CJK paragraph preserved while English splits
+        f_mix = self.write(
+            "manus/secs/01_mix.tex",
+            "\\begin{Verbatim}\n  keep   exact   spaces\n  First. Second.\n\\end{Verbatim}\n\n"
+            "First English sentence. Second English sentence.\n\n"
+            "ResNet 在 ImageNet 上取得了 76.1\\% 的准确率。\n第二句中文不合并。\n",
+        )
+        res = self.run_cmd("bash", "execs/scpts/fmt.sh", "manus/secs/01_mix.tex")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        txt = f_mix.read_text(encoding="utf-8")
+        self.assertIn("  keep   exact   spaces\n  First. Second.\n", txt)
+        self.assertIn("First English sentence.\nSecond English sentence.\n", txt)
+        self.assertIn("ResNet 在 ImageNet 上取得了 76.1\\% 的准确率。\n第二句中文不合并。\n", txt)
+
+        # Glued footnote/cite/thin-space handled cleanly without refusal
+        f_glued = self.write(
+            "manus/secs/02_glued.tex",
+            "It works well.\\footnote{See appendix.} It is fast.\n"
+            "See Fig.\\,3 for more. It holds.\n",
+        )
+        res_g = self.run_cmd("bash", "execs/scpts/fmt.sh", "manus/secs/02_glued.tex")
+        self.assertEqual(res_g.returncode, 0, res_g.stdout + res_g.stderr)
+        self.assertIn("It works well.\\footnote{See appendix.}\n", f_glued.read_text(encoding="utf-8"))
+        self.assertIn("See Fig.\\,3 for more.\n", f_glued.read_text(encoding="utf-8"))
+
+        # Closer alone on its line is refused (exit 2) and untouched
+        split_src = "\\textbf{Table 1.\n    Main results.\n}\n"
+        f_split = self.write("manus/secs/03_split.tex", split_src)
+        res_s = self.run_cmd("bash", "execs/scpts/fmt.sh", "manus/secs/03_split.tex")
+        self.assertEqual(res_s.returncode, 2, res_s.stdout + res_s.stderr)
+        self.assertEqual(f_split.read_text(encoding="utf-8"), split_src)
+
 
 class ScanTests(Fixture):
     def test_scan_inventory_env_bibtex_boxes_and_frontmatter(self):
         self.write(
             ".env",
-            'export STAR_HOME="/tmp/star"\n'
+            'export RESEARCH_HOME="/tmp/star"\n'
             "LATEX_ENGINE=xelatex\n"
             'export ANON="true"\n'
             "STAGE_REPOSITORY=https://example.invalid/stage\n"
@@ -740,7 +926,7 @@ class ScanTests(Fixture):
         res = self.run_cmd("bash", str(SCAN))
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         out = res.stdout
-        for var in ("STAR_HOME=", "LATEX_ENGINE=", "ANON=", "STAGE_REPOSITORY=",
+        for var in ("RESEARCH_HOME=", "LATEX_ENGINE=", "ANON=", "STAGE_REPOSITORY=",
                     "STAGE_HARNESSES=", "STAGE_LANG=", "INVOLVE="):
             self.assertIn(var, out)
         self.assertNotIn("Leaked body line", out)
@@ -763,7 +949,7 @@ class ScanTests(Fixture):
             manifest_lines.append(
                 f"## proj/wkdrs/results/r{i:02d}.md\n"
                 "- source-type: star\n"
-                f"- source: $STAR_HOME/wkdrs/results/r{i:02d}.md\n"
+                f"- source: $RESEARCH_HOME/wkdrs/results/r{i:02d}.md\n"
                 "- source-commit: abc123\n"
                 "- source-stamp: n/a\n"
                 f"- sha256: {'a' * 64}\n"
@@ -848,6 +1034,7 @@ class ScanTests(Fixture):
 class LintTests(Fixture):
     def setUp(self):
         super().setUp()
+        self.copy("execs/scpts/inputs.sh")
         self.copy("execs/scpts/lint.sh")
         run_stub = self.write("execs/run.sh", "#!/usr/bin/env bash\nexit 0\n")
         os.chmod(run_stub, os.stat(run_stub).st_mode | stat.S_IXUSR)
@@ -981,6 +1168,328 @@ class LintTests(Fixture):
         for clean_ln in (10, 11, 12, 13, 14):
             self.assertNotIn(f"manus/secs/01_leaks.tex:{clean_ln}:", res.stdout)
 
+    def test_fls_freshness_blg_log_checks_verbatim_todo_and_utf8_prose(self):
+        # 1. Valid .fls + .fdb_latexmk: unwired file newer than PDF stays clean,
+        #    while a recorded input or .bib newer than PDF warns stale.
+        self.write("manus/secs/01_intro.tex", "Clean intro.\n")
+        self.write("manus/secs/02_unwired.tex", "Unwired draft.\n")
+        self.write("manus/bibs/reference.bib", "@article{a, title={A}}\n")
+        pdf = self.paper / "wkdrs/builds/main.pdf"
+        old = pdf.stat().st_mtime - 120
+        for p in ("manus/main.tex", "manus/secs/01_intro.tex", "manus/bibs/reference.bib"):
+            os.utime(self.paper / p, (old, old))
+        newer = pdf.stat().st_mtime + 60
+        os.utime(self.paper / "manus/secs/02_unwired.tex", (newer, newer))
+        self.write(
+            "wkdrs/builds/main.fls",
+            f"PWD {self.paper}/manus\nINPUT main.tex\nINPUT secs/01_intro.tex\n",
+        )
+        self.write("wkdrs/builds/main.fdb_latexmk", '  "bibs/reference.bib" 0 1 hash ""\n')
+        res_clean = self.run_cmd("bash", "execs/scpts/lint.sh", "--no-build")
+        self.assertEqual(res_clean.returncode, 0, res_clean.stdout + res_clean.stderr)
+        self.assertNotIn("these sources changed after the reused build", res_clean.stdout)
+
+        # Touch recorded .bib -> stale warning naming bibs/reference.bib
+        os.utime(self.paper / "manus/bibs/reference.bib", (newer, newer))
+        res_stale = self.run_cmd("bash", "execs/scpts/lint.sh", "--no-build")
+        self.assertEqual(res_stale.returncode, 0, res_stale.stdout + res_stale.stderr)
+        self.assertIn("these sources changed after the reused build", res_stale.stdout)
+        self.assertIn("manus/bibs/reference.bib", res_stale.stdout)
+        os.utime(self.paper / "manus/bibs/reference.bib", (old, old))
+
+        # 2. Log checks: multiply-defined, Label(s) may have changed, Missing character
+        self.write(
+            "wkdrs/builds/main.log",
+            "Output written on main.pdf (2 pages, 100 bytes).\n"
+            "LaTeX Warning: Label `sec:a' multiply defined.\n"
+            "LaTeX Warning: Label(s) may have changed. Rerun to get cross-references right.\n"
+            "Missing character: There is no 中 in font cmr10!\n",
+        )
+        res_log = self.run_cmd("bash", "execs/scpts/lint.sh", "--no-build")
+        self.assertEqual(res_log.returncode, 0, res_log.stdout + res_log.stderr)
+        self.assertIn("multiply-defined label(s)", res_log.stdout)
+        self.assertIn("Label(s) may have changed", res_log.stdout)
+        self.assertIn("1 missing character(s)", res_log.stdout)
+        self.write("wkdrs/builds/main.log", "Output written on main.pdf (2 pages, 100 bytes).\n")
+
+        # 3. .blg empty-bib warning vs .blg error hard fail
+        self.write("wkdrs/builds/main.blg", "I found no \\citation commands---while reading file main.aux\n")
+        res_blg_w = self.run_cmd("bash", "execs/scpts/lint.sh", "--no-build")
+        self.assertEqual(res_blg_w.returncode, 0, res_blg_w.stdout + res_blg_w.stderr)
+        self.assertIn("no citations or empty bibliography", res_blg_w.stdout)
+
+        self.write("wkdrs/builds/main.blg", "There was 1 error message\n")
+        res_blg_e = self.run_cmd("bash", "execs/scpts/lint.sh", "--no-build")
+        self.assertEqual(res_blg_e.returncode, 1, res_blg_e.stdout + res_blg_e.stderr)
+        self.assertIn("bibliography log wkdrs/builds/main.blg reports error(s)", res_blg_e.stdout)
+        (self.paper / "wkdrs/builds/main.blg").unlink()
+
+        # 4. Verbatim-safe \todo + prose review under LC_ALL=C skipping verbatim/quote/math/tabular
+        self.write(
+            "manus/secs/01_intro.tex",
+            "\\begin{verbatim}\n\\todo{ignore in verbatim}\nI hope this helps.\n\\end{verbatim}\n"
+            "\\begin{quote}\nI hope this helps.\n\\end{quote}\n"
+            "\\begin{align}\nI hope this helps.\n\\end{align}\n"
+            "Ignore \\verb|\\todo{inline verb}| and \\\\todo{linebreak}.\n"
+            "See \\url{https://example.org/a%20b} and \\todo[inline]{real one}.\n\n"
+            "希望这对您有帮助。\n",
+        )
+        os.utime(self.paper / "manus/secs/01_intro.tex", (old, old))
+        env_c = self.env.copy()
+        env_c["LC_ALL"] = "C"
+        res_c = subprocess.run(
+            ["bash", "execs/scpts/lint.sh", "--no-build"],
+            cwd=self.paper, env=env_c, text=True, capture_output=True, timeout=60,
+        )
+        self.assertEqual(res_c.returncode, 1, res_c.stdout + res_c.stderr)
+        self.assertIn("FAIL: 1 todo marker(s)", res_c.stdout)
+        self.assertIn("manus/secs/01_intro.tex:12:", res_c.stdout)
+        self.assertIn("manus/secs/01_intro.tex:14: prose review (chatbot-residue)", res_c.stdout)
+        for skipped_ln in (3, 6, 9):
+            self.assertNotIn(f"manus/secs/01_intro.tex:{skipped_ln}: prose review", res_c.stdout)
+
+
+class InputsTests(Fixture):
+    def test_inputs_helpers_and_todo_awk(self):
+        self.copy("execs/scpts/inputs.sh")
+        self.write(
+            "u.env",
+            '\ufeff# header\nexport RESEARCH_HOME=  "../proj"  # comment\n'
+            'QUOTED="a # b" # tail\nURL=https://example.org/p#sec # note\n'
+            'ANON=true  # inline\n',
+        )
+        self.write(
+            "u_story.md",
+            "---\ncycle: cvpr_2027 # active\n---\n\nBody text:\ncycle: fake_2099\n",
+        )
+        self.write(
+            "u_todos.tex",
+            "Line break \\\\todo{not}\n"
+            "Real \\todo{one} and \\todo[inline]{two} and \\todo[opt={a [b] c}]{three}\n"
+            "See \\url{https://example.com/a%20b} and \\todo{four}\n"
+            "\\begin{verbatim}\n\\todo{in verbatim}\n\\end{verbatim}\n"
+            "\\begin{lstlisting}\n\\todo{in lstlisting}\n\\end{lstlisting}\n"
+            "\\begin{minted}{python}\n\\todo{in minted}\n\\end{minted}\n"
+            "\\todo[inline]%\n{five}\n",
+        )
+        script = (
+            'source execs/scpts/inputs.sh\n'
+            '[[ "$(stage_env_value RESEARCH_HOME u.env)" == "../proj" ]] || exit 11\n'
+            '[[ "$(stage_env_value QUOTED u.env)" == "a # b" ]] || exit 12\n'
+            '[[ "$(stage_env_value URL u.env)" == "https://example.org/p#sec" ]] || exit 13\n'
+            '[[ "$(stage_env_value ANON u.env 1)" == "true  # inline" ]] || exit 14\n'
+            '[[ "$(stage_yml_value u_story.md cycle C)" == "cvpr_2027" ]] || exit 15\n'
+            '[[ "$(LC_ALL=C awk "${STAGE_TEX_AWK}${STAGE_TODO_AWK}" u_todos.tex)" == "5" ]] || exit 16\n'
+            'hits="$(LC_ALL=C awk "${STAGE_TEX_AWK}${STAGE_TODO_HITS_AWK}" u_todos.tex)"\n'
+            '[[ "$(printf "%s\\n" "${hits}" | wc -l | tr -d " ")" == "5" ]] || exit 17\n'
+            'printf "%s\\n" "${hits}" | grep -qF "u_todos.tex:13:" || exit 18\n'
+        )
+        res = self.run_cmd("bash", "-euo", "pipefail", "-c", script)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_fdb_absent_bib_ignored_until_created_while_present_bib_deletion_stales(self):
+        self.copy("execs/scpts/inputs.sh")
+        self.write("manus/main.tex", "\\documentclass{article}\n\\begin{document}Hi\\end{document}\n")
+        self.write("wkdrs/builds/main.pdf", "%PDF-1.4\n")
+        self.write(
+            "wkdrs/builds/main.fls",
+            f"PWD {self.paper / 'manus'}\nINPUT main.tex\nOUTPUT ../wkdrs/builds/main.pdf\n",
+        )
+        self.write(
+            "wkdrs/builds/main.fdb_latexmk",
+            '["bibtex main"] 0 "main.aux" "main.bbl" "main" 0 0\n'
+            '  "bibs/reference.bib" 0 -1 0 ""\n',
+        )
+        now = time.time()
+        os.utime(self.paper / "manus/main.tex", (now - 10, now - 10))
+        os.utime(self.paper / "wkdrs/builds/main.pdf", (now, now))
+        check_state = (
+            'source execs/scpts/inputs.sh\n'
+            'stage_collect_inputs manus/main.tex wkdrs/builds/main.fls\n'
+            'stage_build_freshness wkdrs/builds/main.pdf\n'
+            'printf "%s\\n" "${STAGE_BUILD_STATE}"\n'
+        )
+        # Still absent -> current
+        res1 = self.run_cmd("bash", "-euo", "pipefail", "-c", check_state)
+        self.assertEqual(res1.returncode, 0, res1.stderr)
+        self.assertEqual(res1.stdout.strip(), "current")
+
+        # Newly created after build -> stale
+        self.write("manus/bibs/reference.bib", "@misc{a, title={A}}\n")
+        os.utime(self.paper / "manus/bibs/reference.bib", (now + 10, now + 10))
+        res2 = self.run_cmd("bash", "-euo", "pipefail", "-c", check_state)
+        self.assertEqual(res2.returncode, 0, res2.stderr)
+        self.assertEqual(res2.stdout.strip(), "stale")
+
+        # Present at build time (size >= 0), then deleted -> stale
+        self.write(
+            "wkdrs/builds/main.fdb_latexmk",
+            '["bibtex main"] 0 "main.aux" "main.bbl" "main" 0 0\n'
+            '  "bibs/reference.bib" 1700000000 20 deadbeef ""\n',
+        )
+        (self.paper / "manus/bibs/reference.bib").unlink()
+        res3 = self.run_cmd("bash", "-euo", "pipefail", "-c", check_state)
+        self.assertEqual(res3.returncode, 0, res3.stderr)
+        self.assertEqual(res3.stdout.strip(), "stale")
+
+
+class RefsAndRekeyTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.copy("execs/scpts/inputs.sh")
+        self.copy(".agents/scripts/refs.sh")
+        self.copy(".agents/scripts/rekey.sh")
+
+    def test_rekey_dry_run_swap_cascade_and_single_asset(self):
+        self.write(
+            "manus/main.tex",
+            "\\documentclass{stys/stage}\n\\graphicspath{{figs/srcs/}}\n\\begin{document}\n"
+            "\\input{secs/01_intro}\n\\input{secs/02_method}\n\\input{secs/03_eval}\n"
+            "\\input{secs/10_appx}\n\\end{document}\n",
+        )
+        self.write("manus/secs/01_intro.tex", "\\section{Intro}\n")
+        self.write("manus/secs/02_method.tex", "\\section{Method}\n\\input{figs/02_arch}\n\\input{tabs/02_params}\n")
+        self.write("manus/secs/03_eval.tex", "\\section{Eval}\n\\input{figs/03_curve}\n\\input{tabs/03_scores}\n")
+        self.write("manus/secs/10_appx.tex", "\\section{Appx}\n")
+        self.write("manus/figs/02_arch.tex", "\\includegraphics{02_arch}\n\\includegraphics{figs/srcs/02_arch/layer.pdf}\n")
+        self.write("manus/figs/srcs/02_arch.pdf", "arch pdf")
+        self.write("manus/figs/srcs/02_arch.sources.md", "sources")
+        self.write("manus/figs/srcs/02_arch/layer.pdf", "layer pdf")
+        self.write("manus/figs/03_curve.tex", "\\includegraphics{figs/srcs/03_curve.pdf}\n")
+        self.write("manus/figs/srcs/03_curve.pdf", "curve pdf")
+        self.write("manus/tabs/02_params.tex", "params\n")
+        self.write("manus/tabs/03_scores.tex", "scores\n")
+        self.write(
+            "notes/outline.md",
+            "## Sections\n| # | File | Title | Status |\n| --- | --- | --- | --- |\n"
+            "| 02 | 02_method.tex | Method | drafted |\n| 03 | 03_eval.tex | Eval | drafted |\n\n"
+            "### 02_method\nUses `manus/figs/02_arch.tex` and `manus/tabs/02_params.tex`.\n\n"
+            "### 03_eval\nUses `manus/figs/03_curve.tex` and `manus/tabs/03_scores.tex`.\n",
+        )
+        self.write("notes/claims.md", "| C1 | `manus/secs/02_method.tex` | drafted |\n| C2 | `03_eval.tex` | drafted |\n")
+        self.write("notes/adopt.md", "Original `manus/secs/02_method.tex`.\n")
+        self.write("notes/refs/refs_index.md", "| Citekey | Used in sections |\n| --- | --- |\n| k1 | manus/secs/02_method.tex |\n")
+        self.write("tasks/cvpr_promises.md", "- [ ] Update `manus/secs/02_method.tex`\n- [x] Done `manus/secs/02_method.tex`\n")
+        self.write("tasks/adopt.md", "- [ ] Historical `manus/secs/02_method.tex`\n")
+        self.write("cycls/cvpr_2027/venue.yml", "venue: CVPR\nstatus: active\n")
+        self.write("cycls/cvpr_2027/response/RESPONSE_2026-09-01.md", "Updated `manus/secs/02_method.tex`.\n")
+        self.write("cycls/iclr_2026/venue.yml", "venue: ICLR\nstatus: completed\n")
+        self.write("cycls/iclr_2026/response/RESPONSE_2026-01-01.md", "Frozen `manus/secs/02_method.tex`.\n")
+
+        self.git("init", "-q", cwd=self.paper)
+        self.git("add", "-A", cwd=self.paper)
+        self.git("commit", "-qm", "init", cwd=self.paper)
+
+        # --dry-run must not mutate anything
+        dry = self.run_cmd("bash", ".agents/scripts/rekey.sh", "--dry-run", "map", "02=03", "03=02")
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        self.assertIn("Dry run", dry.stdout)
+        self.assertEqual(self.git("status", "--porcelain", cwd=self.paper), "")
+
+        # Overlapping swap 02=03 03=02
+        swap = self.run_cmd("bash", ".agents/scripts/rekey.sh", "map", "02=03", "03=02")
+        self.assertEqual(swap.returncode, 0, swap.stdout + swap.stderr)
+        self.assertIn("refs.sh --sync-index", swap.stdout)
+        self.assertTrue((self.paper / "manus/secs/03_method.tex").is_file())
+        self.assertTrue((self.paper / "manus/secs/02_eval.tex").is_file())
+        self.assertTrue((self.paper / "manus/figs/03_arch.tex").is_file())
+        self.assertTrue((self.paper / "manus/figs/srcs/03_arch.sources.md").is_file())
+        self.assertTrue((self.paper / "manus/figs/srcs/03_arch/layer.pdf").is_file())
+        self.assertFalse((self.paper / "manus/secs/02_method.tex").exists())
+        self.assertIn("\\input{secs/03_method}", (self.paper / "manus/main.tex").read_text())
+        self.assertIn("\\input{secs/02_eval}", (self.paper / "manus/main.tex").read_text())
+        self.assertIn("\\includegraphics{03_arch}", (self.paper / "manus/figs/03_arch.tex").read_text())
+        self.assertIn("\\includegraphics{figs/srcs/03_arch/layer.pdf}", (self.paper / "manus/figs/03_arch.tex").read_text())
+        outline = (self.paper / "notes/outline.md").read_text()
+        self.assertIn("| 03 | 03_method.tex | Method | drafted |", outline)
+        self.assertIn("| 02 | 02_eval.tex | Eval | drafted |", outline)
+        self.assertIn("### 03_method", outline)
+        self.assertIn("### 02_eval", outline)
+        claims = (self.paper / "notes/claims.md").read_text()
+        self.assertIn("`manus/secs/03_method.tex`", claims)
+        self.assertIn("`02_eval.tex`", claims)
+        # Protected historical files & ticked lines stay untouched
+        self.assertIn("02_method.tex", (self.paper / "notes/adopt.md").read_text())
+        self.assertIn("02_method.tex", (self.paper / "tasks/adopt.md").read_text())
+        self.assertIn("- [ ] Update `manus/secs/03_method.tex`", (self.paper / "tasks/cvpr_promises.md").read_text())
+        self.assertIn("- [x] Done `manus/secs/02_method.tex`", (self.paper / "tasks/cvpr_promises.md").read_text())
+        self.assertIn("03_method.tex", (self.paper / "cycls/cvpr_2027/response/RESPONSE_2026-09-01.md").read_text())
+        self.assertIn("02_method.tex", (self.paper / "cycls/iclr_2026/response/RESPONSE_2026-01-01.md").read_text())
+
+        # Single figure move renames figs/srcs companions too
+        mv_fig = self.run_cmd("bash", ".agents/scripts/rekey.sh", "move", "manus/figs/03_arch.tex", "manus/figs/03_pipeline.tex")
+        self.assertEqual(mv_fig.returncode, 0, mv_fig.stdout + mv_fig.stderr)
+        self.assertTrue((self.paper / "manus/figs/03_pipeline.tex").is_file())
+        self.assertTrue((self.paper / "manus/figs/srcs/03_pipeline.sources.md").is_file())
+        self.assertTrue((self.paper / "manus/figs/srcs/03_pipeline/layer.pdf").is_file())
+        self.assertIn("\\input{figs/03_pipeline}", (self.paper / "manus/secs/03_method.tex").read_text())
+
+    def test_refs_scan_sync_index_and_rename(self):
+        self.write("manus/main.tex", "\\documentclass{stys/stage}\n\\begin{document}\n\\input{secs/01_intro}\n\\input{secs/02_method}\n\\end{document}\n")
+        self.write(
+            "manus/secs/01_intro.tex",
+            "See \\cite{wang2024}, \\citep[p.~2]{wang2024b,missing2026}, \\citetext{notkey}, and \\url{https://a/b%20c} \\cite{dup2024a}.\n"
+            "% \\cite{commented2026}\nIgnore \\verb|\\cite{verb2026}|.\n"
+            "\\begin{verbatim}\n\\cite{inverb2026}\n\\end{verbatim}\n",
+        )
+        self.write("manus/secs/02_method.tex", "Build on \\citet{wang2024} and \\cite{dup2024b}.\n")
+        self.write(
+            "manus/bibs/reference.bib",
+            "@article{wang2024, title={A}, doi={10.1000/primary}}\n"
+            "@article{wang2024b, title={B}, doi={10.1000/followup}}\n"
+            "@article{dup2024a, title={C}, doi={https://doi.org/10.1000/SHARED}}\n"
+            "@article{dup2024b, title={D}, doi={10.1000/shared}}\n"
+            "@article{unused2023, title={U}}\n",
+        )
+        self.write(
+            "notes/refs/refs_index.md",
+            "---\nupdated: 2026-09-01\n---\n"
+            "## 2. Papers with notes\n"
+            "| Citekey | Note | Used in sections |\n| --- | --- | --- |\n"
+            "| `wang2024`† | [WANG.md](WANG.md) | 01 |\n"
+            "| `wang2024b` | [wang2024b.md](wang2024b.md) | |\n"
+            "| `dup2024a` | — | 01 |\n"
+            "| `dup2024b` | — | 02 |\n",
+        )
+        self.write("notes/refs/WANG.md", "---\nbibkey: wang2024\n---\n# WANG\n")
+        self.write("notes/refs/wang2024b.md", "# wang2024b\n- Bibkey: wang2024b\n")
+        self.write("tasks/cites_followups.md", "- [ ] Check wang2024 vs wang2024b\n- [x] Closed wang2024\n")
+        self.write("wkdrs/builds/main.fls", f"PWD {self.paper}/manus\nINPUT main.tex\nINPUT secs/01_intro.tex\nINPUT secs/02_method.tex\n")
+
+        scan = self.run_cmd("bash", ".agents/scripts/refs.sh", "--scan")
+        self.assertEqual(scan.returncode, 0, scan.stdout + scan.stderr)
+        self.assertIn("cited_keys: 5", scan.stdout)
+        self.assertIn("missing_from_bib: missing2026", scan.stdout)
+        self.assertIn("unused_in_manus: unused2023", scan.stdout)
+        self.assertIn("duplicate_dois: 10.1000/shared (dup2024a, dup2024b)", scan.stdout)
+        self.assertIn("missing_reading_notes: dup2024a, dup2024b, missing2026", scan.stdout)
+        self.assertNotIn("wang2024,", scan.stdout)
+        for ign in ("commented2026", "verb2026", "inverb2026", "notkey"):
+            self.assertNotIn(ign, scan.stdout)
+
+        sync = self.run_cmd("bash", ".agents/scripts/refs.sh", "--sync-index")
+        self.assertEqual(sync.returncode, 0, sync.stdout + sync.stderr)
+        idx_txt = (self.paper / "notes/refs/refs_index.md").read_text()
+        self.assertIn("| `wang2024`† | [WANG.md](WANG.md) | manus/secs/01_intro.tex, manus/secs/02_method.tex |", idx_txt)
+        scan2 = self.run_cmd("bash", ".agents/scripts/refs.sh", "--scan")
+        self.assertIn("used_in_sections_drift: 0", scan2.stdout)
+
+        # Collision refused
+        col = self.run_cmd("bash", ".agents/scripts/refs.sh", "--rename", "wang2024", "wang2024b")
+        self.assertEqual(col.returncode, 1, col.stdout + col.stderr)
+
+        # Boundary-safe rename updates tex, bib, refs_index (keeping †), WANG.md bibkey, and open task lines
+        ren = self.run_cmd("bash", ".agents/scripts/refs.sh", "--rename", "wang2024", "smith2024")
+        self.assertEqual(ren.returncode, 0, ren.stdout + ren.stderr)
+        self.assertIn("\\cite{smith2024}", (self.paper / "manus/secs/01_intro.tex").read_text())
+        self.assertIn("wang2024b", (self.paper / "manus/secs/01_intro.tex").read_text())
+        self.assertIn("@article{smith2024,", (self.paper / "manus/bibs/reference.bib").read_text())
+        self.assertIn("`smith2024`†", (self.paper / "notes/refs/refs_index.md").read_text())
+        self.assertIn("bibkey: smith2024", (self.paper / "notes/refs/WANG.md").read_text())
+        tasks_txt = (self.paper / "tasks/cites_followups.md").read_text()
+        self.assertIn("- [ ] Check smith2024 vs wang2024b", tasks_txt)
+        self.assertIn("- [x] Closed wang2024", tasks_txt)
+
 
 class ConfigTests(unittest.TestCase):
     def test_vscode_settings_is_valid_jsonc(self):
@@ -995,23 +1504,45 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("latex-workshop.latex.autoClean.run", data)
         self.assertIn("latex-workshop.latex.tools", data)
         self.assertNotIn("main-zh.tex", raw)
-        self.assertNotIn("%WORKSPACE_FOLDER%", stripped)
+        self.assertFalse(data["[latex]"]["editor.formatOnSave"])
+        self.assertNotIn("**/.*/**", data["files.exclude"])
+        self.assertEqual(data["latex-workshop.latex.outDir"], "%WORKSPACE_FOLDER%/wkdrs/builds")
+        ext_args = data["latex-workshop.latex.external.build.args"]
+        self.assertIn("%WORKSPACE_FOLDER%/execs/run.sh", ext_args)
+        self.assertIn("--outdir", ext_args)
+        self.assertIn("%OUTDIR%", ext_args)
+        self.assertIn("-recorder", data["latex-workshop.latex.magic.args"])
         self.assertIn("**/manus/main.tex", data["latex-workshop.latex.search.rootFiles.include"])
         self.assertIn("**/cycls/**", data["latex-workshop.latex.search.rootFiles.exclude"])
         self.assertIn("**/wkdrs/**", data["latex-workshop.latex.search.rootFiles.exclude"])
-        self.assertIn("-l=%DIR%/../.latexindent.yaml", data["latex-workshop.formatting.latexindent.args"])
+        indent_args = data["latex-workshop.formatting.latexindent.args"]
+        self.assertNotIn("-m", indent_args)
+        self.assertFalse(any(a.startswith("-l") for a in indent_args))
+        for tool in data["latex-workshop.latex.tools"]:
+            self.assertIn("-recorder", tool["args"])
+            self.assertIn("stys//", tool["env"]["TEXINPUTS"])
+            self.assertIn("stys//", tool["env"]["BSTINPUTS"])
 
-    def test_gitignore_ignores_latex_engine_byproducts(self):
+    def test_gitignore_cursorignore_editorconfig_and_latexmkrc(self):
         gi = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-        for pat in ("*.xdv", "*.synctex(busy)", "*.bcf", "*.run.xml"):
+        for pat in ("*.xdv", "*.synctex(busy)", "*.bcf", "*.run.xml", "!/mates/**", ".build/", ".env.*", "!.env.example", ".claude/settings.local.json", ".pi/npm/", ".pi/git/", ".pi/sessions/"):
             self.assertIn(pat, gi)
+        ci = (ROOT / ".cursorignore").read_text(encoding="utf-8").splitlines()
+        for pat in ("!/mates/**", ".build/", ".env.*", "!.env.example", ".claude/settings.local.json", ".pi/npm/", ".pi/git/", ".pi/sessions/"):
+            self.assertIn(pat, ci)
+        ec = (ROOT / ".editorconfig").read_text(encoding="utf-8")
+        self.assertIn("[manus/figs/srcs/**]", ec)
+        self.assertIn("insert_final_newline = unset", ec)
+        self.assertNotIn("insert_final_newline = false", ec)
+        rc = (ROOT / "latexmkrc").read_text(encoding="utf-8")
+        self.assertIn("defined &set_tex_cmds", rc)
 
 
 @unittest.skipUnless(shutil.which("latexmk"), "latexmk unavailable; build CI runs this fixture")
 class BuildTests(Fixture):
     def test_editor_build_retains_inputs_for_read_only_lint(self):
         shutil.copytree(ROOT / "manus", self.paper / "manus")
-        for rel in ("execs/run.sh", "execs/scpts/lint.sh", "execs/scpts/fmt.sh", "latexmkrc", ".latexindent.yaml"):
+        for rel in ("execs/run.sh", "execs/scpts/inputs.sh", "execs/scpts/lint.sh", "execs/scpts/fmt.sh", "latexmkrc", ".latexindent.yaml"):
             self.copy(rel)
         self.write(".env", "LATEX_ENGINE=pdflatex\nANON=false\n")
         settings = (ROOT / ".vscode/settings.json").read_text()
@@ -1029,7 +1560,7 @@ class BuildTests(Fixture):
 
     def test_subdirectory_build_writes_synctex(self):
         shutil.copytree(ROOT / "manus", self.paper / "manus")
-        for rel in ("execs/run.sh", "latexmkrc"):
+        for rel in ("execs/run.sh", "execs/scpts/inputs.sh", "latexmkrc"):
             self.copy(rel)
         self.write(".env", "LATEX_ENGINE=pdflatex\nANON=false\n")
         built = self.run_cmd("bash", "../execs/run.sh", cwd=self.paper / "manus")
@@ -1039,7 +1570,7 @@ class BuildTests(Fixture):
 
     def test_run_sh_preserves_texinputs_trailing_colon_and_xelatex_lualatex_clean(self):
         shutil.copytree(ROOT / "manus", self.paper / "manus")
-        for rel in ("execs/run.sh", "latexmkrc"):
+        for rel in ("execs/run.sh", "execs/scpts/inputs.sh", "latexmkrc"):
             self.copy(rel)
         # Caller TEXINPUTS / BSTINPUTS without trailing colon must not drop TeX Live defaults
         env_custom = self.env.copy()
@@ -1062,7 +1593,7 @@ class BuildTests(Fixture):
 
     def test_real_build_clearpage_refs_and_appx_page_limit(self):
         shutil.copytree(ROOT / "manus/stys", self.paper / "manus/stys")
-        for rel in ("execs/run.sh", "execs/scpts/lint.sh", "execs/scpts/fmt.sh", "latexmkrc", ".latexindent.yaml"):
+        for rel in ("execs/run.sh", "execs/scpts/inputs.sh", "execs/scpts/lint.sh", "execs/scpts/fmt.sh", "latexmkrc", ".latexindent.yaml"):
             self.copy(rel)
         self.write(".env", "LATEX_ENGINE=pdflatex\nANON=false\n")
         self.write("notes/story.md", "---\ncycle: conf_2027\n---\n")
@@ -1115,6 +1646,60 @@ class BuildTests(Fixture):
         checked2 = self.run_cmd("bash", "execs/scpts/lint.sh", "--no-build")
         self.assertEqual(checked2.returncode, 0, checked2.stdout + checked2.stderr)
         self.assertIn("1 content pages (before the appendix on page 2", checked2.stdout)
+
+    def test_run_sh_engine_flags_magic_comment_clean_and_stage_bst(self):
+        shutil.copytree(ROOT / "manus/stys", self.paper / "manus/stys")
+        for rel in ("execs/run.sh", "execs/scpts/inputs.sh", "latexmkrc"):
+            self.copy(rel)
+        # Info passthrough
+        info = self.run_cmd("bash", "execs/run.sh", "-v")
+        self.assertEqual(info.returncode, 0, info.stdout + info.stderr)
+        self.assertIn("Latexmk", info.stdout)
+
+        # External entry with % !TeX program magic comment auto-writes .build/.gitignore
+        self.write(".env", "LATEX_ENGINE=xelatex\n")
+        self.write(
+            "ext/deck.tex",
+            "% !TeX program = pdflatex\n"
+            "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n",
+        )
+        built_ext = self.run_cmd("bash", "execs/run.sh", "--main=ext/deck.tex")
+        self.assertEqual(built_ext.returncode, 0, built_ext.stdout + built_ext.stderr)
+        self.assertIn("engine: pdflatex;", built_ext.stdout)
+        self.assertTrue((self.paper / "ext/.build/deck.pdf").is_file())
+        self.assertTrue((self.paper / "ext/.build/deck.fls").is_file())
+        self.assertEqual((self.paper / "ext/.build/.gitignore").read_text(encoding="utf-8"), "*\n")
+
+        # Clean removes .failed marker
+        (self.paper / "ext/.build/deck.failed").write_text("failed\n")
+        cleaned = self.run_cmd("bash", "execs/run.sh", "--main=ext/deck.tex", "-C")
+        self.assertEqual(cleaned.returncode, 0, cleaned.stdout + cleaned.stderr)
+        self.assertFalse((self.paper / "ext/.build/deck.failed").exists())
+
+        # stage.bst: @misc URL retention when eprint empty, arXiv: dedup, article/unpublished eprint
+        self.write(
+            "manus/bibs/reference.bib",
+            "@misc{webtool, author={Ada}, title={Tool}, year={2026}, url={https://example.org/tool}}\n"
+            "@misc{preprint, author={Bob}, title={Pre}, year={2026}, eprint={arXiv:2601.12345}, archiveprefix={arXiv}, primaryclass={cs.CV}, url={https://arxiv.org/abs/2601.12345}}\n"
+            "@article{artep, author={Cat}, title={Art}, journal={JMLR}, year={2026}, eprint={2602.00001}, archiveprefix={arXiv}}\n"
+            "@unpublished{unpub, author={Dan}, title={Draft}, note={Working paper}, year={2026}, eprint={hal-01234}, archiveprefix={HAL}}\n",
+        )
+        self.write(
+            "manus/main.tex",
+            "\\documentclass[twocolumn]{stys/stage}\n\\usepackage{stys/stage}\n"
+            "\\title{BST Test}\n\\author{Anonymous Authors}\n\\begin{document}\n\\maketitle\n"
+            "Refs: \\citep{webtool,preprint,artep,unpub}.\n"
+            "\\bibliographystyle{stage}\n\\bibliography{bibs/reference}\n\\end{document}\n",
+        )
+        built_bst = self.run_cmd("bash", "execs/run.sh", "--engine=pdflatex", "-gg")
+        self.assertEqual(built_bst.returncode, 0, built_bst.stdout + built_bst.stderr)
+        bbl = (self.paper / "wkdrs/builds/main.bbl").read_text(encoding="utf-8")
+        self.assertIn("URL \\url{https://example.org/tool}", bbl)
+        self.assertIn("arXiv preprint arXiv:2601.12345 [cs.CV]", bbl)
+        self.assertNotIn("arXiv:arXiv:", bbl)
+        self.assertNotIn("https://arxiv.org/abs/2601.12345", bbl)
+        self.assertIn("arXiv:2602.00001", bbl)
+        self.assertIn("HAL:hal-01234", bbl)
 
 
 if __name__ == "__main__":

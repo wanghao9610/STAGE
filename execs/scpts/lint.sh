@@ -3,9 +3,9 @@ set -euo pipefail
 
 # execs/scpts/lint.sh — deterministic manuscript checks (conventions §3, §9).
 # Judgment lives in skills; this script only reports what a grep can prove.
-# Hard failures (exit 1): undefined citations/references, todo markers,
-# page count over the venue limit, identity leaks while ANON=true, and an ANON
-# that is neither true nor false.
+# Hard failures (exit 1): undefined citations/references, bibliography tool
+# errors, todo markers, page count over the venue limit, identity leaks while
+# ANON=true, and an ANON that is neither true nor false.
 # Prose-pattern findings are advisory prompts for human review, never authorship
 # classification and never a submission gate. File names off conventions §10.6
 # are warnings too: a name cannot break the build, only the order a directory
@@ -15,10 +15,12 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT_DIR="$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)"
 ENV_FILE="${ROOT_DIR}/.env"
 MANU_DIR="${ROOT_DIR}/manus"
-BUILD_DIR="${ROOT_DIR}/wkdrs/builds"
-LOG_FILE="${BUILD_DIR}/main.log"
-PDF_FILE="${BUILD_DIR}/main.pdf"
 
+# shellcheck source=inputs.sh
+source "${SCRIPT_DIR}/inputs.sh"
+
+CLI_MAIN=""
+CLI_OUTDIR=""
 NO_BUILD=false
 SKIP_PAGE_LIMIT=false
 HARD=0
@@ -40,14 +42,16 @@ fail() {
 
 usage() {
     cat <<'EOF'
-Usage: bash execs/scpts/lint.sh [--no-build] [--skip-page-limit]
+Usage: bash execs/scpts/lint.sh [--main FILE.tex] [--outdir DIR] [--no-build] [--skip-page-limit]
 
 Build the manuscript (execs/run.sh), then run the deterministic checks:
 
   hard failures (exit 1):
     - undefined citations or references in the latexmk log
-    - todo markers anywhere under manus/ (§9a: an unsourced number stays a
-      visible todo — lint fails until evidence lands)
+    - bibliography tool (.blg) errors
+    - visible todo markers anywhere under manus/ (§9a: an unsourced number
+      stays a visible todo — lint fails until evidence lands; verbatim/code
+      blocks and TeX comments are excluded)
     - page count over page_limit_main in the active cycle's venue.yml: pages
       through the one the references start on, or every page when its
       references_in_limit is true or the build has no reference list
@@ -56,10 +60,12 @@ Build the manuscript (execs/run.sh), then run the deterministic checks:
       part of the value), which runs no identity scan at all
 
   warnings and notes (reported, exit 0):
-    - a *.tex, *.sty, or *.cls file under manus/ that cannot be read, which no
-      check sees into
-    - overfull hboxes
-    - sources newer than a reused build (--no-build only)
+    - a *.tex, *.sty, or *.cls file under manus/ that cannot be read, or a
+      broken symlink, which no check sees into
+    - overfull hboxes, multiply-defined labels, unconverged cross-references,
+      missing font characters, and empty-bibliography .blg notices
+    - sources newer than a reused build (--no-build only, tracked via .fls
+      and .fdb_latexmk when present)
     - manuscript sources that no longer read one sentence per line
       (execs/scpts/fmt.sh --check; where a line breaks cannot move a page)
     - file names in manus/secs, figs, figs/srcs, and tabs off conventions
@@ -68,20 +74,16 @@ Build the manuscript (execs/run.sh), then run the deterministic checks:
       table key no section carries, or an include whose key is not its
       includer's (00 for main.tex); stage-outl-planner renames
     - high-confidence chatbot residue or paragraphs containing multiple
-      formulaic-prose patterns (advisory; not proof of AI authorship); a
-      section, figure, or table file that is not valid UTF-8 is left out of
-      this scan with a warning naming it, while every other check still reads
-      it
+      formulaic-prose patterns (advisory; not proof of AI authorship; scans
+      secs/ prose and figs/tabs captions while skipping verbatim/math/tabular/
+      quote blocks); a file that is not valid UTF-8 is left out of this scan
+      with a warning naming it, while every other check still reads it
     - per-file word counts (when texcount is installed)
 
-A todo marker inside a LaTeX comment is not a failure: each file is read the
-way TeX reads it, comments cut, so only markers that would reach the PDF count
-— \todo{x}, \todo {x}, and a \todo whose brace opens the next line all do. A
-comment opens at a % that an even run of backslashes precedes: \% is a percent
-sign, and \\% is a line break followed by a comment.
-
 Options:
-  --no-build         Reuse the latest wkdrs/builds/ output instead of rebuilding;
+  --main FILE.tex    Override manuscript entry point (default manus/main.tex).
+  --outdir DIR       Override build output directory (default wkdrs/builds/).
+  --no-build         Reuse the latest build output instead of rebuilding;
                      a last build that failed is a hard error.
   --skip-page-limit  Skip the page_limit_main check with a note (used when a
                      venue template build, not the preprint, carries the gate).
@@ -105,6 +107,24 @@ while (( $# > 0 )); do
         --skip-page-limit)
             SKIP_PAGE_LIMIT=true
             ;;
+        --main)
+            [[ $# -ge 2 && -n "$2" ]] || fail "--main requires a .tex path."
+            CLI_MAIN="$2"
+            shift
+            ;;
+        --main=*)
+            CLI_MAIN="${1#*=}"
+            [[ -n "${CLI_MAIN}" ]] || fail "--main requires a .tex path."
+            ;;
+        --outdir)
+            [[ $# -ge 2 && -n "$2" ]] || fail "--outdir requires a directory."
+            CLI_OUTDIR="$2"
+            shift
+            ;;
+        --outdir=*)
+            CLI_OUTDIR="${1#*=}"
+            [[ -n "${CLI_OUTDIR}" ]] || fail "--outdir requires a directory."
+            ;;
         *)
             fail "Unknown argument: $1. Run 'bash execs/scpts/lint.sh --help' for usage."
             ;;
@@ -112,27 +132,21 @@ while (( $# > 0 )); do
     shift
 done
 
-# One value out of .env, without sourcing the file: sourcing would overwrite a
-# variable the caller set on the command line, and the precedence every STAGE
-# entrypoint follows is environment, then .env, then the default (conventions
-# §3.1) — the same order execs/update.sh uses for STAGE_REPOSITORY.
-env_value() {
-    local key="$1" val
-    [[ -f "${ENV_FILE}" ]] || return 0
-    val="$(LC_ALL=C sed -n "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}${key}=//p" "${ENV_FILE}" | tail -1)"
-    val="${val%$'\r'}"                   # tolerate a CRLF .env
-    if [[ ${#val} -ge 2 ]]; then
-        case "${val}" in
-            \"*\") val="${val#\"}"; val="${val%\"}" ;;
-            \'*\') val="${val#\'}"; val="${val%\'}" ;;
-        esac
-    fi
-    printf '%s' "${val}"
-}
+stage_resolve_main_and_build "${ROOT_DIR}" "${CLI_MAIN}" "${CLI_OUTDIR}"
+MAIN_TEX="${STAGE_MAIN_TEX}"
+MAIN_BASE="${STAGE_MAIN_BASE}"
+BUILD_DIR="${STAGE_BUILD_DIR}"
+LOG_FILE="${BUILD_DIR}/${MAIN_BASE}.log"
+BLG_FILE="${BUILD_DIR}/${MAIN_BASE}.blg"
+PDF_FILE="${BUILD_DIR}/${MAIN_BASE}.pdf"
+AUX_FILE="${BUILD_DIR}/${MAIN_BASE}.aux"
+FLS_FILE="${BUILD_DIR}/${MAIN_BASE}.fls"
+FAILED_MARKER="${BUILD_DIR}/${MAIN_BASE}.failed"
 
 # Byte-wise: a .env line saved in Latin-1 would stop tr under a UTF-8 locale.
-# A value other than true or false is step 5's hard failure.
-ANON="${ANON:-$(env_value ANON)}"
+# Keep inline comments (arg 3 = 1) so ANON=true # comment fails loudly rather
+# than silently accepting or skipping the scan.
+ANON="${ANON:-$(stage_env_value ANON "${ENV_FILE}" 1)}"
 ANON="$(printf '%s' "${ANON:-false}" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
 
 count_lines() {
@@ -151,7 +165,6 @@ show_hits() {
 }
 
 append_lines() {
-    # append_lines VAR "new lines" — grows a newline-separated list variable.
     local var="$1"
     local add="$2"
     local cur
@@ -165,18 +178,9 @@ append_lines() {
     fi
 }
 
-# How TeX reads a source line, shared by every awk program below that reads
-# manuscript source (prepended to its program text):
-#   tex_code(s)  s up to its comment, which opens at the first % that an even
-#                run of backslashes precedes: \% prints a percent sign, while
-#                \\% breaks the line and then opens a comment. tex_comment is 1
-#                when a comment was cut.
-#   tex_line(s)  what one input line adds to the text TeX reads: trailing
-#                spaces dropped, leading spaces and tabs skipped, the comment
-#                cut, then nothing when a comment was cut (the % takes the end
-#                of line with it) and one space when none was (the end of line
-#                reads as a space). Lines joined with it read
-#                '\includegraphics{figs/%' and '  01_x}' as figs/01_x.
+# Lightweight TeX comment stripper for file-name and ANON scans (where verbatim
+# environments do not change the comment rule and tex_code/tex_line semantics
+# match conventions §10.6 and §3.4).
 TEX_AWK='
 function tex_code(s) {
     tex_comment = 0
@@ -194,27 +198,10 @@ function tex_line(s) {
 }
 '
 
-# is_utf8 FILE — whether FILE's bytes are well-formed UTF-8 (RFC 3629; plain
-# ASCII is): Perl, which latexmk needs, strips every well-formed sequence and
-# the file passes when no byte is left, so an overlong form, a surrogate, and a
-# code point past U+10FFFF all fail it, on every platform alike. iconv decides
-# only where Perl is absent, and with neither the answer is yes: the prose
-# review reads each file on its own (check_prose_patterns), so a file this lets
-# through that awk cannot decode still stops only its own scan.
-is_utf8() {
-    if command -v perl >/dev/null 2>&1; then
-        perl -C0 -0777 -ne '
-            s/(?:[\x00-\x7F]|[\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]{2}|\xED[\x80-\x9F][\x80-\xBF]|\xF0[\x90-\xBF][\x80-\xBF]{2}|[\xF1-\xF3][\x80-\xBF]{3}|\xF4[\x80-\x8F][\x80-\xBF]{2})+//g;
-            exit(length($_) ? 1 : 0)' < "$1" 2>/dev/null
-    elif command -v iconv >/dev/null 2>&1; then
-        iconv -f UTF-8 -t UTF-8 < "$1" >/dev/null 2>&1
-    fi
-}
-
-# The prose review's awk program: one paragraph at a time, flagged when it
-# holds chatbot residue or two or more formulaic patterns. table_file (-v) is
-# 1 for a table under manus/tabs/ or a figure file under manus/figs/, where
-# only captions are prose.
+# 9-category EN+ZH prose review AWK program: one paragraph at a time, flagged
+# when it holds chatbot residue or two or more formulaic patterns.
+# Skips verbatim/code, quote/quotation, display-math, and tabular environments
+# while still scanning secs/ prose and figs/ + tabs/ captions (table_file=1).
 PROSE_AWK='
     function add_pattern(name) {
         if (patterns != "") patterns = patterns ","
@@ -246,7 +233,7 @@ PROSE_AWK='
             paragraph ~ /(不仅[^。；;.]*而且|不仅[^。；;.]*还|不仅[^。；;.]*更|不只是[^。；;.]*而是|不是[^。；;.]*而是)/) {
             add_pattern("formulaic-contrast")
         }
-        if (lower ~ /(it is (important|worth) to note|it is worth noting|it should be noted|this (section|chapter) (delves into|explores|examines)|in order to|the following section)/ ||
+        if (lower ~ /(it is (important to note|worth noting)|it should be noted|this (section|chapter) (delves into|explores|examines)|in order to|the following section)/ ||
             paragraph ~ /(值得注意的是|需要指出的是|不难发现|本(节|章|文)将(深入)?(探讨|分析|研究)|为了实现这一(目标|目的))/) {
             add_pattern("stock-signposting")
         }
@@ -274,6 +261,7 @@ PROSE_AWK='
             gsub(/[[:space:]]+/, " ", excerpt)
             sub(/^[[:space:]]+/, "", excerpt)
             sub(/[[:space:]]+$/, "", excerpt)
+            if (length(excerpt) > 140) excerpt = substr(excerpt, 1, 137) "..."
             printf "%s:%d\t%s\t%s\n", current_file, paragraph_start, patterns, excerpt
         }
         paragraph = ""
@@ -284,10 +272,38 @@ PROSE_AWK='
         paragraph = ""
         caption_active = 0
         caption_depth = 0
+        skip_env = ""
     }
     {
-        line = tex_code($0)
-        gsub(/\r/, "", line)
+        raw = $0
+        gsub(/\r/, "", raw)
+        if (skip_env != "") {
+            if (index(raw, "\\end{" skip_env "}") > 0) {
+                skip_env = ""
+            }
+            next
+        }
+        line = strip_comment(raw)
+
+        trimmed = line
+        sub(/^[[:space:]]+/, "", trimmed)
+        sub(/[[:space:]]+$/, "", trimmed)
+
+        if (!table_file && match(trimmed, /^\\begin[[:space:]]*\{[[:space:]]*(verbatim\*?|Verbatim|BVerbatim|LVerbatim|SaveVerbatim|lstlisting|minted|alltt|quote|quotation|equation\*?|align\*?|gather\*?|multline\*?|flalign\*?|eqnarray\*?|tabular\*?|tabularx|longtable|array)[[:space:]]*\}/)) {
+            flush_paragraph()
+            env = substr(trimmed, RSTART, RLENGTH)
+            sub(/^\\begin[[:space:]]*\{[[:space:]]*/, "", env)
+            sub(/[[:space:]]*\}$/, "", env)
+            if (index(trimmed, "\\end{" env "}") == 0) skip_env = env
+            next
+        }
+        if (table_file && !caption_active && match(trimmed, /^\\begin[[:space:]]*\{[[:space:]]*(verbatim\*?|Verbatim|BVerbatim|LVerbatim|SaveVerbatim|lstlisting|minted|alltt)[[:space:]]*\}/)) {
+            env = substr(trimmed, RSTART, RLENGTH)
+            sub(/^\\begin[[:space:]]*\{[[:space:]]*/, "", env)
+            sub(/[[:space:]]*\}$/, "", env)
+            if (index(trimmed, "\\end{" env "}") == 0) skip_env = env
+            next
+        }
 
         caption_ends = 0
         if (table_file) {
@@ -308,10 +324,6 @@ PROSE_AWK='
             }
         }
 
-        trimmed = line
-        sub(/^[[:space:]]+/, "", trimmed)
-        sub(/[[:space:]]+$/, "", trimmed)
-
         if (trimmed ~ /^\\parahead[[:space:]]*\{/) {
             flush_paragraph()
             sub(/^[[:space:]]*\\parahead[[:space:]]*\{([^{}]|\{[^{}]*\})*\}[[:space:]]*/, "", line)
@@ -321,13 +333,15 @@ PROSE_AWK='
             if (trimmed == "") next
         }
 
-        if (trimmed == "" || trimmed ~ /^\\(begin|end|section|subsection|subsubsection|paragraph|label|input|include|bibliography|bibliographystyle)[*]?[[:space:]]*\{/) {
+        if (trimmed == "" || trimmed ~ /^\\(begin|end|chapter|section|subsection|subsubsection|paragraph|label|input|include|subfile|bibliography|bibliographystyle)[*]?[[:space:]]*\{/) {
             flush_paragraph()
             next
         }
 
         clean = line
-        gsub(/\\(cite|citep|citet|citeauthor|parencite|textcite|ref|eqref|autoref|figref|tabref|eqnref|algref|cref|Cref|label|url)(\[[^]]*\])?\{[^}]*\}/, " ", clean)
+        gsub(/\\([a-zA-Z]*[Cc]ite[a-zA-Z]*|nocite|ref|eqref|autoref|figref|tabref|eqnref|algref|chapref|appref|cref|Cref|crefrange|label|url)\*?([[:space:]]*\[[^]]*\])*\{[^}]*\}/, " ", clean)
+        gsub(/\\href([[:space:]]*\[[^]]*\])*\{[^}]*\}/, " ", clean)
+        gsub(/\$\$[^$]*\$\$/, " ", clean)
         gsub(/\$[^$]*\$/, " ", clean)
         gsub(/\\[[:alpha:]@]+[*]?/, " ", clean)
         gsub(/[{}]/, " ", clean)
@@ -343,20 +357,15 @@ PROSE_AWK='
     END { flush_paragraph() }
 '
 
-# The one check that matches non-ASCII text on purpose (the Chinese patterns),
-# so it reads in the caller's locale. Under a UTF-8 locale a byte that is not
-# UTF-8 stops macOS awk outright and hides the line from other tools, so a file
-# holding one is left out of the scan with a warning instead. Each file is read
-# by its own awk: whatever stops one — a byte sequence awk cannot decode that
-# is_utf8 let through — stops only that file's scan, with a warning naming it,
-# and every other file is still read. Whether a file is a table is decided
-# from its place under manus/, never from a pattern over the whole path, so a
-# repository that sits under a directory called tabs/ reads its sections as
-# prose. A figure file reads as a table does; a source under figs/srcs/ (a
-# standalone TikZ file) is not prose. An unreadable file was named once already, with the source list.
+# One awk per file under a UTF-8 locale so Chinese patterns always work even
+# when lint is invoked under LC_ALL=C. Non-UTF-8 files are skipped with a
+# warning naming them while every other file is still read.
 check_prose_patterns() {
-    local file out rc table location patterns snippet
+    local file out rc table location patterns snippet prose_lc
     local prose_output="" prose_count=0 candidates=0 scanned=0 stopped=0
+
+    prose_lc="$(stage_utf8_locale)"
+    [[ -n "${prose_lc}" ]] || prose_lc="${LC_ALL-}"
 
     if (( ${#MANU_TEX[@]} > 0 )); then
         for file in "${MANU_TEX[@]}"; do
@@ -368,12 +377,12 @@ check_prose_patterns() {
                 *) continue ;;
             esac
             candidates=$(( candidates + 1 ))
-            if ! is_utf8 "${file}"; then
+            if ! stage_utf8_valid "${file}"; then
                 warn "${file#"${ROOT_DIR}"/} is not valid UTF-8, so its prose was not checked for formulaic patterns — re-save it as UTF-8."
                 continue
             fi
             rc=0
-            out="$(awk -v table_file="${table}" "${TEX_AWK}${PROSE_AWK}" "${file}" 2>/dev/null)" || rc=$?
+            out="$(LC_ALL="${prose_lc}" awk -v table_file="${table}" "${STAGE_TEX_AWK}${PROSE_AWK}" "${file}" 2>/dev/null)" || rc=$?
             scanned=$(( scanned + 1 ))
             if (( rc != 0 )); then
                 warn "the prose review stopped in ${file#"${ROOT_DIR}"/} (awk exited ${rc}), so the rest of that file was not checked for formulaic patterns."
@@ -399,25 +408,14 @@ check_prose_patterns() {
     while IFS=$'\t' read -r location patterns snippet; do
         [[ -n "${location}" ]] || continue
         location="${location#"${ROOT_DIR}"/}"
-        if (( ${#snippet} > 140 )); then
-            snippet="${snippet:0:137}..."
-        fi
         warn "${location}: prose review (${patterns}); ${snippet}"
         prose_count=$(( prose_count + 1 ))
     done <<< "${prose_output}"
     log "prose review: ${prose_count} passage(s) need human review; findings are advisory, not proof of AI authorship."
 }
 
-# Names on stdin, one per line, in the numeric (natural) order VS Code, Overleaf,
-# and Finder show: every digit run is zero-padded to 20 places before a byte
-# sort. A directory lists identically there and in git and ls (byte order) iff
-# LC_ALL=C sort equals this over its names, provided the names follow the
-# §10.6 grammar and no two differ only in a number's leading zeros. The grammar
-# check catches an underscore inside a slug, the one grammar case the model
-# misses; natural_key_ties catches the leading zeros (seed1 beside seed01),
-# which the two sorts agree on and Finder orders the other way.
 natural_key_sort() {
-    awk '{
+    LC_ALL=C awk '{
         s = $0; k = ""
         while (match(s, /[0-9]+/)) {
             d = substr(s, RSTART, RLENGTH)
@@ -426,13 +424,11 @@ natural_key_sort() {
             s = substr(s, RSTART + RLENGTH)
         }
         printf "%s%s\t%s\n", k, s, $0
-    }' | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2 | cut -f2
+    }' | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2 | LC_ALL=C cut -f2
 }
 
-# Names on stdin, one per line; prints the first two whose natural_key_sort keys
-# are equal, tab-separated — names that differ only in a number's leading zeros.
 natural_key_ties() {
-    awk '{
+    LC_ALL=C awk '{
         s = $0; k = ""
         while (match(s, /[0-9]+/)) {
             d = substr(s, RSTART, RLENGTH)
@@ -446,12 +442,6 @@ natural_key_ties() {
     }'
 }
 
-# list_names DIR KIND — the entry names directly under DIR, one per line, in
-# byte order; KIND f lists files, fd files and directories, a symlink counting
-# as either, the way git tracks it. Hidden entries (.gitkeep, .DS_Store,
-# .ipynb_checkpoints) are not the manuscript's, and neither, inside a git work
-# tree, is a name git ignores (a latexindent backup, an editor's build output).
-# Never fails: an unreadable directory lists as empty.
 list_names() {
     local names ignored
     [[ -d "$1" ]] || return 0
@@ -462,8 +452,6 @@ list_names() {
         fi 2>/dev/null | LC_ALL=C sed 's|.*/||' | LC_ALL=C sort || true)"
     [[ -n "${names}" ]] || return 0
     if [[ "${IN_WORK_TREE}" == true ]]; then
-        # NUL-separated both ways: without -z, git quotes a non-ASCII name on
-        # output and rejects a name that opens with a double quote on input.
         ignored="$(printf '%s\n' "${names}" | tr '\n' '\0' |
             git -C "$1" check-ignore -z --stdin 2>/dev/null | tr '\0' '\n' || true)"
         if [[ -n "${ignored}" ]]; then
@@ -474,12 +462,6 @@ list_names() {
     [[ -z "${names}" ]] || printf '%s\n' "${names}"
 }
 
-# Conventions §10.6 over manus/secs, figs, figs/srcs, and tabs, in four passes:
-# the <nn>_<slug> grammar (figs/ holds only figure files, <nn>_<slug>.tex), byte
-# order against natural order, an owner for every asset key, and an includer
-# key for every keyed include — for a figure file's graphic under figs/srcs/,
-# the figure file's own key and slug. Warnings only; reads
-# the file tree and the includes, never the build, so it runs before it.
 check_file_names() {
     local slug='[a-z][a-z0-9]*(-[a-z0-9]+)*'
     local spec rel kind pattern names bad name byte nat pair key keys asset
@@ -495,7 +477,6 @@ check_file_names() {
         "tabs|f|^[0-9]{2}_${slug}\\.tex\$"
     )
 
-    # 1-2. grammar, then byte order against natural order, per directory.
     for spec in "${specs[@]}"; do
         rel="${spec%%|*}"
         kind="${spec#*|}"; kind="${kind%%|*}"
@@ -525,9 +506,6 @@ check_file_names() {
         fi
     done
 
-    # 3. every asset key names an owner: a section's key, or 00 for main.tex.
-    # Only a .tex file under secs/ is a section. While secs/ cannot be read,
-    # the keys are unknown and no asset is called ownerless.
     keys="00"
     if [[ -d "${MANU_DIR}/secs" && ! ( -r "${MANU_DIR}/secs" && -x "${MANU_DIR}/secs" ) ]]; then
         keys=''
@@ -550,22 +528,6 @@ check_file_names() {
         done <<< "$(list_names "${MANU_DIR}/${rel}" "${spec#*|}")"
     done
 
-    # 4. every keyed include under figs/ or tabs/ carries its includer's key,
-    # and a graphic a figure file includes from figs/srcs/ carries the figure
-    # file's key and slug; a multi-file source counts by its directory. A bare
-    # \includegraphics name is under figs/srcs/ only where \graphicspath sets it.
-    # Each file is read as TeX reads it (tex_line above): its comments cut, a
-    # line whose comment was cut running straight into the next, and any other
-    # line ending in one space. So a \graphicspath whose path list, or an
-    # include whose options or target, continue on the next line is still read,
-    # and '\includegraphics{figs/%' then '  01_x}' names figs/01_x. \\ is
-    # masked after the join, so '\\input' is a line break and then text. A
-    # \graphicspath counts only when {figs/srcs/} is one of its own brace groups.
-    # An includer whose slug is off the grammar has had its own warning and
-    # still lends its key; one whose key is not two digits lends none. A file
-    # that cannot be read was named with the source list and is skipped here —
-    # awk stops at a file it cannot open — and the ok line below, which it
-    # would make untrue, is not printed.
     for name in "${MANU_DIR}/main.tex" "${MANU_DIR}"/stys/*.sty "${MANU_DIR}"/stys/*.cls; do
         [[ -f "${name}" ]] || continue
         if [[ -r "${name}" ]]; then
@@ -635,11 +597,6 @@ check_file_names() {
                     } else if (k != key) print t "\t" k "\t" kind
                 }
             }' "${includer}" 2>/dev/null || true)"
-        # Name the file on disk: \input reads the target's .tex when it exists,
-        # and \includegraphics the one graphic that adds an extension to it;
-        # with none or several, the target is named as written, and a
-        # multi-file source by its directory. One warning per file, however
-        # many includes name it.
         seen=$'\n'
         while IFS=$'\t' read -r target tkey kind; do
             [[ -n "${target}" ]] || continue
@@ -676,14 +633,6 @@ check_file_names() {
 }
 
 # ---- manuscript sources (warning when one cannot be read) -------------------
-# Every *.tex and *.sty file under manus/ that the checks below read — the todo
-# count, the identity scan, the prose review — listed once, in byte order, and
-# handed to awk as file arguments, never piped through grep's path:line: text,
-# where a % in the repository's path would read as a comment. Regular files
-# only, so a named pipe never blocks a reader; readable ones only, because awk
-# stops at the first file it cannot open and takes every later file with it.
-# Each file that cannot be read (a class file too) is named here, once: no
-# check below sees into it, so none can vouch for it.
 MANU_SOURCES=()
 MANU_TEX=()
 while IFS= read -r -d '' file; do
@@ -699,18 +648,6 @@ done < <(find "${MANU_DIR}" -type f \( -name '*.tex' -o -name '*.sty' -o -name '
     LC_ALL=C sort -z)
 
 # ---- 0. file names and keys (warning; §10.6) --------------------------------
-# Reads the file tree and the includes, never the build, so it runs first
-# and still reports when the build fails. Every file under secs/, figs/ (files
-# only; srcs/ is its own directory), figs/srcs/, and tabs/ is <nn>_<slug>.<ext>,
-# one under figs/ a figure file, <nn>_<slug>.tex; each directory then lists in
-# one order in git and ls and in VS Code, Overleaf, and Finder, provided every
-# number inside a slug is padded to one width; every figure file, figure
-# graphic or source, and table carries the key of a section, or 00 for
-# main.tex; every keyed include under figs/ or tabs/ carries its includer's
-# key; and a figure file's graphic under figs/srcs/ shares its name. A warning
-# on purpose: a name cannot move a page or a reference, and renaming is
-# stage-outl-planner's. Never scans cycls/ (the poster reuses
-# manus/figs/srcs/ graphics by relative path) or wkdrs/.
 IN_WORK_TREE=false
 if git -C "${ROOT_DIR}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     IN_WORK_TREE=true
@@ -721,33 +658,62 @@ check_file_names
 if [[ "${NO_BUILD}" == true ]]; then
     # run.sh leaves this marker when latexmk fails; a PDF and log can outlive
     # that failure, so they alone do not prove the last build finished.
-    [[ ! -f "${BUILD_DIR}/main.failed" ]] || \
-        fail "--no-build: the last build failed (execs/run.sh exited non-zero; see wkdrs/builds/main.log and main.blg). Fix the source, then run 'bash execs/run.sh'."
+    [[ ! -f "${FAILED_MARKER}" ]] || \
+        fail "--no-build: the last build failed (execs/run.sh exited non-zero; see ${LOG_FILE#"${ROOT_DIR}"/} and ${BLG_FILE#"${ROOT_DIR}"/}). Fix the source, then run 'bash execs/run.sh'."
     [[ -f "${LOG_FILE}" && -f "${PDF_FILE}" ]] || \
-        fail "--no-build: no finished build under wkdrs/builds/. Run 'bash execs/run.sh' first."
-    log "Reusing the existing build in wkdrs/builds/ (--no-build)."
-    # Build freshness is the one place mtime is the right signal. §8 bars mtime
-    # for evidence staleness, where the question is whether upstream bytes moved;
-    # here the question is only whether this PDF predates the sources the checks
-    # below describe. Reporting a reused build as current is the failure mode.
-    STALE_SRC="$(find "${MANU_DIR}" -type f \
-        \( -name '*.tex' -o -name '*.sty' -o -name '*.cls' -o -name '*.bib' -o -name '*.bst' \
-           -o \( -path "${MANU_DIR}/figs/srcs/*" \( -name '*.pdf' -o -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.eps' -o -name '*.svg' \) \) \) \
-        -newer "${PDF_FILE}" 2>/dev/null || true)"
-    if [[ -n "${STALE_SRC}" ]]; then
-        log "warn: these sources changed after the reused build — the checks below describe an older PDF:"
-        show_hits "${STALE_SRC}"
-        WARNS=$(( WARNS + 1 ))
+        fail "--no-build: no finished build under ${BUILD_DIR#"${ROOT_DIR}"/}. Run 'bash execs/run.sh' first."
+    [[ -r "${LOG_FILE}" ]] || \
+        fail "--no-build: ${LOG_FILE#"${ROOT_DIR}"/} cannot be read."
+    if LC_ALL=C grep -a -q '^!' "${LOG_FILE}"; then
+        fail "--no-build: the last build stopped on a LaTeX error (see ${LOG_FILE#"${ROOT_DIR}"/}). Fix the source, then run 'bash execs/run.sh'."
     fi
+    log "Reusing the existing build in ${BUILD_DIR#"${ROOT_DIR}"/}/ (--no-build)."
 else
-    bash "${ROOT_DIR}/execs/run.sh" || \
+    RUN_ARGS=()
+    [[ -z "${CLI_MAIN}" ]] || RUN_ARGS+=(--main "${MAIN_TEX}")
+    [[ -z "${CLI_OUTDIR}" ]] || RUN_ARGS+=(--outdir "${BUILD_DIR}")
+    bash "${ROOT_DIR}/execs/run.sh" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"} || \
         fail "build failed — fix the manuscript first (see ${LOG_FILE})."
 fi
 
-# ---- 1. undefined citations / references (hard) -----------------------------
+# Collect TeX recorder inputs (.fls + .fdb_latexmk) from project root.
+(cd "${ROOT_DIR}" && true)
+PREV_PWD="$(pwd)"
+cd "${ROOT_DIR}"
+stage_collect_inputs "${MAIN_TEX}" "${FLS_FILE}"
+
+# Broken symlinks under manus/ cannot be read for \todo markers.
+for bsym in ${STAGE_BROKEN_SYMLINKS[@]+"${STAGE_BROKEN_SYMLINKS[@]}"}; do
+    [[ -n "${bsym}" ]] || continue
+    warn "${bsym} is a broken symlink, so its todo markers could not be checked."
+done
+
+if [[ "${NO_BUILD}" == true ]]; then
+    if [[ "${STAGE_INPUTS_OK}" == true ]]; then
+        stage_build_freshness "${PDF_FILE}"
+        if [[ "${STAGE_BUILD_STATE}" == "stale" ]]; then
+            warn "these sources changed after the reused build (${STAGE_BUILD_REASON}) — the checks below describe an older PDF."
+        fi
+    else
+        if [[ -e "${FLS_FILE}" ]]; then
+            warn "${STAGE_INPUTS_ERROR}; falling back to directory mtime check."
+        fi
+        STALE_SRC="$(find "${MANU_DIR}" -type f \
+            \( -name '*.tex' -o -name '*.sty' -o -name '*.cls' -o -name '*.bib' -o -name '*.bst' \
+               -o \( -path "${MANU_DIR}/figs/srcs/*" \( -name '*.pdf' -o -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.eps' -o -name '*.svg' \) \) \) \
+            -newer "${PDF_FILE}" 2>/dev/null || true)"
+        if [[ -n "${STALE_SRC}" ]]; then
+            log "warn: these sources changed after the reused build — the checks below describe an older PDF:"
+            show_hits "${STALE_SRC}"
+            WARNS=$(( WARNS + 1 ))
+        fi
+    fi
+fi
+
+# ---- 1. undefined citations / references & log/blg checks -------------------
 UNDEF="$(LC_ALL=C grep -a -E '(LaTeX|Package natbib|Package biblatex) Warning: (Citation|Reference) .* undefined' "${LOG_FILE}" | LC_ALL=C sort -u || true)"
 if [[ -z "${UNDEF}" ]]; then
-    UNDEF="$(LC_ALL=C grep -a 'There were undefined' "${LOG_FILE}" || true)"
+    UNDEF="$(LC_ALL=C grep -a -E 'There were undefined|undefined citations' "${LOG_FILE}" || true)"
 fi
 n="$(count_lines "${UNDEF}")"
 if (( n > 0 )); then
@@ -756,6 +722,27 @@ if (( n > 0 )); then
     HARD=$(( HARD + 1 ))
 else
     log "ok: no undefined citations or references."
+fi
+
+if LC_ALL=C grep -a -Eq 'There were multiply-defined labels|Label .* multiply defined' "${LOG_FILE}"; then
+    warn 'LaTeX log reports multiply-defined label(s); deduplicate duplicate \label keys.'
+fi
+if LC_ALL=C grep -a -qF 'Label(s) may have changed. Rerun to get cross-references right.' "${LOG_FILE}"; then
+    warn 'LaTeX log reports "Label(s) may have changed"; rebuild with bash execs/run.sh to stabilize cross-references.'
+fi
+MISSING_CHARS="$(LC_ALL=C grep -a -c 'Missing character: There is no' "${LOG_FILE}" || true)"
+MISSING_CHARS="${MISSING_CHARS:-0}"
+if (( MISSING_CHARS > 0 )); then
+    warn "the build log reports ${MISSING_CHARS} missing character(s): text in a script the fonts cannot typeset."
+fi
+
+if [[ -f "${BLG_FILE}" && -r "${BLG_FILE}" ]]; then
+    if LC_ALL=C grep -a -Eqi 'There (was|were) [0-9]+ error message|^ERROR -|ERRORS: [1-9]|I couldn'\''t open database|I couldn'\''t open style|Repeated entry' "${BLG_FILE}"; then
+        log "FAIL: bibliography log ${BLG_FILE#"${ROOT_DIR}"/} reports error(s); inspect it."
+        HARD=$(( HARD + 1 ))
+    elif LC_ALL=C grep -a -Eqi 'I found no \\citation|I found no \\bibdata|did not contain any citations|No data sources defined' "${BLG_FILE}"; then
+        warn "bibliography log ${BLG_FILE#"${ROOT_DIR}"/} reports no citations or empty bibliography."
+    fi
 fi
 
 # ---- 2. overfull hboxes (warning) -------------------------------------------
@@ -768,46 +755,32 @@ else
     log "ok: no overfull hboxes."
 fi
 
-# ---- 3. todo markers (hard; §9a) --------------------------------------------
-# A marker counts only where LaTeX would typeset it. Each source file is read
-# as TeX reads it (tex_line above): its comments cut — from the first % that an
-# even run of backslashes precedes (\% is a percent sign, \\% a line break and
-# then a comment) — a line whose comment was cut running straight into the
-# next, and any other line ending in one space. So a commented-out marker, or
-# a comment that merely names the macro, does not fail the gate, while
-# \todo {x}, and a \todo whose brace opens the next line after a comment or a
-# plain line end, do. \\ is masked after the join, so \\todo is a line break
-# and then text. Each hit names the line its \todo starts on. Only what ships
-# in the PDF is a §9a violation. The files are the source list above, so
-# neither a % in the repository's path nor a named pipe can hide a marker, and
-# an unreadable file was named there. Bytes are read as bytes (LC_ALL=C): under
-# a UTF-8 locale a line holding a byte that is not UTF-8 would drop out, and
-# its marker with it.
+# ---- 3. todo markers (hard; §9a, verbatim-safe via inputs.sh) ---------------
+# Include readable manus/ sources plus any project-owned recorded .tex inputs
+# outside manus/ (deduplicated by inode/path).
+TODO_SCAN_FILES=()
+for f in ${MANU_SOURCES[@]+"${MANU_SOURCES[@]}"}; do
+    TODO_SCAN_FILES+=("${f}")
+done
+if [[ "${STAGE_INPUTS_OK}" == true ]]; then
+    for rtex in ${STAGE_RECORDED_TEX_FILES[@]+"${STAGE_RECORDED_TEX_FILES[@]}"}; do
+        [[ -n "${rtex}" ]] || continue
+        abs_rtex="${rtex}"
+        [[ "${abs_rtex}" == /* ]] || abs_rtex="${ROOT_DIR}/${abs_rtex}"
+        [[ -f "${abs_rtex}" && -r "${abs_rtex}" ]] || continue
+        dup=false
+        for existing in ${TODO_SCAN_FILES[@]+"${TODO_SCAN_FILES[@]}"}; do
+            if [[ "${abs_rtex}" == "${existing}" || "${abs_rtex}" -ef "${existing}" ]]; then
+                dup=true; break
+            fi
+        done
+        [[ "${dup}" == true ]] || TODO_SCAN_FILES+=("${abs_rtex}")
+    done
+fi
+
 TODOS=""
-if (( ${#MANU_SOURCES[@]} > 0 )); then
-    TODOS="$(LC_ALL=C awk "${TEX_AWK}"'
-        # \\ becomes two bytes, not one, so a match offset in the masked text
-        # is its offset in the joined text, and at[] maps it to a line.
-        function report(    s, off, p, i, l) {
-            s = text
-            gsub(/\\\\/, "\001\001", s)
-            off = 0
-            while (match(s, /\\todo[[:space:]]*\{/)) {
-                p = off + RSTART
-                l = 1
-                for (i = 1; i <= lines; i++) if (at[i] <= p) l = i
-                print file ":" l ":" src[l]
-                off += RSTART + RLENGTH - 1
-                s = substr(s, RSTART + RLENGTH)
-            }
-        }
-        FNR == 1 {
-            if (NR > 1) report()
-            file = FILENAME; text = ""; lines = 0
-            split("", at); split("", src)
-        }
-        { lines = FNR; at[FNR] = length(text) + 1; src[FNR] = $0; text = text tex_line($0) }
-        END { if (NR > 0) report() }' "${MANU_SOURCES[@]}" 2>/dev/null || true)"
+if (( ${#TODO_SCAN_FILES[@]} > 0 )); then
+    TODOS="$(LC_ALL=C awk "${STAGE_TEX_AWK}${STAGE_TODO_HITS_AWK}" "${TODO_SCAN_FILES[@]}" 2>/dev/null || true)"
 fi
 n="$(count_lines "${TODOS}")"
 if (( n > 0 )); then
@@ -830,14 +803,14 @@ if ! [[ "${PAGES}" =~ ^[0-9]+$ ]]; then
     PAGES=""
 fi
 if [[ -n "${PAGES}" ]]; then
-    log "build: wkdrs/builds/main.pdf (${PAGES} pages)"
+    log "build: ${PDF_FILE#"${ROOT_DIR}"/} (${PAGES} pages)"
 else
     log "warn: could not determine the page count."
     WARNS=$(( WARNS + 1 ))
 fi
 
-aux_page() { # $1 = label name -> page number from main.aux, or empty
-    [[ -f "${BUILD_DIR}/main.aux" ]] || return 0
+aux_page() { # $1 = label name -> page number from <main>.aux, or empty
+    [[ -f "${AUX_FILE}" ]] || return 0
     LC_ALL=C awk -v lbl="$1" '
         index($0, "\\newlabel{" lbl "}{{") == 1 {
             rest = substr($0, length("\\newlabel{" lbl "}{{") + 1)
@@ -849,13 +822,13 @@ aux_page() { # $1 = label name -> page number from main.aux, or empty
                 exit
             }
         }
-    ' "${BUILD_DIR}/main.aux" || true
+    ' "${AUX_FILE}" || true
 }
 
 STORY="${ROOT_DIR}/notes/story.md"
 CYCLE=""
 if [[ -f "${STORY}" ]]; then
-    CYCLE="$(LC_ALL=C awk -F': *' '/^cycle:/ {print $2; exit}' "${STORY}" | LC_ALL=C sed 's/#.*//' | LC_ALL=C tr -d ' \t\r"'"'" || true)"
+    CYCLE="$(stage_yml_value "${STORY}" cycle C || true)"
 fi
 if [[ "${SKIP_PAGE_LIMIT}" == true ]]; then
     log "note: page-limit check skipped (--skip-page-limit)."
@@ -866,20 +839,16 @@ elif [[ -z "${CYCLE}" ]]; then
 elif [[ ! -f "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" ]]; then
     log "note: page-limit check skipped — cycls/${CYCLE}/venue.yml absent."
 else
-    CONFIRMED="$(LC_ALL=C awk -F': *' '/^confirmed:/ {print $2; exit}' "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" | LC_ALL=C sed 's/#.*//' | LC_ALL=C tr -d ' \t\r"'"'" || true)"
-    LIMIT="$(LC_ALL=C awk -F': *' '/^page_limit_main:/ {print $2; exit}' "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" | LC_ALL=C sed 's/#.*//' | LC_ALL=C tr -d ' \t\r"'"'" || true)"
-    REFS_IN="$(LC_ALL=C awk -F': *' '/^references_in_limit:/ {print $2; exit}' "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" | LC_ALL=C sed 's/#.*//' | LC_ALL=C tr -d ' \t\r"'"'" || true)"
+    CONFIRMED="$(stage_yml_value "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" confirmed C || true)"
+    LIMIT="$(stage_yml_value "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" page_limit_main C || true)"
+    REFS_IN="$(stage_yml_value "${ROOT_DIR}/cycls/${CYCLE}/venue.yml" references_in_limit C || true)"
     if [[ -z "${CONFIRMED}" ]]; then
         log "note: page-limit check skipped — confirmed: is unset in cycls/${CYCLE}/venue.yml (conventions §9c; unconfirmed limits bind nothing)."
     else
-        # stage.cls labels the main-body end (stage@bodyend), top-of-page
-        # references (stage@refs@top), reference list start (stage@refs), and
-        # appendix start (stage@appx). No labels — no bibliography/appendix yet,
-        # or a class/kernel without hooks — means total pages.
         COUNT="${PAGES}"
         COUNTED="${PAGES} pages"
         TOTAL_NOTE="; count is total PDF pages, references included"
-        if [[ -f "${BUILD_DIR}/main.aux" ]]; then
+        if [[ -f "${AUX_FILE}" ]]; then
             REFS_PAGE="$(aux_page 'stage@refs')"
             BODYEND_PAGE="$(aux_page 'stage@bodyend')"
             REFS_TOP_PAGE="$(aux_page 'stage@refs@top')"
@@ -939,36 +908,10 @@ else
 fi
 
 # ---- 5. identity leaks (hard; only while ANON=true) -------------------------
-# The scan reads what LaTeX would typeset: each line has its comment stripped —
-# from the first unescaped % to end of line (tex_code) — before any pattern is
-# tested, so a commented-out \author or \thanks block, the standard way to
-# anonymize, does not fail the gate (the todo check above strips comments for
-# the same reason). Every pattern is ASCII, so the scan reads bytes (LC_ALL=C)
-# and a byte that is not UTF-8 hides no line from it.
-# A comment still ships with a source upload: a real name in one is the
-# author's to delete, and no check here sees it.
-# A hard hit is an \author, a title-panel macro (\affiliation, \correspondence,
-# \email, the links row and the \metadata under it), or an e-mail address (not
-# a file name such as figs/teaser@2x.png) that does not say anonymous; a
-# \thanks; an acknowledgments heading or environment (the heading, because the
-# word alone is ordinary prose); and a \documentclass{stys/stage} in main.tex
-# without the anon option, whose title panel prints what that option hides.
-# github.com links are a warning, not a failure: citing third-party code by URL
-# is routine in a paper, and only a human can tell facebookresearch from the
-# authors' own account — the warning names each link so that read happens.
-# The files are the source list's *.tex (an unreadable one was named there).
-# ANON is true or false, as .env.example has it: any other value — a typo, or
-# an inline comment, which env_value keeps as part of the value — is a hard
-# failure, since which scan the author meant cannot be known, and a scan that
-# silently did not run would pass the gate.
 if [[ "${ANON}" == "true" ]]; then
     ANON_OUT=""
     if (( ${#MANU_TEX[@]} > 0 )); then
         ANON_OUT="$(LC_ALL=C awk "${TEX_AWK}"'
-            # An address anywhere on the line; density-suffixed file names
-            # (teaser@2x.png) are skipped, and an address passes only when the
-            # address itself contains "anonymous" (never because "anonymous"
-            # appeared elsewhere on the line).
             function has_non_anon_addr(s,   m) {
                 while (match(s, /[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z]+/)) {
                     m = tolower(substr(s, RSTART, RLENGTH))
@@ -977,8 +920,6 @@ if [[ "${ANON}" == "true" ]]; then
                 }
                 return 0
             }
-            # Each segment of an \author{...} body (split on \\, \and, or
-            # newline) must contain "anonymous" if it has non-empty text.
             function author_text_leaks(body,   segs, n, i, seg, cleaned, found) {
                 gsub(/\\and([^[:alpha:]]|$)/, "\n", body)
                 gsub(/\001/, "\n", body)
@@ -1018,7 +959,6 @@ if [[ "${ANON}" == "true" ]]; then
                 }
                 return 0
             }
-            # Stateless scan of nested macros inside an already-closed argument.
             function scan_inline_macros(str,   m, kind, pos, rest, len, j, d, ch, arg) {
                 while (match(str, /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|metadata)([^[:alpha:]]|$)/)) {
                     m = substr(str, RSTART, RLENGTH)
@@ -1143,14 +1083,6 @@ if [[ "${ANON}" == "true" ]]; then
     fi
     LEAKS="$(printf '%s\n' "${ANON_OUT}" | LC_ALL=C sed -n 's/^H //p')"
     LINKS="$(printf '%s\n' "${ANON_OUT}" | LC_ALL=C sed -n 's/^W //p')"
-    # The PDF half: read the first uncommented \documentclass up to its
-    # closing brace, joined from the line it starts on as TeX joins lines
-    # (tex_line), so a class name or option list split by a comment inside its
-    # brackets or braces ('{stys/%' then '  stage}') still reads as one; \\ is
-    # masked, since \\documentclass is a line break and then text. Every byte
-    # outside printable ASCII then becomes ?, since bash's =~ below matches
-    # nothing in a string that holds a byte that is not UTF-8 before the
-    # match, and the class name and options are ASCII.
     if [[ -f "${MANU_DIR}/main.tex" && -r "${MANU_DIR}/main.tex" ]]; then
         DOCCLASS="$(LC_ALL=C awk "${TEX_AWK}"'
             {
@@ -1202,10 +1134,6 @@ else
 fi
 
 # ---- 6. one sentence per line (warning; §3.7) -------------------------------
-# Delegated to fmt.sh, which owns the rule and the tool. A warning on purpose:
-# where a line breaks cannot move a page, a reference, or a todo count, so it
-# never blocks a submission — but drift means the next diff is a paragraph
-# rather than a sentence, and that is worth a line here.
 FMT_SH="${ROOT_DIR}/execs/scpts/fmt.sh"
 if [[ ! -f "${FMT_SH}" ]]; then
     log "note: sentence-per-line check skipped — execs/scpts/fmt.sh absent."
@@ -1249,6 +1177,8 @@ if command -v texcount >/dev/null 2>&1; then
 else
     log "note: texcount not installed — word counts skipped."
 fi
+
+cd "${PREV_PWD}" 2>/dev/null || true
 
 # ---- verdict ----------------------------------------------------------------
 if (( HARD > 0 )); then

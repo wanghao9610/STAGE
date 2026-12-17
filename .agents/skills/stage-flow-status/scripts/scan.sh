@@ -290,7 +290,7 @@ say "# Apply your skill's own rules to what follows."
 
 # ------------------------------------------------------------------ env
 # The seven runtime variables decide what several boards can say at all:
-# STAR_HOME whether evidence freshness is knowable, ANON whether the identity
+# RESEARCH_HOME whether evidence freshness is knowable, ANON whether the identity
 # scan runs, STAGE_LANG the reply language, LATEX_ENGINE the build, INVOLVE the
 # autonomy level, and STAGE_REPOSITORY / STAGE_HARNESSES the updater settings.
 # Values only — .env holds no secrets by §3, and a path is a fact the report
@@ -298,7 +298,7 @@ say "# Apply your skill's own rules to what follows."
 say ""
 say "## ENV — .env (§3)"
 if [ -f .env ]; then
-    env_lines=$(LC_ALL=C tr -d '\r' < .env | LC_ALL=C grep -E '^[[:space:]]*(export[[:space:]]+)?(STAR_HOME|LATEX_ENGINE|ANON|STAGE_REPOSITORY|STAGE_HARNESSES|STAGE_LANG|INVOLVE)=' || true)
+    env_lines=$(LC_ALL=C tr -d '\r' < .env | LC_ALL=C grep -E '^[[:space:]]*(export[[:space:]]+)?(RESEARCH_HOME|LATEX_ENGINE|ANON|STAGE_REPOSITORY|STAGE_HARNESSES|STAGE_LANG|INVOLVE)=' || true)
     if [ -n "$env_lines" ]; then
         printf '%s\n' "$env_lines"
     else

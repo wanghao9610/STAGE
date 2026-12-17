@@ -1,25 +1,39 @@
 # .latexindent.yaml — the manuscript's line-break rule, in one file.
 #
-# One sentence per line: LaTeX reads a single newline as a space, so where a
-# sentence breaks costs the PDF nothing and buys the repository a per-sentence
-# diff, a per-sentence blame, and — the reason this workflow cares — a fixed
-# two-line shape for `% src:` and the sentence it heads (conventions §9a).
+# One sentence per line: LaTeX reads a single newline as a space, so a break
+# placed where the text already has a space costs the PDF nothing and buys the
+# repository a per-sentence diff, a per-sentence blame, and — the reason this
+# workflow cares — a fixed two-line shape for `% src:` and the sentence it heads
+# (conventions §9a). A break beside a brace or bracket is not free: it adds a
+# space the PDF prints, so the rules below keep a closing one on its sentence's
+# line.
 #
-# Read by `bash execs/scpts/fmt.sh`, which passes it with -l and refuses any
-# rewrite that would change the typeset text; the editor points at this same
-# file (.vscode/settings.json) so a save and a script run cannot disagree.
-# Never applied to manus/stys/ or to a venue kit under cycls/*/template/ —
-# those are byte-for-byte copies (conventions §10.4).
+# Read by `bash execs/scpts/fmt.sh`, which passes it with -m -l and refuses any
+# rewrite that would change the typeset text. `.vscode/settings.json` leaves
+# `editor.formatOnSave` off for `[latex]` and does not pass `-m`/`-l` to
+# latexindent, so guarded `bash execs/scpts/fmt.sh` is the one-sentence-per-line
+# formatting entry point. Never applied to manus/stys/, manus/figs/srcs/, or to
+# a venue or poster kit under cycls/*/template/ — those are reusable,
+# figure-source, or byte-for-byte externally supplied copies (conventions §10.4).
 
 # Spaces, not tabs, and the same width the editor inserts — a mismatch here is a
 # file that reformats one way on save and the other way in the script, forever.
 defaultIndent: "    "
 
-# Tables and multi-line display-math environments are row-oriented, not prose
-# sentences: treating them as verbatim prevents oneSentencePerLine from
-# splitting cells on abbreviations ("Smith et al.") or pulling trailing
-# `% src:` comments across `\end{tabular}\caption{...}` boundaries.
+# Verbatim/code environments, tables, and multi-line display-math environments
+# must stay byte-for-byte untouched: treating them as verbatim prevents
+# oneSentencePerLine from altering code spacing, splitting table cells on
+# abbreviations ("Smith et al."), or pulling trailing `% src:` comments across
+# `\end{tabular}\caption{...}` boundaries.
 verbatimEnvironments:
+  verbatim: 1
+  Verbatim: 1
+  BVerbatim: 1
+  LVerbatim: 1
+  SaveVerbatim: 1
+  lstlisting: 1
+  minted: 1
+  alltt: 1
   tabular: 1
   tabular*: 1
   tabularx: 1
@@ -60,7 +74,72 @@ modifyLineBreaks:
       betterFullStop: 1
       exclamationMark: 1
       questionMark: 1
-      other: 0
+      # A period glued to a footnote, citation, label, index entry, or todo
+      # (`good.\footnote{...}`, `rose.\cite{x}`) ends its sentence after the
+      # command, where a break costs nothing, and only before a capital, a
+      # comment, or a line end not continued in lowercase: `et al.\cite{x} and`
+      # or `et al.\cite{x},` goes on.
+      # betterFullStop (fineTuning, below) no longer breaks between the period
+      # and the command, which would add a space the source does not have.
+      other: |-
+        (?x)
+        \.
+        (?:
+          \\(?:footnote|cite[a-zA-Z]*|label|index|todo)(?![a-zA-Z])\*?
+          (?:\h*\[[^\]]*\])*
+          \h*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}
+        )+
+        (?=\h*(?:\R(?!\h*[a-z])|\z|[A-Z%]))
     sentencesDoNOTcontain:
       # Keep prose before an exempt table/math block from merging into it.
       other: '\\begin|(?:LTXIN-TK-VERBATIM|latexindentverbatim)\d+'
+  # A sentence that ends a group — `\caption{A. B.}`, `\emph{A. B.} and` — would
+  # leave its `}` on a line of its own, an extra space inside the group.
+  # Keeping the closing brace and bracket on the sentence's line prevents that.
+  mandatoryArguments:
+    RCuBStartsOnOwnLine: -1
+  optionalArguments:
+    RSqBStartsOnOwnLine: -1
+
+# betterFullStop as latexindent 3.24.4 ships it (a fineTuning entry replaces the
+# whole regex, so all of it is here), with two additions to what may not follow
+# the period: an escaped or thin space or a `\@` (`et al.\ The`, `Fig.\,3`),
+# which marks it as no sentence end, and a command that `other` above ends the
+# sentence after. A break between the period and either adds a space the
+# source does not have, so fmt.sh could only refuse it, for good.
+fineTuning:
+  modifyLineBreaks:
+    betterFullStop: |-
+      (?x)                                # ignore spaces in the below
+      (?:                                 #
+        \.\)                              # .)
+        (?!\h*[a-z])                      # not *followed by* a-z
+      )                                   #
+      |                                   # OR
+      (?:                                 #
+        (?<!                              # not *preceded by*
+          (?:                             #
+            (?:[eE]\.[gG])                # e.g OR E.g OR e.G OR E.G
+            |                             #
+            (?:[iI]\.[eE])                # i.e OR I.e OR i.E OR I.E
+            |                             #
+            (?:etc)                       # etc
+            |                             #
+            (?:[wW]\.[rR]\.[tT])          # w.r.t OR W.r.t OR w.R.t OR w.r.T OR W.R.t OR W.r.T OR W.R.T
+          )                               #
+        )                                 #
+      )                                   #
+      \.                                  # .
+      (?!                                 # not *followed by*
+        (?:                               #
+          [a-zA-Z0-9-~,]                  #
+          |                               #
+          \),                             # ),
+          |                               #
+          \)\.                            # ).
+          |                               #
+          \\[\ ,@]                        # \ , \, or \@
+          |                               #
+          \\(?:footnote|cite[a-zA-Z]*|label|index|todo)(?![a-zA-Z])
+        )                                 #
+      )                                   #

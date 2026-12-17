@@ -35,7 +35,7 @@ class HelperFixture(unittest.TestCase):
         self.paper.mkdir()
         (self.paper / "manus").mkdir()
         self.env = os.environ.copy()
-        for key in ("STAR_HOME", "STAGE_REPOSITORY", "STAGE_HARNESSES", "LATEX_ENGINE", "ANON", "TEXINPUTS", "BSTINPUTS"):
+        for key in ("RESEARCH_HOME", "STAGE_REPOSITORY", "STAGE_HARNESSES", "LATEX_ENGINE", "ANON", "TEXINPUTS", "BSTINPUTS"):
             self.env.pop(key, None)
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 

@@ -24,21 +24,31 @@ trim_trailing_whitespace = false
 
 # Bytes that are somebody else's: the style layer and any official venue or
 # poster kit (conventions §10.4). fmt.sh refuses to format these; an editor
-# must not silently retouch them either.
+# must not silently retouch them either, so they also drop [*]'s charset, line
+# endings, and final newline. The final newline is unset, not false: false
+# tells an editor to strip it on save.
 [manus/stys/**]
 charset = unset
 end_of_line = unset
 trim_trailing_whitespace = false
-insert_final_newline = false
+insert_final_newline = unset
+
+# Figure sources (TikZ, SVG, CSV, plotting scripts, exported graphics): fmt.sh
+# leaves manus/figs/srcs/ untouched; editors must not silently retouch them.
+[manus/figs/srcs/**]
+charset = unset
+end_of_line = unset
+trim_trailing_whitespace = unset
+insert_final_newline = unset
 
 [cycls/*/template/**]
 charset = unset
 end_of_line = unset
 trim_trailing_whitespace = false
-insert_final_newline = false
+insert_final_newline = unset
 
 [cycls/*/*/template/**]
 charset = unset
 end_of_line = unset
 trim_trailing_whitespace = false
-insert_final_newline = false
+insert_final_newline = unset

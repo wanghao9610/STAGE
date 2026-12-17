@@ -76,7 +76,7 @@ STAGE 提供十六个彼此衔接的写作工作流 skill，把导入的证据�
 
 ### stage-proj-adopt
 
-Slash-only。通过一次访谈把一个新的或已有的论文仓库接进 STAGE：配对的 STAR 仓库写入 `.env` 的 `STAR_HOME`、目标 venue、以及已经存在些什么。面对一个被接入的 tex 项目，它盘点文件、提出它们如何映射进这套布局——动手之前先确认——并把找到的证据转交 `stage-evid-curator`。草稿里已经躺着的数字被登记为 `unsourced` 主张，这让既有正文变成一份显式的审计待办，而不是无声的债。写 `notes/adopt.md`，其中记下的目标 venue 由 `stage-stry-coach` 在开启周期时作为推荐项提出；从不写 `cycls/**`。
+Slash-only。通过一次访谈把一个新的或已有的论文仓库接进 STAGE：配对的 STAR/研究仓库写入 `.env` 的 `RESEARCH_HOME`、目标 venue、以及已经存在些什么。面对一个被接入的 tex 项目，它盘点文件、提出它们如何映射进这套布局——动手之前先确认——并把找到的证据转交 `stage-evid-curator`。草稿里已经躺着的数字被登记为 `unsourced` 主张，这让既有正文变成一份显式的审计待办，而不是无声的债。写 `notes/adopt.md`，其中记下的目标 venue 由 `stage-stry-coach` 在开启周期时作为推荐项提出；从不写 `cycls/**`。
 
 ### stage-evid-curator
 

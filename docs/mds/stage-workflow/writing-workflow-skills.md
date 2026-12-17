@@ -74,7 +74,7 @@ Every skill takes the same argument shape — `<skill> [TARGET] [DESCRIPTION] [i
 
 ### stage-proj-adopt
 
-Slash-only. Wires a new or existing paper repo into STAGE through an interview: paired STAR repo(s) into `.env` `STAR_HOME`, the target venue, and what already exists. For an adopted tex project it inventories the files, proposes how they map into the layout — confirming before touching anything — and routes the evidence it finds to `stage-evid-curator`. Numbers already sitting in the draft are booked as `unsourced` claims, which makes the existing text an explicit audit backlog instead of silent debt. Writes `notes/adopt.md`, whose venue target `stage-stry-coach` proposes when it opens the cycle; `cycls/**` is never written here.
+Slash-only. Wires a new or existing paper repo into STAGE through an interview: paired research/STAR repo(s) into `.env` `RESEARCH_HOME`, the target venue, and what already exists. For an adopted tex project it inventories the files, proposes how they map into the layout — confirming before touching anything — and routes the evidence it finds to `stage-evid-curator`. Numbers already sitting in the draft are booked as `unsourced` claims, which makes the existing text an explicit audit backlog instead of silent debt. Writes `notes/adopt.md`, whose venue target `stage-stry-coach` proposes when it opens the cycle; `cycls/**` is never written here.
 
 ### stage-evid-curator
 

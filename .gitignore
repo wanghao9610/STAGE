@@ -1,14 +1,24 @@
-# local runtime config
+# local runtime config and machine-local harness overrides
 .env
+.env.*
+!.env.example
+.claude/settings.local.json
 
 # Project memories that stay on this machine — machine-scoped facts, and any
 # kept off the repository — ignored the way .env is; the rest of .stage/memory/
 # travels with a clone.
 .stage/memory/local/
 
-# builds and ephemeral reports live out-of-tree
+# builds and ephemeral reports live out-of-tree (including external-entry .build/)
 wkdrs/*
 !wkdrs/.gitkeep
+.build/
+
+# Pi installs project-scoped packages and may keep sessions here; the skills,
+# hooks and extensions beside them are the project's and stay tracked.
+.pi/npm/
+.pi/git/
+.pi/sessions/
 
 # Editor and IDE build directories inside the manuscript. run.sh builds
 # out-of-tree into wkdrs/, but LaTeX extensions (VS Code LaTeX Workshop and
@@ -29,12 +39,36 @@ indent.log
 *.blg
 *.fls
 *.fdb_latexmk
+*.glo
+*.gls
+*.glg
+*.acn
+*.acr
+*.alg
+*.ist
+*.idx
+*.ilg
+*.ind
+*.lof
 *.log
+*.lol
+*.lot
+*.nav
 *.out
 *.run.xml
+*.snm
 *.synctex.gz
 *.synctex(busy)
 *.toc
+*.vrb
 *.xdv
+_minted-*/
+# ...but never evidence. MANIFEST.md fingerprints every file under mates/,
+# whatever its extension, so a registered train.log or SLURM *.out has to stay
+# trackable. Keep this above .env and .DS_Store, which stay ignored there too.
+!/mates/**
+.env
+.env.*
+!.env.example
 
 .DS_Store

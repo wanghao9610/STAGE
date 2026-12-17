@@ -268,7 +268,7 @@ third-party file nobody here is allowed to edit.
      `unsourced`, `mismatched`, and `dead evidence link` boxes Step 4 already refused) and open
      boxes in `tasks/cites_followups.md` — each listed with the owner it names.
    - **Upstream evidence staleness**: whenever `mates/MANIFEST.md` has **any** `source-type: star`
-     entries (not only when `STAR_HOME` is set in `.env` — `import.sh --diff` checks every
+     entries (not only when `RESEARCH_HOME` is set in `.env` — `import.sh --diff` checks every
      recorded `star` slug against its recorded source!), run `bash execs/scpts/import.sh --diff`
      (shell) and report any drift or unreachable source (`exit 1` when source is unreachable is
      reported as unknown/degraded, never silently skipped; skip with a note only when

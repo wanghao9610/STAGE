@@ -94,8 +94,8 @@ Skills may edit text, run builds, and run **light validation**. Anything **heavy
 The seven variables, as `.env.example` ships them:
 
 ```bash
-# Paired STAR project repo (optional — leave empty when writing without one)
-STAR_HOME=
+# Default research/evidence repo (optional — leave empty when writing without one)
+RESEARCH_HOME=
 # Build engine: pdflatex | xelatex | lualatex
 LATEX_ENGINE=pdflatex
 # Submission anonymity mode: when true, lint.sh hunts identity leaks
@@ -112,8 +112,8 @@ STAGE_LANG=
 
 Five of them are read by the scripts under `execs/`. The other two no script reads; the skills do — `STAGE_LANG` and `INVOLVE` (§7.6, §7.7) — and `INVOLVE` is read once more by the harness hooks that answer a permission prompt at `low` (§7.7).
 
-1. **`.env` at the repository root is where these values live.** For the five the scripts read, the precedence is **environment, then `.env`, then the documented default**; the other two are read from `.env` alone (§7.6, §7.7), so a shell variable of the same name changes nothing. Each of those scripts reads the keys it needs out of the file rather than sourcing it, so `STAR_HOME=… bash execs/scpts/import.sh` and `LATEX_ENGINE=xelatex bash execs/run.sh` mean what they say instead of being silently overridden by the file — the same order in `run.sh`, `update.sh`, `import.sh`, and `lint.sh`. A one-off override is a command-line variable or `--harnesses`; a lasting one is an edit to `.env`. Never guess a local path, never hardcode one, never read them from memory of another project. `.env` itself is git-ignored and machine-specific.
-2. **Every variable has a working default**, so a missing `.env` never blocks a build: `LATEX_ENGINE` falls back to pdflatex, `ANON` to false, `STAGE_LANG` to the conversation's own language. Empty `STAR_HOME` is a supported state — writing without a paired repository — in which `import.sh` requires `--source` and evidence arrives as manual drops. A skill that needs `STAR_HOME` and finds none asks (§7); it never invents a path.
+1. **`.env` at the repository root is where these values live.** For the five the scripts read, the precedence is **environment, then `.env`, then the documented default**; the other two are read from `.env` alone (§7.6, §7.7), so a shell variable of the same name changes nothing. Each of those scripts reads the keys it needs out of the file rather than sourcing it, so `RESEARCH_HOME=… bash execs/scpts/import.sh` and `LATEX_ENGINE=xelatex bash execs/run.sh` mean what they say instead of being silently overridden by the file — the same order in `run.sh`, `update.sh`, `import.sh`, and `lint.sh`. A one-off override is a command-line variable or `--harnesses`; a lasting one is an edit to `.env`. Never guess a local path, never hardcode one, never read them from memory of another project. `.env` itself is git-ignored and machine-specific.
+2. **Every variable has a working default**, so a missing `.env` never blocks a build: `LATEX_ENGINE` falls back to pdflatex, `ANON` to false, `STAGE_LANG` to the conversation's own language. Empty `RESEARCH_HOME` is a supported state — writing without a paired repository — in which `import.sh` requires `--source` and evidence arrives as manual drops. A skill that needs `RESEARCH_HOME` and finds none asks (§7); it never invents a path.
 3. **Every build goes through `execs/run.sh`**, which runs latexmk **out-of-tree**: `latexmk <flag> -interaction=nonstopmode -halt-on-error -cd -outdir=<repo root>/wkdrs/builds manus/main.tex`, where `LATEX_ENGINE` picks the flag (`-pdf`, `-xelatex`, or `-lualatex`) and `-cd` makes the entry point's relative `\input` and `stys/` paths resolve. Never run latexmk bare into the source tree: `manus/` stays free of `.aux`/`.log` litter, and every build product is disposable together with `wkdrs/`. On success `run.sh` prints the PDF path and page count; `lint.sh` builds on it for the deterministic checks. On failure `run.sh` leaves `wkdrs/builds/main.failed`, which `lint.sh --no-build` reports as a hard failure.
 4. **`ANON=true` means the repository is in submission-anonymity mode.** `lint.sh` also hunts identity leaks in typeset text, comments stripped — `\author` contents, the title panel's `\affiliation`, `\correspondence`/`\email` and link-row macros, an e-mail address, an acknowledgments heading, `\thanks`, and a `\documentclass` without `anon` — and a leak is a hard failure; a `github.com/<user>` link is a warning, because only a human can tell whose account it names. The venue profile's `anonymized:` records what the venue demands; `ANON` is the operational switch and the user flips it. It reads `true` or `false`: any other value — a typo, or a comment on the same `.env` line, which is part of the value — fails `lint.sh` hard instead of skipping the scan. A skill that finds the two disagreeing says so and asks (§7) rather than silently editing either; at camera-ready time `ANON=false` beside `anonymized: true` is the expected state, not a disagreement. `lint.sh`'s `page_limit_main` gate binds only when `cycls/<cycle>/venue.yml` has `confirmed:` set (§9c); when `venue.yml` sets a non-empty `template:` (other than `arxiv`), `bash execs/scpts/lint.sh --skip-page-limit` skips the preprint page-limit check with a note because the converted venue copy carries the real page gate.
 5. **No skill installs anything.** A tool that is absent — latexmk, pdfinfo, texcount, a bib parser — is a **degraded check**: run what can run, name the gap in the report, and give the user the install command (§2 bars running it).
@@ -262,8 +262,8 @@ Lifecycle: `proposed` (story) → `drafted` (stated in text) → `verified` (clm
 
 ```markdown
 ## <slug>/metds/overview.md
-- source-type: star            # star | manual
-- source: $STAR_HOME/metds/overview.md        # or free text for manual ("results emailed by X, 2026-08-01")
+- source-type: star            # star | stage | story | generic | manual
+- source: $RESEARCH_HOME/metds/overview.md    # or free text for manual ("results emailed by X, 2026-08-01")
 - source-commit: <sha | <sha>-dirty | n/a>
 - source-stamp: <first `generated:`/`updated:`/`finalized:` value in source | n/a>
 - sha256: <checksum of the file as it landed>
@@ -273,7 +273,7 @@ Lifecycle: `proposed` (story) → `drafted` (stated in text) → `verified` (clm
 
 `star` entries are managed by `import.sh`; `manual` entries are written by `stage-evid-curator`. Both write all seven fields.
 
-The two verification fields answer different questions and neither substitutes for the other. `source-stamp:` is about **upstream**: has the file this was taken from moved on? It is compared against the current upstream value, and `import.sh --diff` needs a reachable source to ask. `sha256:` is about **here**: do the bytes under `mates/` still match what was registered? `bash execs/scpts/import.sh --verify` checks disk `sha256:` across every `star` and `manual` entry in `mates/MANIFEST.md` plus flags any unregistered files under `mates/` completely offline (exiting 0 when clean, 2 on any tampered/missing/unregistered/unchecked finding, 1 on error), catching the in-place edit §9d forbids even in a repository with no `STAR_HOME` set. On re-import, `import.sh` preserves `imported:` on unchanged bytes (moving `imported:` only when a file is new or its bytes changed, never re-stamping untouched files). A checksum is never quietly recomputed to match a file that changed — that would launder the edit into provenance; it moves only on a re-import or a re-registration.
+The two verification fields answer different questions and neither substitutes for the other. `source-stamp:` is about **upstream**: has the file this was taken from moved on? It is compared against the current upstream value, and `import.sh --diff` needs a reachable source to ask. `sha256:` is about **here**: do the bytes under `mates/` still match what was registered? `bash execs/scpts/import.sh --verify` checks disk `sha256:` across every `star` and `manual` entry in `mates/MANIFEST.md` plus flags any unregistered files under `mates/` completely offline (exiting 0 when clean, 2 on any tampered/missing/unregistered/unchecked finding, 1 on error), catching the in-place edit §9d forbids even in a repository with no `RESEARCH_HOME` set. On re-import, `import.sh` preserves `imported:` on unchanged bytes (moving `imported:` only when a file is new or its bytes changed, never re-stamping untouched files). A checksum is never quietly recomputed to match a file that changed — that would launder the edit into provenance; it moves only on a re-import or a re-registration.
 
 ### 8.3 `cycls/<cycle>/venue.yml` — flat `key: value`, grep-parseable
 
@@ -460,7 +460,7 @@ Where a skill puts what it writes. Each destination is exclusive — a file belo
 | Revision scratch, promise lists | `tasks/` |
 | Builds, ephemeral reports, fetch caches | `wkdrs/builds/`, `wkdrs/reports/`, `wkdrs/refs_<date>/raw/` (gitignored, regenerable) |
 | What earlier sessions learned, owned by no other file | `.stage/memory/`; the git-ignored `.stage/memory/local/` for `machine:` scoped facts and anything kept off the repository (§12) |
-| Entrypoints | `execs/run.sh`, `execs/update.sh` — **execs/ root is closed**; utilities go in `execs/scpts/` (`import.sh`, `lint.sh`, `fmt.sh`). Every script under `execs/` is upstream-managed and `execs/update.sh` overwrites all five; per-project settings live in `.env`, never in an edited copy of one |
+| Entrypoints | `execs/run.sh`, `execs/update.sh` — **execs/ root is closed**; utilities go in `execs/scpts/` (`inputs.sh`, `import.sh`, `lint.sh`, `fmt.sh`). Every script under `execs/` is upstream-managed and `execs/update.sh` overwrites all six; per-project settings live in `.env`, never in an edited copy of one |
 | Workflow docs (upstream-managed) | `docs/mds/stage-workflow/` |
 
 Rules the table alone does not carry:

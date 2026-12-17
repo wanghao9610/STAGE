@@ -1,8 +1,20 @@
+# local runtime config and machine-local harness overrides
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
 # Builds and ephemeral reports are regenerable; keep the Markdown reports
 # indexable so the audits and the status skill can still read them.
 wkdrs/**
 !wkdrs/**/
 !wkdrs/**/*.md
+.build/
+
+# Pi runtime directories
+.pi/npm/
+.pi/git/
+.pi/sessions/
 
 # Editor-side LaTeX build output beside the sources (run.sh builds out-of-tree).
 manus/out/
@@ -10,14 +22,27 @@ manus/out/
 .vscode/ltex*
 
 # LaTeX junk
+*.bak[0-9]*
+indent.log
 *.aux
 *.bbl
+*.bcf
 *.blg
 *.fls
 *.fdb_latexmk
+*.lof
 *.log
+*.lot
 *.out
+*.run.xml
 *.synctex.gz
+*.synctex(busy)
 *.toc
+*.xdv
+# ...but never evidence under mates/, whatever its extension.
+!/mates/**
+.env
+.env.*
+!.env.example
 
 .DS_Store

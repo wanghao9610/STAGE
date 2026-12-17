@@ -4,9 +4,11 @@
         "**/.git/objects/**": true,
         "**/.git/subtree-cache/**": true,
         "**/node_modules/*/**": true,
-        ".*/**": true
+        "**/.build/**": true,
+        "wkdrs/builds/**": true
     },
-    // Exclude files from being indexed by the search engine
+    // Exclude files from being indexed by the search engine (keep .stage/memory/,
+    // .github/, .vscode/, and harness folders visible)
     "files.exclude": {
         "**/.git": true,
         "**/.svn": true,
@@ -15,8 +17,9 @@
         "**/.DS_Store": true,
         "**/Thumbs.db": true,
         "**/__pycache__/**": true,
-        "**/.*/**": true,
-        "**/*.pyc": true
+        "**/*.pyc": true,
+        "**/.build": true,
+        "**/.texpadtmp": true
     },
     // Exclude files from being searched by the search engine
     "search.exclude": {
@@ -25,13 +28,16 @@
         "**/*.code-search": true
     },
     // Aligns with execs/run.sh: manus/main.tex → wkdrs/builds/ (out-of-tree).
+    // Format-on-save is off for LaTeX: run `bash execs/scpts/fmt.sh` for safe,
+    // typeset-guarded one-sentence-per-line formatting that also skips
+    // manus/stys/, manus/figs/srcs/, and cycls/*/template/.
     // extensions.latex
     "[latex]": {
         "editor.defaultFormatter": "James-Yu.latex-workshop",
-        "editor.formatOnSave": true,
+        "editor.formatOnSave": false,
         // One sentence per line means source lines as long as their sentence
         // (conventions §3.7). Wrapping is a view, never a line break in the
-        // file — the formatter would undo a hard wrap on the next save anyway.
+        // file.
         "editor.wordWrap": "on"
     },
     // Root search: match manus/main.tex whether the window is opened at the
@@ -49,25 +55,19 @@
         "boldsymbol"
     ],
     "latex-workshop.intellisense.package.enabled": true,
-    // Relative to the root file's directory (manus/), which is also the cwd
-    // LaTeX Workshop spawns latexmk in — so this lands in wkdrs/builds however
-    // the window was opened. %WORKSPACE_FOLDER% would not: it expands to
-    // workspaceFolders[0], which is the wrong folder in a multi-root workspace
-    // and an empty string with no folder open (outDir would become /wkdrs).
-    "latex-workshop.latex.outDir": "../wkdrs/builds",
-    // Build through execs/run.sh so the editor and the command line share one
-    // engine, .env's LATEX_ENGINE, and one TEXINPUTS. The extension reads no
-    // .env, and a % !TeX program line outranks % !LW recipe and spawns a bare
-    // engine without the tools' env, so a venue class in stys/ that loads a
-    // sibling by bare name then fails. The cwd of an external build is
-    // workspaceFolders[0], so the script and the root file are passed as
-    // absolute paths, which assumes the root file sits in manus/. The recipes
-    // below stay as the fallback when this command is removed.
+    // Workspace-rooted output directory so manus/main.tex and external entry
+    // points build out-of-tree into gitignored wkdrs/builds/.
+    "latex-workshop.latex.outDir": "%WORKSPACE_FOLDER%/wkdrs/builds",
+    // Build through execs/run.sh from the workspace root so editor and CLI share
+    // one engine choice, .env's LATEX_ENGINE, and recursive TEXINPUTS/BSTINPUTS.
+    // The recipes below stay as the fallback when this command is removed.
     "latex-workshop.latex.external.build.command": "bash",
     "latex-workshop.latex.external.build.args": [
-        "%DIR%/../execs/run.sh",
+        "%WORKSPACE_FOLDER%/execs/run.sh",
         "--main",
         "%DOC_EXT%",
+        "--outdir",
+        "%OUTDIR%",
         "-synctex=1",
         "-file-line-error"
     ],
@@ -93,34 +93,32 @@
     // indent.log goes to the extension's tmp dir, not %OUTDIR%: wkdrs/builds is
     // gitignored and absent in a fresh clone, and latexindent exits non-zero
     // when -g points into a directory that does not exist yet — which surfaces
-    // as a "Formatting failed" popup on the first save, before any build.
-    // -m lets latexindent move line breaks, which is what one-sentence-per-line
-    // needs; the rule itself comes from .latexindent.yaml at the repo root
-    // (derived from %DIR%/.. like outDir and external.build.args so multi-root
-    // windows do not depend on %WORKSPACE_FOLDER%), the same file
-    // execs/scpts/fmt.sh reads, so a save and a script run cannot disagree.
-    // defaultIndent is repeated literally rather than as %INDENT% so an editor
-    // whose tab settings differ cannot fight fmt.sh on every save.
+    // as a "Formatting failed" popup on the first run, before any build.
+    // Do not pass -m or -l=.latexindent.yaml here: %DIR% is the formatted
+    // file's directory (so manus/secs/*.tex, manus/tabs/*.tex, etc. cannot
+    // reach repo-root .latexindent.yaml via %DIR%/..), and editor formatting
+    // bypasses fmt.sh's typeset-equivalence and protected-tree guards. Use
+    // `bash execs/scpts/fmt.sh` for guarded one-sentence-per-line formatting
+    // with `.latexindent.yaml`.
     "latex-workshop.formatting.latexindent.args": [
-        "-m",
-        "-l=%DIR%/../.latexindent.yaml",
         "-c",
         "%TMPDIR%/",
         "-g",
         "%TMPDIR%/indent.log",
         "%TMPFILE%",
-        "-y=defaultIndent: '    '"
+        "-y=defaultIndent: '%INDENT%'"
     ],
     // PdfLaTeX first, because "first" is the recipe LaTeX Workshop builds with
     // when latex-workshop.latex.recipe.default is unset — which matches .env's
     // LATEX_ENGINE=pdflatex and execs/run.sh for manus/main.tex. Magic
     // comments otherwise spawn an engine with no -output-directory, so logs
     // land in manus/ instead of wkdrs/builds. magic.args and the XeLaTeX and
-    // LuaLaTeX recipes all pass the configured outDir.
+    // LuaLaTeX recipes all pass the configured outDir and -recorder.
     "latex-workshop.latex.magic.args": [
         "-synctex=1",
         "-interaction=nonstopmode",
         "-file-line-error",
+        "-recorder",
         "-output-directory=%OUTDIR%",
         "%DOC%"
     ],
@@ -153,13 +151,14 @@
                 "-pdf",
                 "-interaction=nonstopmode",
                 "-file-line-error",
+                "-recorder",
                 "-cd",
                 "-outdir=%OUTDIR%",
                 "%DOC%"
             ],
             "env": {
-                "TEXINPUTS": "%DIR%/stys:",
-                "BSTINPUTS": "%DIR%/stys:"
+                "TEXINPUTS": "%DIR%/stys//:%WORKSPACE_FOLDER%/manus/stys//:",
+                "BSTINPUTS": "%DIR%/stys//:%WORKSPACE_FOLDER%/manus/stys//:"
             }
         },
         {
@@ -170,13 +169,14 @@
                 "-xelatex",
                 "-interaction=nonstopmode",
                 "-file-line-error",
+                "-recorder",
                 "-cd",
                 "-outdir=%OUTDIR%",
                 "%DOC%"
             ],
             "env": {
-                "TEXINPUTS": "%DIR%/stys:",
-                "BSTINPUTS": "%DIR%/stys:"
+                "TEXINPUTS": "%DIR%/stys//:%WORKSPACE_FOLDER%/manus/stys//:",
+                "BSTINPUTS": "%DIR%/stys//:%WORKSPACE_FOLDER%/manus/stys//:"
             }
         },
         {
@@ -187,13 +187,14 @@
                 "-lualatex",
                 "-interaction=nonstopmode",
                 "-file-line-error",
+                "-recorder",
                 "-cd",
                 "-outdir=%OUTDIR%",
                 "%DOC%"
             ],
             "env": {
-                "TEXINPUTS": "%DIR%/stys:",
-                "BSTINPUTS": "%DIR%/stys:"
+                "TEXINPUTS": "%DIR%/stys//:%WORKSPACE_FOLDER%/manus/stys//:",
+                "BSTINPUTS": "%DIR%/stys//:%WORKSPACE_FOLDER%/manus/stys//:"
             }
         }
     ]

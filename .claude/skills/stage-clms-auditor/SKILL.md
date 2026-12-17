@@ -147,7 +147,7 @@ read-only, conventions §10 — numbers are fixed upstream in STAR and re-import
    matches (Principle 5). No STAR source configured → note it and continue; MANIFEST fingerprints
    remain the reference. Then run `bash execs/scpts/import.sh --verify` (Bash) for offline
    SHA-256 verification and unregistered-file coverage across all `star` and `manual` entries in
-   `mates/MANIFEST.md` — no `STAR_HOME` needed and no manual per-file `shasum` loop. Exit 0 is
+   `mates/MANIFEST.md` — no `RESEARCH_HOME` needed and no manual per-file `shasum` loop. Exit 0 is
    clean; exit 2 flags `tampered`, `missing`, `unregistered`, or `unchecked` entries (§8.2, §9d):
    any `tampered` or `missing` entry taints matches made against it as drift does (Principle 5)
    with one task routed to `stage-evid-curator check`; any `unchecked` (`n/a` checksum) entry or

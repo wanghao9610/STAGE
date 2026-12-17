@@ -5,20 +5,22 @@
 %% provided the file is renamed and the changes recorded. Two changes, both of
 %% them marked below and nowhere else in the file:
 %%
-%%   1. `format.doi', `format.url', `format.isbn' and `format.issn' return the
-%%      empty string. The fields stay legal in ENTRY and stay in
+%%   1. `format.doi', `format.isbn' and `format.issn' return the empty string,
+%%      and `format.url' returns the empty string on standard published entry
+%%      types. The fields stay legal in ENTRY and stay in
 %%      manus/bibs/reference.bib, where a DOI is provenance and the input to
 %%      /stage-refs-curator's `verify' and `score' re-fetches; they are simply
-%%      not typeset. This is the arrangement CVPR's own ieeenat_fullname.bst
-%%      makes, and it is why a reference list built with this style reads like
-%%      a conference paper's rather than like a database export.
+%%      not typeset, keeping the reference list compact like CVPR's
+%%      ieeenat_fullname.bst. In `@misc' (and fallback types routed through
+%%      `default.type', such as `@online' or `@software'), `format.misc.url'
+%%      retains `URL \url{...}' whenever `eprint' is empty so web, software,
+%%      and dataset references keep their locator.
 %%
 %%   2. `eprint', `archiveprefix' and `primaryclass' are added to ENTRY and
-%%      rendered by `format.eprint' in a misc-type entry. Without it an
-%%      arXiv-only paper, which is the shape stage-refs-curator's
-%%      references/source-policy.md assigns a preprint, comes out as author,
-%%      title and year with no identifier at all: worse than the DOI line
-%%      change 1 removes.
+%%      rendered by `format.eprint' in `misc', `unpublished', and `article'.
+%%      Leading `<prefix>:' (such as `arXiv:') is deduplicated, and non-arXiv
+%%      `archiveprefix' values format as `<archiveprefix>:<id>' without forcing
+%%      `preprint'.
 %%
 %% Numbering is plainnat's: entries sorted by author, cited as [3] through the
 %% `numbers' option manus/stys/stage.cls passes to natbib. A venue's own style
@@ -317,10 +319,24 @@ FUNCTION {format.issn}
 }
 
 FUNCTION {format.url}
-{ %% STAGE change 1: not typeset. The field is still read, so that
+{ %% STAGE change 1: suppressed on published entries; `@misc' entries without
+  %% `eprint' use `format.misc.url' below. The field is still read, so that
   %% an entry carrying it stays legal.
   url empty$
     { "" }
+    { "" }
+  if$
+}
+
+FUNCTION {format.misc.url}
+{ %% STAGE change 1: retain the URL locator on `@misc' (and `default.type'
+  %% fallbacks such as `@online' or `@software') when no `eprint' is present.
+  eprint empty$
+    { url empty$
+        { "" }
+        { new.block "URL \url{" url * "}" * }
+      if$
+    }
     { "" }
   if$
 }
@@ -334,17 +350,33 @@ FUNCTION {format.doi}
   if$
 }
 
-%% STAGE change 2: the arXiv identifier of a preprint-only work, in the form
-%% conference reference lists print it. Called from `misc' only, which is the
-%% entry type stage-refs-curator's references/source-policy.md gives an
-%% arXiv-only paper.
+INTEGERS { eprint.prefix.len }
+
+%% STAGE change 2: render `eprint' (with optional `archiveprefix' and
+%% `primaryclass') in `misc', `unpublished', and `article'. Avoids duplicating
+%% an existing `<prefix>:' (such as `arXiv:') and formats non-arXiv archives
+%% cleanly as `<archiveprefix>:<id>' without forcing `preprint'.
 FUNCTION {format.eprint}
 { eprint empty$
     { "" }
     { new.block
       archiveprefix empty$
-        { "arXiv preprint arXiv:" eprint * }
-        { archiveprefix " preprint " * archiveprefix * ":" * eprint * }
+        { "arXiv" 's := }
+        { archiveprefix 's := }
+      if$
+      s "l" change.case$ ":" * 't :=
+      t text.length$ 'eprint.prefix.len :=
+      eprint #1 eprint.prefix.len substring$ "l" change.case$ t =
+        { eprint eprint.prefix.len #1 + global.max$ substring$ }
+        { eprint }
+      if$
+      s "l" change.case$ "arxiv" =
+        { type$ "article" =
+            { "arXiv:" swap$ * }
+            { "arXiv preprint arXiv:" swap$ * }
+          if$
+        }
+        { s ":" * swap$ * }
       if$
       primaryclass empty$
         'skip$
@@ -778,6 +810,7 @@ FUNCTION {article}
   if$
   format.issn output
   format.doi output
+  format.eprint output  %% STAGE change 2
   format.url output
   new.block
   note output
@@ -993,7 +1026,7 @@ FUNCTION {misc}
   howpublished output
   format.date output
   format.issn output
-  format.url output
+  format.misc.url output  %% STAGE change 1
   new.block
   note output
   fin.entry
@@ -1064,6 +1097,7 @@ FUNCTION {unpublished}
   new.block
   note "note" output.check
   format.date output
+  format.eprint output  %% STAGE change 2
   format.url output
   fin.entry
 }

@@ -1256,8 +1256,9 @@ for f in .claude/hooks/stage_model_id.sh .codex/hooks/stage_model_id.sh \
     [[ -f "${f}" ]] && ! bash -n "${f}" 2>/dev/null && { fail "${f} does not parse"; hook_errors=1; }
 done
 #     The entrypoints, the utilities, the shared JSON helper, and the flow-status scan hold to the same bar.
-for f in execs/run.sh execs/update.sh execs/scpts/import.sh execs/scpts/lint.sh \
-         execs/scpts/fmt.sh .agents/skills/stage-flow-status/scripts/scan.sh; do
+for f in execs/run.sh execs/update.sh execs/scpts/inputs.sh execs/scpts/import.sh \
+         execs/scpts/lint.sh execs/scpts/fmt.sh .agents/scripts/refs.sh \
+         .agents/scripts/rekey.sh .agents/skills/stage-flow-status/scripts/scan.sh; do
     [[ -x "${f}" ]] || { fail "${f} is missing or not executable"; hook_errors=1; }
     [[ -f "${f}" ]] && ! bash -n "${f}" 2>/dev/null && { fail "${f} does not parse"; hook_errors=1; }
 done
@@ -2100,6 +2101,7 @@ PROSE_TEST_DIR="${PROSE_TEST_ROOT}/tabs/paper"
 mkdir -p "${PROSE_TEST_DIR}/execs/scpts" "${PROSE_TEST_DIR}/manus/secs" \
          "${PROSE_TEST_DIR}/manus/tabs" "${PROSE_TEST_DIR}/manus/figs/srcs" \
          "${PROSE_TEST_DIR}/wkdrs/builds"
+cp execs/scpts/inputs.sh "${PROSE_TEST_DIR}/execs/scpts/inputs.sh"
 cp execs/scpts/lint.sh "${PROSE_TEST_DIR}/execs/scpts/lint.sh"
 
 cat > "${PROSE_TEST_DIR}/execs/run.sh" <<'EOF'
@@ -2187,6 +2189,7 @@ anon_lint_errors=0
 make_temp_dir stage-anon-lint
 ANON_TEST_DIR="${TMP_DIR}"
 mkdir -p "${ANON_TEST_DIR}/execs/scpts" "${ANON_TEST_DIR}/manus/secs" "${ANON_TEST_DIR}/wkdrs/builds"
+cp execs/scpts/inputs.sh "${ANON_TEST_DIR}/execs/scpts/inputs.sh"
 cp execs/scpts/lint.sh "${ANON_TEST_DIR}/execs/scpts/lint.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "${ANON_TEST_DIR}/execs/run.sh"
 : > "${ANON_TEST_DIR}/wkdrs/builds/main.log"
@@ -2281,6 +2284,7 @@ for tree in good bad; do
     mkdir -p "${NAMING_TEST_DIR}/${tree}/execs/scpts" "${NAMING_TEST_DIR}/${tree}/manus/secs" \
              "${NAMING_TEST_DIR}/${tree}/manus/figs/srcs" "${NAMING_TEST_DIR}/${tree}/manus/tabs" \
              "${NAMING_TEST_DIR}/${tree}/manus/stys" "${NAMING_TEST_DIR}/${tree}/wkdrs/builds"
+    cp execs/scpts/inputs.sh "${NAMING_TEST_DIR}/${tree}/execs/scpts/inputs.sh"
     cp execs/scpts/lint.sh "${NAMING_TEST_DIR}/${tree}/execs/scpts/lint.sh"
     printf '#!/usr/bin/env bash\nexit 0\n' > "${NAMING_TEST_DIR}/${tree}/execs/run.sh"
     : > "${NAMING_TEST_DIR}/${tree}/wkdrs/builds/main.log"
@@ -2479,6 +2483,7 @@ while IFS='|' read -r gp_expect gp_first gp_second; do
     gp_case=$(( gp_case + 1 ))
     GP="${NAMING_TEST_DIR}/gp${gp_case}"
     mkdir -p "${GP}/execs/scpts" "${GP}/manus/stys" "${GP}/wkdrs/builds"
+    cp execs/scpts/inputs.sh "${GP}/execs/scpts/inputs.sh"
     cp execs/scpts/lint.sh "${GP}/execs/scpts/lint.sh"
     printf '#!/usr/bin/env bash\nexit 0\n' > "${GP}/execs/run.sh"
     : > "${GP}/wkdrs/builds/main.log"
@@ -2509,6 +2514,7 @@ EOF
 # name, draws no file-name warning.
 TS="${NAMING_TEST_DIR}/teaser"
 mkdir -p "${TS}/execs/scpts" "${TS}/manus/secs" "${TS}/manus/figs/srcs" "${TS}/manus/stys" "${TS}/wkdrs/builds"
+cp execs/scpts/inputs.sh "${TS}/execs/scpts/inputs.sh"
 cp execs/scpts/lint.sh "${TS}/execs/scpts/lint.sh"
 cp manus/stys/stage.sty "${TS}/manus/stys/stage.sty"
 printf '#!/usr/bin/env bash\nexit 0\n' > "${TS}/execs/run.sh"
@@ -2551,6 +2557,7 @@ parity_lint_errors=0
 make_temp_dir 'stage-parity%lint'
 PARITY_TEST_DIR="${TMP_DIR}"
 mkdir -p "${PARITY_TEST_DIR}/execs/scpts" "${PARITY_TEST_DIR}/manus/secs" "${PARITY_TEST_DIR}/wkdrs/builds"
+cp execs/scpts/inputs.sh "${PARITY_TEST_DIR}/execs/scpts/inputs.sh"
 cp execs/scpts/lint.sh "${PARITY_TEST_DIR}/execs/scpts/lint.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "${PARITY_TEST_DIR}/execs/run.sh"
 : > "${PARITY_TEST_DIR}/wkdrs/builds/main.log"
@@ -2643,6 +2650,7 @@ make_temp_dir stage-bytes-lint
 BYTES_TEST_DIR="${TMP_DIR}"
 mkdir -p "${BYTES_TEST_DIR}/execs/scpts" "${BYTES_TEST_DIR}/manus/secs" "${BYTES_TEST_DIR}/wkdrs/builds" \
          "${BYTES_TEST_DIR}/notes" "${BYTES_TEST_DIR}/cycls/c1"
+cp execs/scpts/inputs.sh "${BYTES_TEST_DIR}/execs/scpts/inputs.sh"
 cp execs/scpts/lint.sh "${BYTES_TEST_DIR}/execs/scpts/lint.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "${BYTES_TEST_DIR}/execs/run.sh"
 : > "${BYTES_TEST_DIR}/wkdrs/builds/main.pdf"
@@ -2713,6 +2721,7 @@ unread_lint_errors=0
 make_temp_dir stage-unread-lint
 UNREAD_TEST_DIR="${TMP_DIR}"
 mkdir -p "${UNREAD_TEST_DIR}/execs/scpts" "${UNREAD_TEST_DIR}/manus/secs" "${UNREAD_TEST_DIR}/wkdrs/builds"
+cp execs/scpts/inputs.sh "${UNREAD_TEST_DIR}/execs/scpts/inputs.sh"
 cp execs/scpts/lint.sh "${UNREAD_TEST_DIR}/execs/scpts/lint.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "${UNREAD_TEST_DIR}/execs/run.sh"
 : > "${UNREAD_TEST_DIR}/wkdrs/builds/main.log"

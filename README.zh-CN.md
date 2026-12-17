@@ -226,8 +226,8 @@ cp .env.example .env
 ```
 
 ```dotenv
-# 配对的 STAR 项目仓库（可选——独立写作时留空）
-STAR_HOME=
+# 默认研究/证据仓库（可选——独立写作时留空）
+RESEARCH_HOME=
 # 构建引擎：pdflatex | xelatex | lualatex
 LATEX_ENGINE=pdflatex
 # 投稿匿名模式：为 true 时 lint.sh 排查身份泄漏
@@ -242,7 +242,7 @@ INVOLVE=medium
 STAGE_LANG=
 ```
 
-`STAR_HOME` 决定你走哪条快速开始路径。本地 `.env` 已被 Git 忽略。
+`RESEARCH_HOME` 决定你走哪条快速开始路径。本地 `.env` 已被 Git 忽略。
 
 `INVOLVE`（可选，`low` | `medium` | `high`）决定 skill 在拿定主意之前问多少。在 `low` 档，裁量题一律取推荐项并记录在案，本次运行写出的东西不问就提交、并在回复里点名每一次提交；在 Antigravity、Claude Code、Codex、Devin 与 Qwen Code 里，文件编辑前的权限提示也会被跳过；在 Claude Code 与 Devin 里，shell 命令前的权限提示同样跳过，除非该命令删除、覆盖已跟踪文件、安装、推送，或写入 `mates/`、venue 模板包或 `.env`。`medium`（默认）按文档所写发问，`high` 逐条确认。任何档位都不会收回你已经给出的批准，也不会替你给出你没给的批准：你已经批准过的事——之前的一次回答，或调用时一句明确的请求，比如 `and commit it`——在其范围内不会再问第二次。硬门槛任何档位都要问，之前的批准也替代不了它：红线、删除与覆盖、每一个以"已确认"身份进入 `venue.yml` 的取值、登记证据时它的来源，以及六个 slash-only skill 各自的决定点。只想改一次运行的档位，就在调用 skill 时带上同样的写法：`/stage-sect-drafter 03_method involve=low`——在 Antigravity 与 Claude Code 里这个 token 连权限提示一并作数：钩子从会话里最近一条 STAGE 命令读它，一直有效到下一条命令为止；别的宿主的权限提示只认 `.env`。完整规则见[规约 §7.7](docs/mds/stage-workflow/writing-workflow-conventions.md)。
 
@@ -250,7 +250,7 @@ STAGE_LANG=
 
 ### 3. 路径 A：与 STAR 仓库配对
 
-把 `STAR_HOME` 指向你的 STAR 项目，然后导入：
+把 `RESEARCH_HOME` 指向你的研究/STAR 项目，然后导入：
 
 ```bash
 bash execs/scpts/import.sh
@@ -266,7 +266,7 @@ bash execs/scpts/import.sh --diff   # 只读的过期检查报告；有漂移以
 
 ### 4. 路径 B：独立使用
 
-让 `STAR_HOME` 保持为空。把证据文件——结果导出、合作者发来的数字、一份 wandb CSV——放到 `mates/manual/` 下的任意位置，然后运行 `/stage-evid-curator`，把每个文件登记进 `mates/MANIFEST.md`，登记为 `manual` 条目，来源用自由文本写明（如 "results emailed by X, 2026-08-01"）。下游的一切——起草、表格、审计——完全相同：登记过的手工文件和导入的 STAR 文件同样可以被引用，而未登记的文件对写作 skill 来说等于不存在。
+让 `RESEARCH_HOME` 保持为空。把证据文件——结果导出、合作者发来的数字、一份 wandb CSV——放到 `mates/manual/` 下的任意位置，然后运行 `/stage-evid-curator`，把每个文件登记进 `mates/MANIFEST.md`，登记为 `manual` 条目，来源用自由文本写明（如 "results emailed by X, 2026-08-01"）。下游的一切——起草、表格、审计——完全相同：登记过的手工文件和导入的 STAR 文件同样可以被引用，而未登记的文件对写作 skill 来说等于不存在。
 
 ### 5. 构建与检查
 
@@ -402,7 +402,7 @@ dsh --profile YOUR_PROFILE --dump-config
 ```markdown
 ## proj/wkdrs/results/results.md
 - source-type: star
-- source: $STAR_HOME/wkdrs/results/results.md
+- source: $RESEARCH_HOME/wkdrs/results/results.md
 - source-commit: 3f2a91c
 - source-stamp: 2026-07-28
 - sha256: <checksum of the file as it landed>
@@ -516,7 +516,7 @@ bash execs/update.sh --skill stage-flow-status
 基于 STAGE 开始写一篇新论文时，建议完成以下调整：
 
 - 把 `manus/main.tex` 里的标题、作者、机构换成真实信息。双盲周期内保持匿名占位，并在 `\documentclass` 行加上 `anon`——`.env` 里 `ANON=true` 会让 `lint.sh` 在 `manus/` 下搜注释之外的身份泄漏，不带 `anon` 的 class 行也算一处；注释会随源码一起上传，其中的真实姓名要自己删掉。
-- 复制 `.env.example` 为 `.env`，设好 `STAR_HOME`（不与 STAR 配对就留空）、`LATEX_ENGINE`、`ANON` 与可选的 `INVOLVE`、`STAGE_LANG`。
+- 复制 `.env.example` 为 `.env`，设好 `RESEARCH_HOME`（不与研究仓库配对就留空）、`LATEX_ENGINE`、`ANON` 与可选的 `INVOLVE`、`STAGE_LANG`。
 - 用 `/stage-stry-coach` 建立第一个投稿周期和它的 `venue.yml`；页数上限、截止日期与检查单只以你确认的事实录入，绝不臆造。
 - venue 官方模板包整包解压到 `cycls/<cycle>/template/`，不要放进 `manus/`——那是 `lint.sh` 扫描的目录树，模板包自带的示例 `.tex` 会污染 `\todo` 计数和身份扫描。
 - 更新 `LICENSE` 中的年份和版权所有者。

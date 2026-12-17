@@ -6,7 +6,7 @@ set -euo pipefail
 # Antigravity and Devin /stage and /stage-auto entries, their hook and capability trees,
 # docs/mds/stage-workflow/, the shared agent instructions, and
 # every script under execs/
-# — both entrypoints, this one included, and the three utilities in execs/scpts/),
+# — both entrypoints, this one included, and the four utilities in execs/scpts/),
 # or install the STAGE skeleton into an existing paper repo with --adopt.
 
 STAGE_REF="main"
@@ -88,14 +88,14 @@ HOOK_FILES=(
 # Single STAGE-managed files an update overwrites alongside the trees above.
 # execs/run.sh is here because the skills call it by name and by flag — a paper
 # repo that syncs a skill using `run.sh --main` while keeping a run.sh that
-# predates the flag gets a run that fails at its build step. The three utilities
+# predates the flag gets a run that fails at its build step. The four utilities
 # under execs/scpts/ are here for the same reason and it is not weaker: the
 # skills call `import.sh --diff` and `lint.sh --no-build` by name and by flag,
-# `lint.sh` calls `fmt.sh --check` the same way, and a caller reading an exit
-# code means the one its own version documents. No script here carries
-# project configuration: everything an instance sets lives in .env, which is
-# git-ignored and never synced (conventions §3.1) — so all five are safe to
-# replace wholesale.
+# `lint.sh` calls `fmt.sh --check` and sources `inputs.sh` the same way, and a
+# caller reading an exit code means the one its own version documents. No script
+# here carries project configuration: everything an instance sets lives in .env,
+# which is git-ignored and never synced (conventions §3.1) — so all six are safe
+# to replace wholesale.
 #
 # execs/update.sh syncs itself, so a repo never strands on an update mechanism
 # too old to fetch its successor. A running shell script must not be rewritten
@@ -106,6 +106,7 @@ HOOK_FILES=(
 SELF_PATH="execs/update.sh"
 SYNC_FILES=(
     "execs/run.sh"
+    "execs/scpts/inputs.sh"
     "execs/scpts/import.sh"
     "execs/scpts/lint.sh"
     "execs/scpts/fmt.sh"
@@ -126,6 +127,7 @@ is_optional_path() {
         ".pi/extensions/stage-hooks") return 0 ;;
         ".dsh/cordis.patch.yml")     return 0 ;;
         "execs/scpts/fmt.sh")        return 0 ;;
+        "execs/scpts/inputs.sh")     return 0 ;;
         ".dsh/commands")             return 0 ;;
         ".kimi-code/plugins")        return 0 ;;
         ".agents/scripts")           return 0 ;;
@@ -475,8 +477,8 @@ the shared skill store plus six named harness skill trees (.agents, .claude,
 the Kimi, DSH, Antigravity and Devin /stage and /stage-auto entries, the shared
 JSON helpers under .agents/scripts, their hook, command, prompt, agent,
 extension, and Codex manifest paths, docs/mds/stage-workflow/, and every script
-under execs/ (run.sh, this script, and the three utilities in execs/scpts/:
-import.sh, lint.sh, fmt.sh) — with files from upstream.
+under execs/ (run.sh, this script, and the four utilities in execs/scpts/:
+inputs.sh, import.sh, lint.sh, fmt.sh) — with files from upstream.
 The default ref is main; a branch or tag may be supplied instead. Local edits to
 selected managed paths are replaced, AGENTS.md included; the manuscript,
 evidence, notes, and the memory store under .stage/memory/ are never touched.
@@ -484,7 +486,7 @@ Use --skill to update only the named skill across the shared root and selected
 harness trees (it leaves everything else, entrypoints and docs included, alone).
 
 No script under execs/ holds project configuration — everything an instance sets
-lives in .env, which is git-ignored and never synced — so all five are safe to
+lives in .env, which is git-ignored and never synced — so all six are safe to
 replace. They are synced because they are called by name and by flag:
 run.sh --main, lint.sh --no-build and import.sh --diff from the skills, and
 fmt.sh --check from lint.sh. A repo that syncs a skill while keeping a script
@@ -722,6 +724,7 @@ if [[ "${ADOPT}" == true ]]; then
         ".gitignore"
         "execs/run.sh"
         "execs/update.sh"
+        "execs/scpts/inputs.sh"
         "execs/scpts/import.sh"
         "execs/scpts/lint.sh"
         "execs/scpts/fmt.sh"

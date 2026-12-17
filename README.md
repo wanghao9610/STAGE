@@ -226,8 +226,8 @@ cp .env.example .env
 ```
 
 ```dotenv
-# Paired STAR project repo (optional — leave empty when writing without one)
-STAR_HOME=
+# Default research/evidence repo (optional — leave empty when writing without one)
+RESEARCH_HOME=
 # Build engine: pdflatex | xelatex | lualatex
 LATEX_ENGINE=pdflatex
 # Submission anonymity mode: when true, lint.sh hunts identity leaks
@@ -242,7 +242,7 @@ INVOLVE=medium
 STAGE_LANG=
 ```
 
-`STAR_HOME` decides which quick-start path you are on. The local `.env` is ignored by Git.
+`RESEARCH_HOME` decides which quick-start path you are on. The local `.env` is ignored by Git.
 
 `INVOLVE` (optional, `low` | `medium` | `high`) sets how much the skills ask before they decide. At `low` a skill takes the recommended option on judgment calls and logs that it did, commits what its run wrote without asking and names each commit in its reply, and — in Antigravity, Claude Code, Codex, Devin, and Qwen Code — the permission prompt before each file edit is skipped, in Claude Code and Devin also the one before a shell command that does not delete, overwrite a tracked file, install, push, or write to `mates/`, a venue kit, or `.env`; `medium` (the default) asks as documented; `high` confirms item by item. No level revokes an approval you already gave or grants one you did not: what you already approved — an earlier answer, or a clear request such as `and commit it` in the invocation — is not asked again within its scope. Hard gates are asked at every level, and no earlier approval stands in for one: the STOP line, deletions and overwrites, every `venue.yml` value entering as confirmed, the provenance of evidence being registered, and the decision points of the six slash-only skills. To change the level for one run, add the same token when you call a skill: `/stage-sect-drafter 03_method involve=low` — in Antigravity and Claude Code that token reaches the permission prompts too, since the hooks read it off the session's most recent STAGE command and it holds until the next one; elsewhere the prompts follow `.env` alone. Full rule: [conventions §7.7](docs/mds/stage-workflow/writing-workflow-conventions.md).
 
@@ -250,7 +250,7 @@ STAGE_LANG=
 
 ### 3. Path A: paired with a STAR repo
 
-Point `STAR_HOME` at your STAR project and import:
+Point `RESEARCH_HOME` at your research/STAR project and import:
 
 ```bash
 bash execs/scpts/import.sh
@@ -266,7 +266,7 @@ Several STAR repos can feed one paper: `import.sh --source PATH --slug NAME` imp
 
 ### 4. Path B: standalone
 
-Leave `STAR_HOME` empty. Drop evidence files — results exports, a collaborator's numbers, a wandb CSV — anywhere under `mates/manual/`, then run `/stage-evid-curator` to register each one in `mates/MANIFEST.md` as a `manual` entry whose source is stated in free text ("results emailed by X, 2026-08-01"). Everything downstream — drafting, tables, audits — is identical: a registered manual drop is exactly as citable as an imported STAR file, and an unregistered file does not exist as far as the writing skills are concerned.
+Leave `RESEARCH_HOME` empty. Drop evidence files — results exports, a collaborator's numbers, a wandb CSV — anywhere under `mates/manual/`, then run `/stage-evid-curator` to register each one in `mates/MANIFEST.md` as a `manual` entry whose source is stated in free text ("results emailed by X, 2026-08-01"). Everything downstream — drafting, tables, audits — is identical: a registered manual drop is exactly as citable as an imported STAR file, and an unregistered file does not exist as far as the writing skills are concerned.
 
 ### 5. Build and lint
 
@@ -402,7 +402,7 @@ Three principles carry the whole design:
 ```markdown
 ## proj/wkdrs/results/results.md
 - source-type: star
-- source: $STAR_HOME/wkdrs/results/results.md
+- source: $RESEARCH_HOME/wkdrs/results/results.md
 - source-commit: 3f2a91c
 - source-stamp: 2026-07-28
 - sha256: <checksum of the file as it landed>
@@ -516,7 +516,7 @@ The full collaboration and writing conventions are in [`AGENTS.md`](AGENTS.md) a
 When you start a paper from STAGE, these are the adjustments worth making:
 
 - Replace the title, authors, and affiliations in `manus/main.tex` with the real ones. Keep the anonymous placeholders, and put `anon` on the `\documentclass` line, during a double-blind cycle — `ANON=true` in `.env` makes `lint.sh` hunt identity leaks anywhere under `manus/` outside comments, a class line without `anon` among them; comments ship with a source upload, so delete a real name from one yourself.
-- Copy `.env.example` to `.env` and set `STAR_HOME` (empty when you are not pairing with a STAR repository), `LATEX_ENGINE`, `ANON`, and the optional `INVOLVE` and `STAGE_LANG`.
+- Copy `.env.example` to `.env` and set `RESEARCH_HOME` (empty when you are not pairing with a research repository), `LATEX_ENGINE`, `ANON`, and the optional `INVOLVE` and `STAGE_LANG`.
 - Create the first submission cycle and its `venue.yml` with `/stage-stry-coach`. Page limits, deadlines, and checklist requirements are entered only as facts you confirmed — never invented.
 - Unpack the venue's official kit whole into `cycls/<cycle>/template/`, not into `manus/`: that tree is the namespace `lint.sh` scans, and a kit's example `.tex` would trip its `\todo` count and its identity scan.
 - Update the year and copyright holder in `LICENSE`.
