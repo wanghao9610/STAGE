@@ -48,7 +48,7 @@ ACL's fragment is the full "Annual Meeting …" phrase deliberately: NAACL's and
 | IROS | Intelligent Robots and Systems |
 | CoRL | Conference on Robot Learning |
 | RSS | Robotics: Science and Systems |
-| TMLR | Transactions on Machine Learning Research |
+| TMLR | Transactions on Machine Learning Research / Trans. Mach. Learn. Res. |
 | TIP | Transactions on Image Processing / Trans. Image Process. |
 | TNNLS | Neural Networks and Learning Systems / Neural Networks Learn. Syst. |
 

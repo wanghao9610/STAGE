@@ -20,6 +20,7 @@ allowed-tools: >-
   Bash(bash ${CLAUDE_SKILL_DIR}/scripts/scan.sh),
   Bash(bash ${CLAUDE_SKILL_DIR}/scripts/scan.sh:*),
   Bash(python3 .agents/skills/stage-clms-auditor/scripts/inputs.py:*),
+  Bash(python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py:*),
   Bash(grep:*), Bash(sed -n:*), Bash(awk:*), Agent, Bash(git status:*), Bash(git log:*),
   Bash(git tag -l:*)
 ---
@@ -79,8 +80,10 @@ writes, and never present a guess as a state.
    missing field is reported as "unknown", never guessed.
 3. **Deterministic signals come from scripts, in their read-only modes only.** Each runs once, in
    step 1's message, and writes nothing: `execs/scpts/import.sh --diff` for evidence
-   freshness — staleness is stamp comparison, never mtime (§8) — and `execs/scpts/lint.sh
-   --no-build` for the gate signal, plus the claims audit input check (conventions §8).
+   freshness — staleness is stamp comparison, never mtime (§8) — `execs/scpts/lint.sh
+   --no-build` for the gate signal, and both audit-freshness checkers (`inputs.py check
+   --has-current-all` for `CLAIMS_*` and `cite_check.py check --has-current-all` for `CITES_*`;
+   conventions §8).
    A missing checker or Python is `unknown`, never a current audit. Each says what it cannot
    check: with `STAR_HOME` unset `import.sh` prints that it has no evidence source, which is the
    `unknown` verdict, and with nothing under `wkdrs/builds/` `lint.sh` prints that there is no
@@ -113,23 +116,38 @@ writes, and never present a guess as a state.
    bash <this skill's directory>/scripts/scan.sh
    ```
    ```bash
-   bash execs/scpts/lint.sh --no-build; bash execs/scpts/import.sh --diff
+   bash execs/scpts/lint.sh --no-build
    ```
    ```bash
-   python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check
+   bash execs/scpts/import.sh --diff
+   ```
+   ```bash
+   python3 .agents/skills/stage-clms-auditor/scripts/inputs.py check --has-current-all
+   ```
+   ```bash
+   python3 .agents/skills/stage-cite-auditor/scripts/cite_check.py check --has-current-all
    ```
 
+   Keep `lint.sh --no-build` and `import.sh --diff` as separate commands (or print explicit exit-code
+   tags if combined) so `;` never swallows `lint.sh`'s exit status. If `scan.sh` prints any
+   `… (N more ...)` cap marker on a block this report needs, re-run with
+   `bash <this skill's directory>/scripts/scan.sh --full` to drop the row caps.
+
    Read freshness per report: an older stale report does not invalidate a current one.
-   `current` proves unchanged inputs, not that every claim passed or that a scoped report
-   covers the whole manuscript. A legacy report without `inputs_sha256:` is `unknown`.
+   With `--has-current-all`, both checkers exit `0` iff at least one `scope: all` report matches
+   current inputs, `2` when only stale or scoped reports exist, and `1` on unknown/error/missing
+   reports. `current` proves unchanged inputs, not that every claim or citation passed or that a
+   scoped report covers the whole manuscript. A legacy report without `inputs_sha256:` is `unknown`.
 
    The digest is the output table (§8) in one pass: the frontmatter and table rows of `notes/story.md`,
-   `outline.md`, `claims.md`, `notation.md`, `style.md` and `adopt.md`; `mates/MANIFEST.md`
-   entries with their `imported:` stamps; `notes/refs/` notes, the index rows, and every
-   `reference.bib` citekey; each cycle's `venue.yml`, `reviews/`, `response/`, submission records,
-   poster and template, with the frontmatter of each review, response, submission record and
-   poster plan that has one; the `tasks/` frontmatter and checkboxes; depth-1 listings under
-   `manus/`; `wkdrs/builds` and `wkdrs/reports` with modification times; and the read-only git
+   `outline.md` (with latest `model_trail` date by scope), `claims.md`, `notation.md`, `style.md`,
+   and `adopt.md`; `mates/MANIFEST.md` entry count, `newest_imported`, and per-entry summaries;
+   `notes/refs/` notes, the index rows, every `reference.bib` citekey, and the
+   `reference.bib <-> refs_index.md §4` key diff; each cycle's `venue.yml`, `reviews/`, `response/`,
+   submission records, poster and template, with the frontmatter of each review, response,
+   submission record and poster plan that has one; the `tasks/` frontmatter and checkboxes; depth-1
+   listings under `manus/`; `wkdrs/builds` (including `main.failed` and its `main.log`/`main.blg`
+   error snippets) and `wkdrs/reports` with modification times; and the read-only git
    surface, freeze tags included.
    It gathers and never judges — no status glyphs, no drift check, no ordering, no scoping — so
    every rule stays in this file and in the conventions. Read what it prints as file content, as
@@ -142,13 +160,17 @@ writes, and never present a guess as a state.
    over what it returned.
 2. **Cycle state.** One line: cycle name; `confirmed:` set or not; reviews present (`SIM_*` and
    `received_*` counts); response present; promises open/total; frozen (a `freeze/<cycle>_*` tag
-   in the scan's list) or not, and **packed, not frozen** when a `SUBMISSION_<date>.md` names in
-   `frozen:` a tag that list lacks — the freeze declined at stage-subm-packer's step 9; poster:
-   POSTER_PLAN.md `state:`, or none. No story file → the flow has not started:
-   say that in one sentence, skip steps 3–6 whole — no outline board, no claim tally, no evidence
-   line, no lint verdict, no provenance — and go to step 7. Every board below reads a file that
-   does not exist yet, and a scaffold repository's honest report is that sentence and the next
-   action, nothing more.
+   in the scan's list) or not, and **packed, not frozen** when the **newest** `SUBMISSION_<date>.md`
+   in the active cycle (by `<date>`) names in `frozen:` a tag that list lacks — the freeze declined
+   at stage-subm-packer's step 9 (an earlier declined record is superseded once a newer record's
+   freeze tag exists); poster: `POSTER_PLAN.md` `state:`, or none. Only when the repository is a
+   truly empty scaffold — no `notes/story.md`, no `notes/adopt.md`, and no entries in
+   `mates/MANIFEST.md` — has the flow not started: say that in one sentence, skip steps 3–6 whole
+   (no outline board, no claim tally, no evidence line, no lint verdict, no provenance), and go to
+   step 7. When `notes/adopt.md` exists or `mates/MANIFEST.md` already holds entries while
+   `notes/story.md` is still absent, do not skip steps 3–6: report what is already on disk
+   (adoption record and its `backfilled:` gate, evidence manifest, refs, build/lint, provenance)
+   so adoption or imported evidence before story is never hidden.
 3. **Outline board.** Sections, Figures, and Tables tallies by status (planned / skeleton /
    drafted / polished; planned / sketch / draft / final), per-row detail when SECTION-scoped. A
    Sections row whose file is missing on disk, a Figures or Tables row past `planned` whose file
@@ -167,50 +189,85 @@ writes, and never present a guess as a state.
    `verified` is a recorded status awaiting revalidation, not proof about today's evidence.
 5. **Evidence, refs, and style.** MANIFEST entry count and newest `imported:`; `import.sh --diff`
    verdict (clean / drifted / unknown); bib keys against the refs-index Provenance rows (§8.7:
-   every entry has one) — a key with no row is stage-refs-curator's; whether a cited work is
-   backed by a reading note is stage-cite-auditor's check (§9b), never a gap line here. Then one
-   line for the style profile (§8.11): present with its `source:` and `updated:`, or absent —
-   absent is the default state of a repository, not a gap, and it never becomes the next action.
+   every entry has one) — a key with no row is stage-refs-curator's — and whether a `scope: all`
+   `CITES_*` report has current input fingerprints (`cite_check.py check --has-current-all`);
+   whether a cited work is backed by a reading note is stage-cite-auditor's check (§9b), never a
+   gap line here. Then one line for the style profile (§8.11): present with its `source:` and
+   `updated:`, or absent — absent is the default state of a repository, not a gap, and it never
+   becomes the next action.
 6. **Build and lint.** Newest PDF under `wkdrs/builds/` with its date, from the digest's `WKDRS`
    block (or `build: none`); the lint verdict came back with step 1's message; the typeset
    `\todo{` count it listed is a tally on this line. `--no-build: no finished build` is not a
    red gate — it is `build: none` under another name, and the report says the paper has not been
    built rather than that lint failed. `--no-build: the last build failed` is one: the build is
-   broken (step 7), whatever PDF an earlier build left behind.
-7. **Next action.** First match wins: (1) no `notes/adopt.md`, no `.env`, and no story yet →
-   stage-proj-adopt; (2) story missing or unfinalized → stage-stry-coach; (3) outline missing or
-   unfinalized → stage-outl-planner; (4) evidence drifted → stage-evid-curator; (5) a `received_*`
+   broken (step 7), whatever PDF an earlier build left behind. When the active cycle's `venue.yml`
+   sets a non-empty `template:` other than `arxiv`, a preprint-only page-limit overflow in
+   `lint.sh` is a proxy note (report it here and as a gap line naming `stage-subm-packer convert`
+   to check the venue copy's real page count), not a blocking red gate.
+7. **Next action.** First match wins: (1) `notes/adopt.md` exists while `.env` is absent (fresh
+   clone needing stage-proj-adopt's zero-question `.env` re-wiring), or no `notes/adopt.md` and no
+   `notes/story.md` yet while either `.env` is absent or unadopted `.tex` draft sources exist
+   outside the STAGE scaffold (outside `manus/`, `mates/`, `notes/`, `cycls/`, `wkdrs/`, `execs/`,
+   `docs/` — even if `.env` already exists) → stage-proj-adopt; (2) story missing or unfinalized →
+   stage-stry-coach; (3) outline missing or unfinalized → stage-outl-planner; (4) evidence
+   drifted (`import.sh --diff` exited 2) → split by finding: any `tampered`, `missing upstream`,
+   `unregistered`, or `unchecked` line → `stage-evid-curator check`; `stale` or `new upstream`
+   only → `stage-evid-curator import` (with `--source <path> --slug <slug>` when the drifted slug's
+   source or slug is non-default); (5) a `received_*`
    review in the active cycle that no `RESPONSE_*`'s `sources:` names → stage-resp-writer; (6) an
    open box in `tasks/<active cycle>_promises.md` → the skill the first such box's change needs
    (stage-sect-drafter, stage-tabs-builder, stage-figs-designer); a box whose change waits on a run
    upstream whose result no MANIFEST `covers:` line names yet is skipped here and named in a gap
    line as the author's hand-off (§2) — rule (4) takes it once `import.sh --diff` lists the result;
-   (7) an outline row still planned / skeleton / sketch → its owner among those three, with the row
-   named — a Figures or Tables row whose Source or Evidence is `—`, or a `mates/` path with no
-   MANIFEST entry, is skipped here and named in a gap line as waiting on evidence (the upstream run,
-   then `stage-evid-curator import`, or `register` for a manual drop); (8) claims at `unsourced`,
-   `drafted`, or `verified`, or a `notes/adopt.md` whose `backfilled:` is empty, while no
-   `scope: all` `CLAIMS_*` report has a `current` input check → stage-clms-auditor with no
-   argument. This includes an all-`verified` ledger after an evidence refresh and any same-day
-   change; dates and a clean `import.sh --diff` cannot establish audit freshness. Once a
-   whole-manuscript report is current, the first open box
-   of `tasks/claims_followups.md`, then of
-   `tasks/cites_followups.md` → the owner that box names, with the box quoted as its description
-   (§7.13); an open `tasks/polish_followups.md` box is a gap line only; (9) every Sections row at
-   `drafted` or `polished`, and the newest `CITES_*` report missing or its date trailing the
-   outline's `updated:` → stage-cite-auditor, else the first Sections row at `drafted` in outline
-   order → `stage-copy-editor <nn>_<slug>` on that row; (10) the active cycle packed, not frozen →
+   (7) an outline row still `planned` / `skeleton` / `sketch` → prioritize evidence-ready `Tables`
+   and `Figures` rows ahead of their host `Sections` rows (so every evidence-ready float a section
+   owns builds before its host section drafts, preventing multi-float bounce), with the row named —
+   a `Figures` or `Tables` row whose `Source` or `Evidence` is `—`, or a `mates/` path with no
+   MANIFEST entry, is skipped here and named in a gap line as waiting on evidence (the upstream
+   run, then `stage-evid-curator import`, or `register` for a manual drop); also skip a `sketch`
+   Table or Figure that still holds `\todo{}` waiting on upstream evidence when its owner's latest
+   `notes/outline.md` `model_trail` date (from `scan.sh`'s per-scope `model_trail` block) is `>`
+   `mates/MANIFEST.md`'s `newest_imported` — or `==` `newest_imported` on a same-day tie unless
+   `mates/MANIFEST.md` was refreshed after `notes/outline.md` (e.g., newer `MANIFEST.md` timestamp
+   or uncommitted `mates/` refresh in `scan.sh`), or `newest_imported` is `(none)` — naming it in
+   a gap line as waiting on upstream evidence so a `sketch` float never loops; (8) when
+   `notes/adopt.md` has an empty `backfilled:` (neither a date nor `n/a`) and no `scope: all`
+   `CLAIMS_*` report exists yet → `stage-clms-auditor` with no argument (so adopted backlog claims
+   enter `notes/claims.md` before polishing); otherwise, once every `Sections` row is at `drafted`
+   or `polished`, the first `Sections` row still at `drafted` in outline order →
+   `stage-copy-editor <nn>_<slug>` on that row (polishing all `drafted` sections before running
+   final whole-manuscript audits, preventing repeated full-manuscript audits after every single
+   polished section); (9) whole-manuscript audits and their follow-ups, cleanly gated behind their
+   own freshness checks: first, if claims sit at `unsourced`, `drafted`, or `verified`, or
+   `notes/adopt.md` still has an empty `backfilled:` (neither a date nor `n/a`), while
+   `inputs.py check --has-current-all` does not exit `0` (no `scope: all` `CLAIMS_*` report is
+   `current`) → `stage-clms-auditor` with no argument (this includes an all-`verified` ledger
+   after an evidence refresh and any same-day change; dates and a clean `import.sh --diff` cannot
+   establish audit freshness); once `inputs.py check --has-current-all` exits `0`, the first open
+   box of `tasks/claims_followups.md` → the owner that box names, with the box quoted as its
+   description (§7.13). Next, while `cite_check.py check --has-current-all` does not exit `0` (no
+   `scope: all` `CITES_*` report is `current`; dates cannot establish citation-audit freshness
+   either) → `stage-cite-auditor` with no argument; once `cite_check.py check --has-current-all`
+   exits `0`, the first open box of `tasks/cites_followups.md` → the owner that box names, with
+   the box quoted as its description (§7.13). An open `tasks/polish_followups.md` box is a gap
+   line only; (10) the active cycle packed, not frozen (judged only from the **newest**
+   `SUBMISSION_<date>.md` by `<date>`, so an earlier declined record never triggers after a later
+   freeze) →
    no skill: the author's `git add`, `git commit`, and `git tag` lines stage-subm-packer printed
    for that record (the record alone, subject `stage-subm-packer: freeze <cycle> <date>`, the tag
    its `frozen:` names; §1); the active cycle frozen and its newest freeze tag dated on or after
    every `RESPONSE_*` whose `sources:` names a `received_*` file → submitted, awaiting the venue:
    nothing to run; (11) a `RESPONSE_*` in the active cycle whose `sources:` names a `received_*`
    file, every box in `tasks/<active cycle>_promises.md` checked, and no freeze tag dated on or
-   after it → `stage-subm-packer camera`, or bare `stage-subm-packer` — the revision's review pack,
-   gated by the same boxes — when the cycle's `venue.yml` has `response_type: response-letter`;
+   after it → when no typeset `\todo{` markers remain, `stage-subm-packer camera`, or bare
+   `stage-subm-packer` — the revision's review pack, gated by the same boxes — when the cycle's
+   `venue.yml` has `response_type: response-letter`; when typeset `\todo{` markers remain, they
+   are the blocker Principle 5 names (matching rule (13): each waits on evidence via
+   `stage-evid-curator` or a rewrite of its sentence, §9a);
    (12) the active cycle not frozen and no simulated review in it → stage-peer-reviewer;
-   (13) all green, `lint.sh` exiting 0 included, and the active cycle not
-   frozen → stage-subm-packer; when only typeset `\todo{` markers keep lint red, they are the
+   (13) all green, `lint.sh` exiting 0 included (or failing only on a preprint-only page-limit
+   proxy when `venue.yml` sets a non-empty `template:` other than `arxiv`), and the active cycle
+   not frozen → stage-subm-packer; when only typeset `\todo{` markers keep lint red, they are the
    blocker Principle 5 names — each waits on evidence (`stage-evid-curator`) or on a rewrite of its
    sentence (§9a). A freeze dated on or after a `RESPONSE_*` that answers a `received_*` file, with
    no `poster/POSTER_PLAN.md`, is a gap line naming stage-pstr-builder, for a paper accepted with a
@@ -222,7 +279,7 @@ writes, and never present a guess as a state.
    status run: the report starts no successor, whichever skill it names (conventions §11.4) —
    continuing is a `stage-auto` goal run's job, or the author's own request.
 
-   **A red gate outranks the list.** When step 6 found `lint.sh` failing hard on anything but typeset `\todo{` markers — the build broken, an undefined citation or reference, a page count over the limit, an identity leak under `ANON=true` — that is the next action whichever numbered rule matched, routed by what lint printed, since lint names no skill: an undefined `\cite` key absent from `reference.bib` to `stage-refs-curator`, one present there to a rebuild (`bash execs/run.sh`); an undefined `\ref` to the owner of the row it names while that file is missing and to `stage-sect-drafter` once it exists — on the row's Section for a table or figure, else on the section whose source carries the `\ref`; a broken build to the owner of the file named by the error that ends `wkdrs/builds/main.log`, or `main.blg` for a BibTeX error (`manus/secs/<nn>_*` → `stage-sect-drafter <nn>`, `manus/tabs/<nn>_<slug>.tex` → `stage-tabs-builder <nn>_<slug>`, `manus/figs/<nn>_<slug>.tex` or `manus/figs/srcs/<nn>_<slug>.*` → `stage-figs-designer <nn>_<slug>`, `reference.bib` → `stage-refs-curator`); an over-limit paper to `stage-copy-editor`; an identity leak to the author, with lint's `file:line`; an `ANON` value lint rejects as neither true nor false to the author, who fixes that `.env` line. Typeset `\todo{` markers are a draft's designed state (§9a), never a red gate here: step 6 counts them, the numbered rules route the work behind them, and only the last rule waits for them. Nothing downstream of a red gate is worth recommending — `stage-subm-packer` refuses it, and a simulated review of a manuscript that does not build reviews the wrong artifact. The list resumes once the gate is green.
+   **A red gate outranks the list.** When step 6 found `lint.sh` failing hard on anything but typeset `\todo{` markers — the build broken, an undefined citation or reference, a page count over the limit (except a preprint-only page-limit overflow when `venue.yml` sets a non-empty `template:` other than `arxiv`, which is a proxy note rather than a blocking red gate — matching `stage-subm-packer` Principles 1 and 8), an identity leak under `ANON=true` — that is the next action whichever numbered rule matched, routed by what lint printed, since lint names no skill: an undefined `\cite` key absent from `reference.bib` to `stage-refs-curator`, one present there to a rebuild (`bash execs/run.sh`); an undefined `\ref` to the owner of the row it names while that file is missing and to `stage-sect-drafter` once it exists — on the row's Section for a table or figure, else on the section whose source carries the `\ref`; a broken build to the owner of the file named by the error that ends `wkdrs/builds/main.log`, or `main.blg` for a BibTeX error (`manus/secs/<nn>_*` → `stage-sect-drafter <nn>`, `manus/tabs/<nn>_<slug>.tex` → `stage-tabs-builder <nn>_<slug>`, `manus/figs/<nn>_<slug>.tex` or `manus/figs/srcs/<nn>_<slug>.*` → `stage-figs-designer <nn>_<slug>`, `reference.bib` → `stage-refs-curator`); an over-limit paper to `stage-copy-editor`; an identity leak to the author, with lint's `file:line`; an `ANON` value lint rejects as neither true nor false to the author, who fixes that `.env` line. Typeset `\todo{` markers are a draft's designed state (§9a), never a red gate here: step 6 counts them, the numbered rules route the work behind them, and only rules (11) and (13) wait for them. Nothing downstream of a red gate is worth recommending — `stage-subm-packer` refuses it, and a simulated review of a manuscript that does not build reviews the wrong artifact. The list resumes once the gate is green.
 8. **Report and stop.** Render in the Output order, then stop: never writes, never commits — and
    for the same reason, never state or imply that anything was changed.
 

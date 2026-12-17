@@ -50,7 +50,7 @@ ACL 的片段故意取完整的 "Annual Meeting …" 短语：NAACL 与 EACL 的
 | IROS | Intelligent Robots and Systems |
 | CoRL | Conference on Robot Learning |
 | RSS | Robotics: Science and Systems |
-| TMLR | Transactions on Machine Learning Research |
+| TMLR | Transactions on Machine Learning Research / Trans. Mach. Learn. Res. |
 | TIP | Transactions on Image Processing / Trans. Image Process. |
 | TNNLS | Neural Networks and Learning Systems / Neural Networks Learn. Syst. |
 

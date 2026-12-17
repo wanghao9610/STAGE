@@ -24,12 +24,12 @@ Google Scholar 不是这里的来源：它没有 API，用 CAPTCHA 挡自动请�
 3. **Semantic Scholar**——覆盖面与引用数最好。用它的 `externalIds`（DOI、DBLP）**往回跳**到来源 1–2，而不是把它当 bib 来源。
    - 检索：`https://api.semanticscholar.org/graph/v1/paper/search?query=<q>&fields=title,year,venue,authors,externalIds,citationCount`
 4. **arXiv**——只用于没有正式发表版本的工作。
-   - `http://export.arxiv.org/api/query?id_list=<id>`（Atom）
+   - `https://export.arxiv.org/api/query?id_list=<id>`（Atom；用 `curl -L` 抓取）
    - 写成 `@misc`，带 `eprint`、`archivePrefix = {arXiv}`、`primaryClass`、`year`
 
 每份抓回的原始内容，**先**缓存到 `wkdrs/refs_<date>/raw/<citekey>.<source>.<ext>` 再使用。缓存里存的是负载本身的字节，按上面各端点的写法经 shell 抓取（`curl`）；把页面交给模型渲染后再返回的网页工具可以帮忙找到记录，但它的输出从不作为记录缓存、从不誊进 `reference.bib`、也从不作为 `## Citable facts` 里的引文。`wkdrs/` 可再生、永不提交（规约 §1.2），所以这份缓存服务的是本次运行的自查和当天的重跑；能活下来的是 bib 里那行 `% src:` 与该条目在 `notes/refs/refs_index.md` 里的行——那两处是被跟踪的。
 
-**三篇以上的一批，先把 id 解析出来。** 对每个本来就带 arXiv id 或 DOI 的输入，走一次 Semantic Scholar 批量调用——`POST https://api.semanticscholar.org/graph/v1/paper/batch?fields=externalIds,title,year,venue,authors`，请求体里最多 500 个 id，和刷新影响力分用的是同一个端点——它返回的 `externalIds` 直接把每篇论文送到来源 1–2 的 DBLP key 或 DOI 上。字段来自哪里一点没变：条目仍然照着 DBLP 或 Crossref 的记录誊写，仍然三项全部匹配才算命中。省掉的是"每篇一次标题检索"——请求大头就在那里，退避的大头也在那里。十篇 arXiv id 的 `add`，从十次检索变成一次批量调用加十次按 key 的查询。输入是标题的那些没有 id 可批，按标题解析（见下文"标题的解析"）。
+**三篇以上的一批，先把 id 解析出来。** 对每个本来就带 arXiv id 或 DOI 的输入，走一次 Semantic Scholar 批量调用——`POST https://api.semanticscholar.org/graph/v1/paper/batch?fields=externalIds,title,year,venue,authors,citationCount`，请求体里最多 500 个 id，和刷新影响力分用的是同一个端点——它返回的 `externalIds` 直接把每篇论文送到来源 1–2 的 DBLP key 或 DOI 上（同时一次拿回 `citationCount` 供打分用）。字段来自哪里一点没变：条目仍然照着 DBLP 或 Crossref 的记录誊写，仍然三项全部匹配才算命中。省掉的是"每篇一次标题检索"——请求大头就在那里，退避的大头也在那里。十篇 arXiv id 的 `add`，从十次检索变成一次批量调用加十次按 key 的查询。输入是标题的那些没有 id 可批，按标题解析（见下文"标题的解析"）。
 
 ## 主题发现——按主题找候选
 
@@ -40,7 +40,7 @@ Google Scholar 不是这里的来源：它没有 API，用 CAPTCHA 挡自动请�
 - **Semantic Scholar 相关性检索**——`https://api.semanticscholar.org/graph/v1/paper/search?query=<q>&limit=20&fields=title,abstract,year,venue,authors,externalIds,citationCount`——主力。候选被收进来时，它的 `externalIds` 能直接往回跳到 DBLP 或 Crossref；它的 `citationCount` 不用第二次调用就给出了临时分数。
 - **引文图扩展**，手上已经有几条候选之后——`https://api.semanticscholar.org/graph/v1/paper/<id>/references` 与 `/citations?fields=title,year,venue,citationCount`——一篇近邻工作站在谁肩上、以及谁回应了它。这能够到任何关键词查询都翻不出来的工作，也是结果太薄时该做的事：再造同义词是在假装覆盖，走引文图才是真去找。**扩展绝不扩大自己的输入**：它只在关键词扫掠已经产出的候选上跑，绝不在扩展自己翻出来的论文上跑。这就是它终止的原因，也是这里不需要任何计数的原因——一页 `/references` 就带回上百个节点，每一个还能再展开，所以一张允许自己喂自己的图没有最后一步，而一张只从"开跑之前就已经闭合的前沿"里取的图，走完那个前沿就无事可做了。挑与画像重合度最高的候选去展开，绝不挑被引最多的。
 - **DBLP 文献检索**——`https://dblp.org/search/publ/api?q=<q>&format=json&h=20`——venue 型与作者型查询的召回更好。
-- **arXiv 全文查询**——`http://export.arxiv.org/api/query?search_query=all:<q>&max_results=20`——够得着新到别处还没收录的工作。
+- **arXiv 全文查询**——`https://export.arxiv.org/api/query?search_query=all:<q>&max_results=20`（用 `curl -L` 抓取）——够得着新到别处还没收录的工作。
 
 **查询。** 由检索画像生成，差异要体现在种类上而不是措辞上，而这些种类就是下界：任务本身的词、机制的词、这个领域实际在用的同义说法（一条只讲你自己词汇的查询，只找得到和你共用词汇的论文）、benchmark 与数据集名字，以及论文给自己取标题时那种"X for Y"的形状——每个适用于本文的种类各出一条，不因为"看着没戏"就省掉哪一条。上界是饱和而不是条数，而且只在下界满足之后才看——此前查空的一条照记、扫掠继续；过了下界，每条新查询都是某个种类的又一个实例，绝不是换个措辞，只要一条查询还能带回前面没出现过的候选就继续，直到某一条回来全是已见过的，这一轮扫掠就结束。每条查询都记下它返回了多少条命中——命中为零的也记，因为"查了，什么都没有"和"根本没查"是两种状态，只有其中一种构成停下来的理由。这份记录同时让停止条件事后可核：查干了的扫掠看得出来，早停的也看得出来。
 
@@ -137,7 +137,7 @@ AI 会议的模板（NeurIPS / CVPR / ICML / ICLR / ACL）会渲染 author、tit
 
 **总分 = 0.40 × 引用分 + 0.25 × 发表分 + 0.35 × 代码分**，保留一位小数，各分量按对数分档：
 
-- **引用分**——年均引用 `c = citationCount ÷（当前年份 − 发表年份 + 1）`，用手头已有的 Semantic Scholar 记录：`c ≥ 1000 → 10`，`≥ 300 → 9`，`≥ 100 → 8`，`≥ 30 → 6`，`≥ 10 → 4`，`≥ 3 → 2`，其余 `1`。累计引用偏袒老论文；按年折算才让 2024 年的论文站得到 2017 年的旁边。
+- **引用分**——年均引用 `c = citationCount ÷ max(1, 当前年份 − 发表年份 + 1)`，用手头已有的 Semantic Scholar 记录：`c ≥ 1000 → 10`，`≥ 300 → 9`，`≥ 100 → 8`，`≥ 30 → 6`，`≥ 10 → 4`，`≥ 3 → 2`，其余 `1`。累计引用偏袒老论文；按年折算才让 2024 年的论文站得到 2017 年的旁边，`max(1, …)` 同时防止次年会议论文集除以零或得到负年数。
 - **发表分**——抓回记录的 venue 字段对 `venue-tiers.md` 的档位表匹配：旗舰 `10`，二档 `7`，其他正式发表 `4`，仅预印本 `2`。
 - **代码分**——没有官方仓库 → `0`。官方仓库——论文自己页面挂出的那个；从别处找到的一律记 `unofficial`、不计分——起步 `4`，星标 `≥ 10k → +5`，`≥ 3k → +4`，`≥ 1k → +3`，`≥ 300 → +2`，其余 `+1`，12 个月内有提交再 `+1`；封顶 `10`。
 
@@ -151,7 +151,7 @@ AI 会议的模板（NeurIPS / CVPR / ICML / ICLR / ACL）会渲染 author、tit
 
 ### 指标从哪来
 
-- **引用数**搭上面已经列出的 Semantic Scholar 调用——`citationCount` 就在检索的字段表里，所以录入时不额外付费。`score` 模式一次调用刷新整个 bib：`POST https://api.semanticscholar.org/graph/v1/paper/batch?fields=citationCount,year,externalIds`，请求体里最多 500 个 id（`{"ids": ["DOI:…", "ARXIV:…", …]}`），id 取自 index 已经登记的出处。批量接口解析不出来的条目保留旧值与旧日期。
+- **引用数**搭上面已经列出的 Semantic Scholar 调用——`citationCount` 同时在检索与批量的字段表里，所以录入时不额外付费。`score` 模式一次调用刷新整个 bib：`POST https://api.semanticscholar.org/graph/v1/paper/batch?fields=citationCount,year,externalIds`，请求体里最多 500 个 id（`{"ids": ["DOI:…", "ARXIV:…", …]}`），同时从 `manus/bibs/reference.bib`（`doi` 与 `eprint` 字段）以及 `refs_index.md` §4 的出处 URL 提取 DOI 或 arXiv id——这样就能妥善覆盖来自 DBLP（§4 的 URL 是 DBLP 记录 key 而非 DOI/arXiv id）与从 `mates/` 播种过来的条目。既无 DOI 也无 arXiv id、或批量接口解析不出来的条目保留旧值与旧日期。
 - **发表档**是离线的：抓回记录的 venue 字段对 `venue-tiers.md`。
 - **星标与最近提交**——`https://api.github.com/repos/<owner>/<repo>` → `stargazers_count`、`pushed_at`。响应先缓存成 `<citekey>.github.json` 再用。未认证的 GitHub 每小时允许 **60 次请求**——这是最紧的那道限制，仍比一次运行需要的仓库数多出几倍；和对待其他主机一样，约 1 秒 1 次串行。这里的 403/429 通常**就是**小时配额：退避一次，然后记下失败并把该分量标为未抓到——按残缺规则给分，绝不进重试循环，绝不写一个凭记忆的数字。
 
@@ -189,7 +189,7 @@ AI 会议的模板（NeurIPS / CVPR / ICML / ICLR / ACL）会渲染 author、tit
 ## 收尾前的自查
 
 1. 每条抓回的条目，不论是哪次运行抓的，都在 `refs_index.md` 里有一行出处**且**条目上方那行 `% src:` 与该行的 URL 和日期一致；本次运行抓回的条目还要在本次运行的 `wkdrs/refs_<date>/raw/` 下有缓存的原始内容，更早运行的缓存不去找，因为 `wkdrs/` 从不提交。播种来的条目上方写 `% src: mates/<slug>/metds/refs/reference.bib (seeded YYYY-MM-DD)`，它那一行来源写 `mates/<slug>`、没有记录 URL、日期是播种日期；用户手工添加的条目上方写 `% src: user-supplied`，它那一行来源写 `user-supplied`，既没有 URL 也没有日期。
-2. 从本次运行抓回的条目里随机重抓 5 条（`verify` 模式下按类别查全部——见 SKILL.md Step 6a），与文件逐字段 diff。有出入 → 把文件改成与来源一致（`verify` 模式下须先给用户看 diff 并得到同意），并重查该条所在的整批。
+2. 从本次运行抓回的条目里随机抽查 5 条（不足 5 条则全查），优先与 `wkdrs/refs_<date>/raw/` 下缓存的原始负载逐字段 diff——仅当缓存缺失或不可读时才重新联网抓取（`verify` 模式下按类别对在线/上游源核查全部——见 SKILL.md Step 6a）。有出入 → 把文件改成与来源一致（`verify` 模式下须先给用户看 diff 并得到同意），并重查该条所在的整批。
 3. 已经装好 bib 解析器就用它解析文件；没有就机械地检查花括号配平与 key 唯一性。绝不为跑这一项去安装什么——说明这次是手工核的。
 4. 没有条目的必填字段为空；没有 key 出现两次。
 5. `%% Needs manual check` 块里没有哪一篇同时已是条目；块里没有任何一行含 `@`。

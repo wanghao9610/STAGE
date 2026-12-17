@@ -11,7 +11,7 @@ Use the roster below to route a paper-writing request to exactly one workflow sk
 | `stage-sect-drafter` | | Draft or revise one section |
 | `stage-tabs-builder` | | Build one evidence-traced table |
 | `stage-figs-designer` | | Audit the figure inventory; plan it (`plan`); build or revise one figure, or the teaser (`teaser`) |
-| `stage-refs-curator` | | Curate bibliography records and reading notes; find work worth citing (`discover`); cluster the base for related work (`position`); re-check every bib entry against its source and diff it (`verify`) |
+| `stage-refs-curator` | | Curate bibliography records and reading notes; seed from imported STAR refs (`seed`); find work worth citing (`discover`); offline bib hygiene (`tidy`); cluster the base for related work (`position`); re-check every bib entry against its source and diff it (`verify`); refresh impact metrics (`score`) |
 | `stage-copy-editor` | | Restore natural scholarly prose without changing claims or evidence; record the author's style profile (`style`) |
 | `stage-clms-auditor` | | Trace every manuscript number |
 | `stage-cite-auditor` | | Verify every citation assertion |
