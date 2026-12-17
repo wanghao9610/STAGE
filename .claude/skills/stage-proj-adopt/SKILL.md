@@ -4,14 +4,11 @@ disable-model-invocation: true
 description: >-
   Adopt an existing LaTeX draft into STAGE without destroying anything: a read-only inventory, a
   mapping and move plan confirmed before any file moves, a verifying build, and every number in the
-  prose logged as an unsourced claim. Use when the user runs /stage-proj-adopt, or wants to bring an
+  prose logged as an unsourced claim. Use when the user invokes stage-proj-adopt, or wants to bring an
   existing paper, thesis chapter, or Overleaf export into STAGE. The external source tree is never
-  modified; evidence files route to /stage-evid-curator, never copied into mates/ here.
+  modified; evidence files route to stage-evid-curator, never copied into mates/ here.
 argument-hint: "[SRC_PATH] [DESCRIPTION] [involve=low]"
-allowed-tools: >-
-  Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*),
-  Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*),
-  Bash(git log:*), Bash(git mv:*)
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*), Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git mv:*)
 ---
 
 # Project Adopt — bring an in-progress manuscript into STAGE

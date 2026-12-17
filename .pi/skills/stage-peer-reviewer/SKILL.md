@@ -3,7 +3,7 @@ name: stage-peer-reviewer
 description: >-
   Simulate a program committee: a five-perspective panel scores the paper on an anchored rubric, cites
   only verified references, and writes a SIM_REVIEW report whose weaknesses name the claims they
-  attack. Use when the user runs /stage-peer-reviewer, /stage-auto starts it, or asks for a mock
+  attack. Use when the user invokes stage-peer-reviewer, stage-auto starts it, or asks for a mock
   review, a review panel, a pre-submission attack, or to referee an external paper. Never edits the
   manuscript or the ledger; an external paper's title and text stay out of searches unless it is
   public.

@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# execs/update.sh — sync STAGE-managed content from the upstream template (the
-# seven skill trees, the Codex $stage / $stage-auto plugin, the Kimi, DSH,
-# Antigravity and Devin /stage and /stage-auto entries, their hook and capability trees,
-# docs/mds/stage-workflow/, the shared agent instructions, and
-# every script under execs/
-# — both entrypoints, this one included, and the four utilities in execs/scpts/),
-# or install the STAGE skeleton into an existing paper repo with --adopt.
-
+ORIG_ARGS=("$@")
 STAGE_REF="main"
 SKILL_NAME=""
 REF_SET=false
@@ -17,13 +10,21 @@ DIFF=false
 FORCE=false
 PRUNE_RETIRED=false
 HARNESSES_ARG=""
+CODEX_HOOKS_CHANGED=false
+CODEX_PLUGINS_STATE=""
+KIMI_HOOKS_CHANGED=false
+KIMI_PLUGINS_CHANGED=false
+DSH_HOOKS_CHANGED=false
+DSH_COMMANDS_CHANGED=false
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd -P)"
 
-# The STAGE-managed trees: overwritten on update, copy-if-absent on adopt.
-# One shared root plus six named harness trees — the same sixteen skills with
-# harness-specific frontmatter, invocation prefix, and tool names where needed.
+# This script's own path in the project. It is in the sync set below so an
+# updater never strands on a stale path list: when a non-diff update replaces
+# it, it swaps itself atomically by rename and re-execs itself once.
+SELF_PATH="execs/update.sh"
+
 SKILL_ROOTS=(
     ".agents/skills"
     ".claude/skills"
@@ -33,20 +34,9 @@ SKILL_ROOTS=(
     ".pi/skills"
     ".qwen/skills"
 )
-CODEX_MANIFEST_ROOT=".codex/skills"
-DOCS_TREE="docs/mds/stage-workflow"
 
-# STAGE-owned hook assets. Two inject at the start of a session: the script that
-# puts the project-memory index (.stage/memory/) in front of the agent, and the
-# one that states the runtime's model id so an artifact records who wrote it
-# (conventions §8). Three decide instead: the commit guard that declines the git
-# commands conventions §1 forbids, in every tree; the involve gate that answers
-# a file-edit permission prompt at involve=low (§7.7), in the five trees whose
-# harness lets a hook decide one; and, in Claude's and Devin's trees, the bash
-# gate that answers a shell-command prompt at involve=low outside the red lines.
-# One copy of each per harness that carries it, because every runtime spells the
-# event and the output field differently. Overwritten on update like the
-# skills — the memory store itself is the paper's and is never synced.
+# STAGE-owned session hook assets — model-id provenance, project memory, commit
+# guard, involve gate, and bash gate; overwritten on update like skills.
 HOOK_TREES=(
     ".agy/hooks"
     ".claude/hooks"
@@ -55,150 +45,63 @@ HOOK_TREES=(
     ".devin/hooks"
     ".dsh/hooks"
     ".kimi-code/hooks"
+    # Pi keeps its scripts beside the extension that runs them: .pi/hooks/ is
+    # the old name for the extensions directory, and Pi warns whenever it exists.
     ".pi/extensions/stage-hooks"
     ".qwen/hooks"
 )
-
-# Pi supplies the capabilities its core does not ship. The neutral request
-# router and the /stage-auto goal-run procedure live once under
-# .agents/commands; four harnesses expose thin native file entry points,
-# while Kimi and DSH own package-based adapters. These are STAGE-owned and
-# overwritten on update like the skills.
+# Capability extensions vendored from pi's own examples/extensions (MIT), plus the
+# roster stage_subagent dispatches to. STAGE-owned and overwritten on update like
+# skills — a paper's own extensions sit beside them and an update keeps those.
 EXTENSION_TREES=(
     ".pi/agents"
     ".pi/extensions/stage-plan-mode"
+    ".pi/extensions/stage-subagent"
+)
+# A Pi skill's whole-run hand-off needs the generic runner and the subagent
+# extension. Skill-only sync installs both alongside the skill and Pi prompt.
+PI_SKILL_RUNTIME_PATHS=(
+    ".pi/agents"
     ".pi/extensions/stage-subagent"
 )
 EXTENSION_FILES=(
     ".pi/extensions/stage-permission-gate.ts"
     ".pi/extensions/stage-questionnaire.ts"
 )
-COMMAND_TREES=(
-    ".agents/commands"
-    ".claude/commands"
-    ".cursor/commands"
-    ".pi/prompts"
-    ".qwen/commands"
-)
+# Non-registration hook companion files overwritten on update.
 HOOK_FILES=(
-    ".dsh/hooks.json"
     ".dsh/cordis.patch.yml"
     ".kimi-code/hooks.example.toml"
 )
-
-# Single STAGE-managed files an update overwrites alongside the trees above.
-# execs/run.sh is here because the skills call it by name and by flag — a paper
-# repo that syncs a skill using `run.sh --main` while keeping a run.sh that
-# predates the flag gets a run that fails at its build step. The four utilities
-# under execs/scpts/ are here for the same reason and it is not weaker: the
-# skills call `import.sh --diff` and `lint.sh --no-build` by name and by flag,
-# `lint.sh` calls `fmt.sh --check` and sources `inputs.sh` the same way, and a
-# caller reading an exit code means the one its own version documents. No script
-# here carries project configuration: everything an instance sets lives in .env,
-# which is git-ignored and never synced (conventions §3.1) — so all six are safe
-# to replace wholesale.
-#
-# execs/update.sh syncs itself, so a repo never strands on an update mechanism
-# too old to fetch its successor. A running shell script must not be rewritten
-# in place — bash reads it incrementally by offset, so a truncating extract can
-# resume parsing into different bytes — so this one file is kept out of the tar
-# below and installed by rename instead (SELF_PATH, further down): the running
-# process keeps the old inode to the end, the next invocation gets the new file.
-SELF_PATH="execs/update.sh"
-SYNC_FILES=(
-    "execs/run.sh"
-    "execs/scpts/inputs.sh"
-    "execs/scpts/import.sh"
-    "execs/scpts/lint.sh"
-    "execs/scpts/fmt.sh"
-    ".pi/APPEND_SYSTEM.md"
-    "${SELF_PATH}"
-)
-
-# Synced paths a ref is allowed not to have. Each arrived later than the tree it
-# sits in, so pinning an older ref is a legitimate reason for it to be missing,
-# and that is a skipped line rather than a stopped update: the session hooks
-# (including Pi's extension hooks and DSH's cordis patch), fmt.sh, the shared
-# JSON helpers (.agents/scripts), the Kimi and DSH /stage router packages, and
-# Antigravity's and Devin's wrapper trees. Anything else missing is a broken ref
-# and still fatal.
-is_optional_path() {
-    case "$1" in
-        .*/hooks*)                   return 0 ;;
-        ".pi/extensions/stage-hooks") return 0 ;;
-        ".dsh/cordis.patch.yml")     return 0 ;;
-        "execs/scpts/fmt.sh")        return 0 ;;
-        "execs/scpts/inputs.sh")     return 0 ;;
-        ".dsh/commands")             return 0 ;;
-        ".kimi-code/plugins")        return 0 ;;
-        ".agents/scripts")           return 0 ;;
-        ".agy/skills")               return 0 ;;
-        ".devin/rules")              return 0 ;;
-        ".devin/skills")             return 0 ;;
-        # A --skill run asks for .devin/skills/<name>, which only a † skill has.
-        .devin/skills/*)             return 0 ;;
-    esac
-    return 1
-}
-
-# The shared agent instructions are updated for every selection. Cursor's rules
-# are updated only when Cursor is selected; then their mirrored body moves with
-# AGENTS.md, and CI enforces the two copies. Project-specific conventions belong
-# in a section the update does not own or in .env, not in an edited copy here.
-# AGENTS.zh-CN.md is not synced: an update neither refreshes nor deletes a copy
-# the project already has.
-AGENT_DOCS=("AGENTS.md")
-AGENT_RULES_TREE=".cursor/rules"
-
-# Harness configuration a project may have edited: installed when it is missing
-# — by --adopt and by an update alike — and never overwritten unless --force
-# says so. A flat file list on purpose: an empty array expands to an unbound
-# variable under `set -u` on bash 3.2, so a tree joins this only with the
-# guarded expansion that needs.
-#
-# The hook registrations among them are kept rather than overwritten
-# because a paper repo may have added its own settings to them — so a repo
-# adopted before a hook existed keeps a config that does not register it, which
-# HOOK_CONFIGS below turns into a printed line instead of a hook that silently
-# never fires.
-HARNESS_FILES=(
-    ".cursorignore"
-    ".agents/hooks.json"
-    ".claude/settings.json"
-    ".codex/hooks.json"
-    ".cursor/hooks.json"
-    ".devin/hooks.v1.json"
-    ".pi/settings.json"
-    ".qwen/settings.json"
-    # .agents/skills.json registers .agy/skills with
-    # Antigravity, which reads skills only from .agents/skills and the folders
-    # this file lists. The two wrappers there give it /stage and /stage-auto;
-    # keeping them out of .agents/skills keeps every other harness that scans
-    # that root from loading them.
-    ".agents/skills.json"
-    # .devin/config.json keeps Devin's compatibility imports off the other
-    # harness trees: without it Devin also reads .claude/skills, .codex/skills and
-    # .claude/settings.json, surfacing duplicate skills and double-firing the
-    # SessionStart hooks .devin/hooks.v1.json registers its own copy of.
-    ".devin/config.json"
-    # Not a harness's, but kept the same way: the line-break rule fmt.sh and
-    # lint.sh read, the editor-side halves of it, and latexmkrc (so every build
-    # writes SyncTeX). Without these an updated paper gets the scripts and never
-    # the rule, and lint skips the check for good.
-    ".latexindent.yaml"
-    ".editorconfig"
-    ".vscode/settings.json"
-    "latexmkrc"
-)
+# Hook registration configs a paper repo may have extended with its own settings;
+# installed when missing, kept on ordinary updates (with structural JSON AST
+# drift checks), and overwritten only with --force.
 HOOK_CONFIGS=(
     ".agents/hooks.json"
     ".claude/settings.json"
     ".codex/hooks.json"
     ".cursor/hooks.json"
     ".devin/hooks.v1.json"
+    ".dsh/hooks.json"
     ".qwen/settings.json"
 )
-
+# Project and LaTeX/editor configs that are not hook registrations; installed
+# when missing, kept on ordinary updates, and overwritten only with --force.
+PROJECT_CONFIGS=(
+    ".pi/settings.json"
+    ".agents/skills.json"
+    ".devin/config.json"
+    ".cursorignore"
+    "latexmkrc"
+    ".latexindent.yaml"
+    ".editorconfig"
+    ".vscode/settings.json"
+)
+# Everything installed when missing and never overwritten unless --force is passed.
+INSTALL_CONFIGS=(
+    "${HOOK_CONFIGS[@]}"
+    "${PROJECT_CONFIGS[@]}"
+)
 # Known STAGE artifacts retired in later releases. Reported in --diff and normal
 # updates without deleting them; pass --prune-retired to remove any that remain
 # absent from the target upstream ref.
@@ -206,34 +109,61 @@ RETIRED_STAGE_PATHS=(
     ".agents/scripts/bash_gate_core.sh"
     ".agents/scripts/commit_guard_core.sh"
     ".agents/scripts/memory_index.sh"
+    ".gemini/antigravity-cli"
+    "AGENTS.zh-CN.md"
+    "docs/mds/stage-workflow/human-writing-guide.md"
+    "docs/mds/stage-workflow/memory_spec.md"
+    "docs/mds/stage-workflow/model_id_spec.md"
+    ".claude/commands/stage.zh-CN.md"
+    ".cursor/commands/stage.zh-CN.md"
+    ".pi/prompts/stage.zh-CN.md"
+    ".qwen/commands/stage.zh-CN.md"
+    ".agents/commands/stage-auto.zh-CN.md"
+    ".claude/commands/stage-auto.zh-CN.md"
+    ".cursor/commands/stage-auto.zh-CN.md"
+    ".pi/prompts/stage-auto.zh-CN.md"
+    ".qwen/commands/stage-auto.zh-CN.md"
 )
-for _retired_root in .agents/skills .claude/skills .cursor/skills .dsh/skills .kimi-code/skills .pi/skills .qwen/skills; do
-    RETIRED_STAGE_PATHS+=(
-        "${_retired_root}/stage-cite-auditor/scripts/cite_check.py"
-        "${_retired_root}/stage-clms-auditor/scripts/inputs.py"
-        "${_retired_root}/stage-copy-editor/scripts/check_conservation.py"
-        "${_retired_root}/stage-copy-editor/scripts/style_metrics.py"
-        "${_retired_root}/stage-figs-designer/scripts/audit_figs.py"
-        "${_retired_root}/stage-pstr-builder/scripts/poster_check.py"
-        "${_retired_root}/stage-subm-packer/scripts/preflight.py"
-    )
-done
-unset _retired_root
-
-FOUND_RETIRED=()
-detect_retired_paths() {
-    local rel
-    FOUND_RETIRED=()
-    for rel in "${RETIRED_STAGE_PATHS[@]}"; do
-        [[ -e "${ROOT_DIR}/${rel}" || -L "${ROOT_DIR}/${rel}" ]] || continue
-        [[ -e "${SOURCE_DIR}/${rel}" || -L "${SOURCE_DIR}/${rel}" ]] && continue
-        FOUND_RETIRED+=("${rel}")
+RETIRED_SKILL_SUBPATHS=(
+    "stage-cite-auditor/scripts/cite_check.py"
+    "stage-clms-auditor/scripts/inputs.py"
+    "stage-copy-editor/scripts/check_conservation.py"
+    "stage-copy-editor/scripts/style_metrics.py"
+    "stage-figs-designer/scripts/audit_figs.py"
+    "stage-pstr-builder/scripts/poster_check.py"
+    "stage-subm-packer/scripts/preflight.py"
+)
+for _retired_root in "${SKILL_ROOTS[@]}"; do
+    for _retired_sub in "${RETIRED_SKILL_SUBPATHS[@]}"; do
+        RETIRED_STAGE_PATHS+=("${_retired_root}/${_retired_sub}")
     done
+done
+unset _retired_root _retired_sub
+
+# Paths introduced after the harness trees they belong to. A pinned older ref
+# may legitimately omit them; both update and adopt skip those paths while
+# retaining fatal errors for every other missing managed path.
+is_optional_path() {
+    case "$1" in
+        .*/hooks*)                         return 0 ;;
+        ".pi/extensions/stage-hooks")      return 0 ;;
+        ".pi/extensions/stage-subagent")   return 0 ;;
+        ".dsh/cordis.patch.yml")           return 0 ;;
+        "execs/scpts/fmt.sh")              return 0 ;;
+        "execs/scpts/inputs.sh")           return 0 ;;
+        ".dsh/commands")                   return 0 ;;
+        ".kimi-code/plugins")              return 0 ;;
+        ".agents/scripts")                 return 0 ;;
+        ".agy/skills")                     return 0 ;;
+        ".devin/rules")                    return 0 ;;
+        ".devin/skills")                   return 0 ;;
+        # A --skill run asks for .devin/skills/<name>, which only a † skill has.
+        .devin/skills/*)                   return 0 ;;
+    esac
+    return 1
 }
 
-# The named harness trees selectable through --harnesses and STAGE_HARNESSES.
-# Which paths belong to each harness is decided by path_harness(), so a new path
-# under one of these roots is classified without being added to another list.
+# The harness trees --harnesses and STAGE_HARNESSES name, one entry per agent harness.
 ALL_HARNESSES=(agy claude codex cursor devin dsh kimi pi qwen)
 
 log() {
@@ -243,6 +173,13 @@ log() {
 fail() {
     printf '[STAGE update] ERROR: %s\n' "$*" >&2
     exit 1
+}
+
+trim_ws() {
+    local s="$1"
+    s="${s#"${s%%[![:space:]]*}"}"
+    s="${s%"${s##*[![:space:]]}"}"
+    printf '%s' "${s}"
 }
 
 # Keep Codex's repo marketplace at the path its host discovers while leaving
@@ -266,17 +203,15 @@ link_codex_marketplace() {
     fi
 }
 
-# Which harness owns a path, or empty when the path belongs to the shared
-# skeleton and every run covers it. .agents is shared on purpose, except for
-# Codex's single marketplace discovery file: AGENTS.md convention readers use
-# the rest directly, while .codex holds Codex-only hooks, per-skill manifests,
-# and plugins. Three paths sit outside their harness's own directory and are
-# listed here by name: .cursorignore (Cursor), and .agents/hooks.json and
-# .agents/skills.json (Antigravity, whose tree is .agy/).
+# Which harness tree a path belongs to, empty when it belongs to none and every run
+# therefore covers it.
 path_harness() { # $1 = path relative to the project root
     case "$1" in
+        .agents/hooks.json|.agents/skills.json|.agy/*|.gemini/antigravity-cli|.gemini/antigravity-cli/*) printf 'agy' ;;
+        # This one .agents entry only exposes Codex's private marketplace. Keep
+        # the rest of .agents shared so future harness conventions can grow
+        # there without inheriting Codex's plugin tree.
         .agents/plugins/marketplace.json|.codex/*) printf 'codex' ;;
-        .agents/hooks.json|.agents/skills.json|.agy/*) printf 'agy' ;;
         .agents/*)               printf '' ;;
         .claude/*)               printf 'claude' ;;
         .cursor/*|.cursorignore) printf 'cursor' ;;
@@ -288,7 +223,8 @@ path_harness() { # $1 = path relative to the project root
     esac
 }
 
-# Top-level directories a selected harness needs in the sparse checkout.
+# The directories a harness owns, for the sparse checkout below — path_harness read
+# the other way round, kept beside it so the two are edited together.
 harness_dirs() { # $1 = harness name
     case "$1" in
         agy)    printf '.agy' ;;
@@ -311,7 +247,8 @@ is_selected() { # $1 = harness name
     return 1
 }
 
-# True for a shared path or a path owned by a selected harness.
+# True for a path this run covers: one outside the harness trees, or one in a selected
+# tree. A path that is neither is left exactly as it is — never written, never removed.
 path_selected() { # $1 = path relative to the project root
     local harness
     harness="$(path_harness "$1")"
@@ -319,7 +256,7 @@ path_selected() { # $1 = path relative to the project root
     is_selected "${harness}"
 }
 
-# Drop paths outside this run's harness selection; result is FILTERED.
+# Drops the paths this run does not cover; the result is FILTERED.
 FILTERED=()
 filter_paths() { # $@ = paths relative to the project root
     local path
@@ -331,81 +268,99 @@ filter_paths() { # $@ = paths relative to the project root
     done
 }
 
-# Every harness-configuration file the fetched ref actually carries, one path
-# per line. A path the ref does not have is skipped rather than fatal — harness
-# configuration is optional to the update, unlike SYNC_PATHS.
-harness_rels() {
-    local rel
-    for rel in "${HARNESS_FILES[@]}"; do
-        path_selected "${rel}" || continue
-        if [[ -f "${SOURCE_DIR}/${rel}" ]]; then
-            printf '%s\n' "${rel}"
-        fi
+# How a log line should name an installed config, so a project config is not
+# announced as a hook registration.
+config_kind() { # $1 = config path (relative or absolute)
+    local entry
+    for entry in "${HOOK_CONFIGS[@]}"; do
+        [[ "$1" == "${entry}" || "$1" == *"/${entry}" ]] && { printf 'hook registration'; return 0; }
     done
+    printf 'project config'
 }
 
-# A kept .claude/settings.json can register every hook and still lack the allow
-# rule for the command the provenance hook hands a delegate. A delegate cannot
-# answer a permission prompt, so that command is denied and the delegate records
-# "unrecorded". A missing permission is not a missing hook, so it gets a note of
-# its own rather than a name in report_unregistered_hooks' list.
-note_resolver_rule() { # $1 = config path relative to the project root
-    case "$1" in
-        .claude/settings.json)
-            [[ -e "${ROOT_DIR}/$1" ]] || return 0
-            grep -q 'stage_model_id\.sh --resolve' "${ROOT_DIR}/$1" 2>/dev/null && return 0
-            log "NOTE: $1 does not allow the model-id resolver, so a delegate's model_id reads unrecorded."
-            log "      Copy \"Bash(bash .claude/hooks/stage_model_id.sh --resolve:*)\" from upstream $1 into its permissions.allow."
-            ;;
-        .qwen/settings.json)
-            [[ -e "${ROOT_DIR}/$1" ]] || return 0
-            grep -q 'stage_model_id\.sh --resolve' "${ROOT_DIR}/$1" 2>/dev/null && return 0
-            log "NOTE: $1 does not allow the model-id resolver."
-            log "      Copy \"Bash(bash .qwen/hooks/stage_model_id.sh --resolve *)\" from upstream $1 into its permissions.allow."
-            ;;
-    esac
-}
-
-# A kept .codex/hooks.json from before the memory hook got a SessionStart group
-# of its own registers it beside the model-id hook under "startup|resume", so a
-# session Codex starts any other way gets no memory index. The hook is named,
-# so report_unregistered_hooks stays quiet about it; this says so instead. Uses
-# STAGE's bundled JSON helper so no Python or jq is required, and stays silent
-# if neither helper nor parseable JSON is available.
-note_codex_memory_group() { # $1 = config path relative to the project root
-    [[ "$1" == ".codex/hooks.json" && -e "${ROOT_DIR}/$1" ]] || return 0
-    grep -q 'stage_memory\.sh' "${ROOT_DIR}/$1" 2>/dev/null || return 0
-    local json_sh="" verdict=""
+stage_update_json_helper() {
     if [[ -r "${SOURCE_DIR:-}/.agents/scripts/json.sh" ]]; then
-        json_sh="${SOURCE_DIR}/.agents/scripts/json.sh"
+        printf '%s' "${SOURCE_DIR}/.agents/scripts/json.sh"
     elif [[ -r "${ROOT_DIR}/.agents/scripts/json.sh" ]]; then
-        json_sh="${ROOT_DIR}/.agents/scripts/json.sh"
-    else
-        return 0
+        printf '%s' "${ROOT_DIR}/.agents/scripts/json.sh"
     fi
-    verdict="$(
-        # shellcheck disable=SC1090
-        source "${json_sh}" 2>/dev/null || exit 0
-        stage_json_eval '
-            ss=at(r,"hooks.SessionStart")
-            if(type(ss)!="array") exit 0
-            found=0
-            for(i=0;i<size(ss);i++) {
-                g=get(ss,i); m=get(g,"matcher")
-                if(!m || type(m)=="null" || (type(m)=="string" && (val(m)=="" || val(m)=="*"))) {
-                    if(index(json(get(g,"hooks")),"stage_memory.sh")) { found=1; break }
-                }
-            }
-            print found ? "ok" : "warn"
-        ' < "${ROOT_DIR}/$1" 2>/dev/null || true
-    )"
-    [[ "${verdict}" == "warn" ]] || return 0
-    log "NOTE: $1 runs stage_memory.sh only on a SessionStart matcher, so some Codex sessions start without the memory index."
-    log "      Move it into a SessionStart group of its own with no matcher, as upstream $1 does."
 }
 
-# A kept .agents/hooks.json may still register the hook basenames under a wrong
-# or partially updated relative path, which filename checks alone would not catch.
+run_json_eval() { # $1 = json file, $2 = awk program
+    local file="$1" prog="$2" helper
+    helper="$(stage_update_json_helper)"
+    [[ -n "${helper}" ]] || return 2
+    (
+        # shellcheck disable=SC1090
+        source "${helper}"
+        stage_json_eval "${prog}" < "${file}" 2>/dev/null
+    )
+}
+
+# Grep-based fallback used only when a kept hook registration config cannot be
+# parsed as JSON (for example, local JSONC comments or an older ref lacking
+# .agents/scripts/json.sh). Valid JSON configs are compared structurally by
+# stage_hook_drift() below.
+missing_hooks() { # $1 = registration config path
+    local entry is_hook_config=false
+    for entry in "${HOOK_CONFIGS[@]}"; do
+        [[ "$1" == *"/${entry}" ]] && is_hook_config=true
+    done
+    [[ "${is_hook_config}" == true ]] || return 0
+
+    local out=""
+    grep -q 'stage_model_id\.sh' "$1" 2>/dev/null || out="model-id provenance"
+    grep -q 'stage_memory\.sh' "$1" 2>/dev/null || out="${out:+${out}, }project memory"
+    case "$1" in
+        */.agents/hooks.json|*/.claude/settings.json|*/.codex/hooks.json|*/.devin/hooks.v1.json|*/.qwen/settings.json)
+            grep -q 'stage_involve_gate\.sh' "$1" 2>/dev/null || out="${out:+${out}, }involve gate" ;;
+    esac
+    grep -q 'stage_commit_guard\.sh' "$1" 2>/dev/null || out="${out:+${out}, }commit guard"
+    case "$1" in
+        */.claude/settings.json|*/.devin/hooks.v1.json)
+            grep -q 'stage_bash_gate\.sh' "$1" 2>/dev/null || \
+                out="${out:+${out}, }shell gate" ;;
+    esac
+    case "$1" in
+        */.devin/hooks.v1.json)
+            grep -q 'stage_involve_record\.sh' "$1" 2>/dev/null || \
+                out="${out:+${out}, }UserPromptSubmit involve recorder" ;;
+        */.claude/settings.json)
+            grep -q 'SubagentStart' "$1" 2>/dev/null || \
+                out="${out:+${out}, }SubagentStart delegate context" ;;
+    esac
+    printf '%s' "${out}"
+}
+
+# A kept .claude/settings.json or .qwen/settings.json can register every hook
+# and still lack the allow rule for the model-id resolver a delegate runs.
+note_resolver_rule() { # $1 = config path relative to the project root
+    local rule="" rc=0
+    case "$1" in
+        .claude/settings.json) rule='Bash(bash .claude/hooks/stage_model_id.sh --resolve:*)' ;;
+        .qwen/settings.json)   rule='Bash(bash .qwen/hooks/stage_model_id.sh --resolve *)' ;;
+        *) return 0 ;;
+    esac
+    [[ -e "${ROOT_DIR}/$1" ]] || return 0
+    run_json_eval "${ROOT_DIR}/$1" '
+        arr = at(r, "permissions.allow")
+        if (type(arr) != "array") exit 1
+        for (i = 0; i < size(arr); i++) {
+            if (index(val(get(arr, i)), "stage_model_id.sh --resolve")) exit 0
+        }
+        exit 1
+    ' >/dev/null || rc=$?
+    if (( rc == 0 )); then
+        return 0
+    elif (( rc == 2 )); then
+        grep -q 'stage_model_id\.sh --resolve' "${ROOT_DIR}/$1" 2>/dev/null && return 0
+    fi
+    log "NOTE: $1 does not allow the model-id resolver, so a delegate's model_id reads unrecorded."
+    log "      Copy \"${rule}\" from upstream $1 into its permissions.allow."
+}
+
+# A kept .agents/hooks.json may still register hook basenames under a wrong
+# or partially updated relative path (e.g. ./.agy/hooks/ or absolute paths).
 note_agy_hooks() { # $1 = config path relative to the project root
     [[ "$1" == ".agents/hooks.json" && -e "${ROOT_DIR}/$1" ]] || return 0
     if grep -qE '(^|[[:space:]"'"'"'])\.\./\.agy/hooks/' "${ROOT_DIR}/$1" 2>/dev/null && \
@@ -417,180 +372,394 @@ note_agy_hooks() { # $1 = config path relative to the project root
     log "      Update its hook commands to ../.agy/hooks/ (or re-run with --force)."
 }
 
+# A kept .pi/settings.json that drops the .agents/skills exclusion or
+# enableSkillCommands=false causes duplicate skill discovery and colliding
+# slash commands in Pi.
+note_pi_settings() { # $1 = config path relative to the project root
+    [[ "$1" == ".pi/settings.json" && -e "${ROOT_DIR}/$1" ]] || return 0
+    local out="" missing="" has_excl=0 has_disable=0
+    if out="$(run_json_eval "${ROOT_DIR}/$1" '
+        excl = 0
+        sk = get(r, "skills")
+        if (type(sk) == "array") {
+            for (i = 0; i < size(sk); i++) {
+                if (val(get(sk, i)) == "!**/.agents/skills/**") { excl = 1; break }
+            }
+        }
+        dis = (field(r, "enableSkillCommands") == "false") ? 1 : 0
+        printf "%d\t%d\n", excl, dis
+    ')"; then
+        IFS=$'\t' read -r has_excl has_disable <<< "${out}"
+    else
+        grep -qF '!**/.agents/skills/**' "${ROOT_DIR}/$1" 2>/dev/null && has_excl=1
+        grep -qE '"enableSkillCommands"[[:space:]]*:[[:space:]]*false' "${ROOT_DIR}/$1" 2>/dev/null && has_disable=1
+    fi
+    (( has_excl == 1 )) || missing='skills exclusion ("!**/.agents/skills/**")'
+    (( has_disable == 1 )) || missing="${missing:+${missing} and }\"enableSkillCommands\": false"
+    [[ -n "${missing}" ]] || return 0
+    log "NOTE: $1 was kept and is missing ${missing}."
+    log "      Merge those entries from upstream $1 to avoid duplicate skill discovery and command collisions in Pi."
+}
+
 # A kept .agents/skills.json that does not list STAGE's wrapper folder leaves
 # Antigravity without /stage and /stage-auto, and nothing else reports it.
 note_agy_skills() { # $1 = config path relative to the project root
     [[ "$1" == ".agents/skills.json" && -e "${ROOT_DIR}/$1" ]] || return 0
-    grep -qF '.agy/skills' "${ROOT_DIR}/$1" 2>/dev/null && return 0
+    local out="" has_old=0 has_new=0
+    if out="$(run_json_eval "${ROOT_DIR}/$1" '
+        old = 0; cur = 0
+        entries = get(r, "entries")
+        if (type(entries) == "array") {
+            for (i = 0; i < size(entries); i++) {
+                p = field(get(entries, i), "path")
+                if (p == ".gemini/antigravity-cli/skills") old = 1
+                if (p == ".agy/skills") cur = 1
+            }
+        }
+        printf "%d\t%d\n", old, cur
+    ')"; then
+        IFS=$'\t' read -r has_old has_new <<< "${out}"
+    else
+        grep -qF '.gemini/antigravity-cli/skills' "${ROOT_DIR}/$1" 2>/dev/null && has_old=1
+        grep -qF '.agy/skills' "${ROOT_DIR}/$1" 2>/dev/null && has_new=1
+    fi
+    if (( has_old == 1 )); then
+        log "NOTE: $1 was kept and still registers the old .gemini/antigravity-cli/skills wrappers."
+        log "      Replace that entry with {\"path\": \".agy/skills\"}, as upstream $1 does, then delete .gemini/antigravity-cli/."
+        return 0
+    fi
+    (( has_new == 1 )) && return 0
     log "NOTE: $1 was kept and does not list .agy/skills, so Antigravity has no /stage or /stage-auto."
     log "      Add {\"path\": \".agy/skills\"} to its entries, as upstream $1 does."
 }
 
-# A kept .devin/config.json that does not turn the compatibility imports off
-# leaves Devin reading .claude/skills beside .agents/skills, firing the
-# .claude/settings.json SessionStart hooks beside .devin/hooks.v1.json's, and
-# applying .cursor/rules/skill-roots.mdc, which points it at .cursor/skills —
-# duplicate skills, the memory index injected twice, and a wrong skill root.
+# A kept .devin/config.json that does not turn compatibility imports off leaves
+# Devin reading .claude/.codex/.cursor beside .devin and .agents.
 note_devin_imports() { # $1 = config path relative to the project root
     [[ "$1" == ".devin/config.json" && -e "${ROOT_DIR}/$1" ]] || return 0
-    local key off=true
-    grep -qF '"read_config_from"' "${ROOT_DIR}/$1" 2>/dev/null || off=false
-    for key in claude codex cursor; do
-        grep -q "\"${key}\"[[:space:]]*:[[:space:]]*false" "${ROOT_DIR}/$1" 2>/dev/null || off=false
-    done
-    [[ "${off}" == true ]] && return 0
+    local key rc=0 off=true
+    run_json_eval "${ROOT_DIR}/$1" '
+        rcf = get(r, "read_config_from")
+        if (type(rcf) != "object") exit 1
+        if (field(rcf, "claude") != "false") exit 1
+        if (field(rcf, "codex") != "false") exit 1
+        if (field(rcf, "cursor") != "false") exit 1
+        exit 0
+    ' >/dev/null || rc=$?
+    if (( rc == 0 )); then
+        return 0
+    elif (( rc == 2 )); then
+        grep -qF '"read_config_from"' "${ROOT_DIR}/$1" 2>/dev/null || off=false
+        for key in claude codex cursor; do
+            grep -q "\"${key}\"[[:space:]]*:[[:space:]]*false" "${ROOT_DIR}/$1" 2>/dev/null || off=false
+        done
+        [[ "${off}" == true ]] && return 0
+    fi
     log "NOTE: $1 was kept and does not disable all of Devin's claude, codex and cursor imports."
     log "      Add the read_config_from entries from upstream $1, or the .claude/ tree's hooks and skills run beside .devin's."
 }
 
-# A kept registration config that does not name one of the hooks: the script is
-# installed, nothing errors, and either no memory reaches a session, or every
-# artifact it writes records "unrecorded", or a git command §1 forbids meets no
-# floor. Reported, not repaired — merging into a file the project may have
-# extended is the user's.
-report_unregistered_hooks() {
-    local cfg missing hook label hooks
-    for cfg in "${HOOK_CONFIGS[@]}"; do
-        path_selected "${cfg}" || continue
-        [[ -e "${ROOT_DIR}/${cfg}" ]] || continue
-        missing=""
-        # The commit guard declines a shell command before it runs, which every
-        # harness can express — Antigravity, Claude, Codex, Devin, and Qwen on
-        # PreToolUse, Cursor on beforeShellExecution — so every registration
-        # carries it. The involve gate answers a permission prompt, so it
-        # applies only where a hook can decide one: Cursor has no event that
-        # gates a file edit. The bash gate ships in Claude's and Devin's trees.
-        hooks=("stage_memory.sh|project-memory" "stage_model_id.sh|model-id provenance"
-               "stage_commit_guard.sh|commit guard")
-        case "${cfg}" in
-            .agents/hooks.json|.claude/settings.json|.codex/hooks.json|.devin/hooks.v1.json|.qwen/settings.json)
-                hooks+=("stage_involve_gate.sh|involve gate") ;;
-        esac
-        case "${cfg}" in
-            .claude/settings.json|.devin/hooks.v1.json)
-                hooks+=("stage_bash_gate.sh|bash gate") ;;
-        esac
-        [[ "${cfg}" == ".devin/hooks.v1.json" ]] && \
-            hooks+=("stage_involve_record.sh|UserPromptSubmit involve recorder")
-        # A delegate starts with none of the context the two session hooks
-        # inject, and SessionStart does not fire for one. Claude Code is the
-        # only harness here with an event that does — SubagentStart — so it is
-        # the only config that can be missing it, and a config written before
-        # the event existed registers the two scripts against SessionStart
-        # alone. Nothing else reports that: the delegate simply records
-        # "unrecorded" and works without the project's memory index.
-        [[ "${cfg}" == ".claude/settings.json" ]] && \
-            hooks+=("SubagentStart|SubagentStart delegate context")
-        for hook in "${hooks[@]}"; do
-            label="${hook#*|}"
-            grep -q "${hook%%|*}" "${ROOT_DIR}/${cfg}" 2>/dev/null || missing+="${missing:+, }${label}"
-        done
-        if [[ -n "${missing}" ]]; then
-            log "NOTE: ${cfg} was kept and registers no STAGE hook for: ${missing}."
-            log "      Merge the hook entries from upstream ${cfg} to enable them."
-        elif [[ "${cfg}" == ".codex/hooks.json" ]]; then
-            # Registering them is not enough on Codex: a project hook runs only
-            # once the project is trusted and the hook itself approved, and a
-            # changed hook needs approving again. Nothing reports the gap — the
-            # hooks simply do not fire, no memory reaches the session, and every
-            # artifact the session writes records "unrecorded".
-            log "NOTE: ${cfg} is registered, but Codex runs a project hook only after you approve it."
-            log "      Run /hooks in the Codex CLI and approve it — re-approve whenever it changes."
+# Structural comparison of STAGE hook registrations in all 7 kept HOOK_CONFIGS
+# against upstream's canonical registrations. Emits one
+# "<label> (missing | outdated registration | duplicate or stale entry)" per
+# line, nothing when all STAGE entries match (preserving custom project hooks
+# and formatting), and exits nonzero when either file does not parse.
+# $2 = layout:
+#   0 = top-level events object (.devin/hooks.v1.json)
+#   1 = top-level named groups, each holding events (.agents/hooks.json)
+#   2 = top-level "hooks" wrapper holding events (.claude/settings.json,
+#       .codex/hooks.json, .cursor/hooks.json, .dsh/hooks.json, .qwen/settings.json)
+# $3 = extended regex the command must contain to count as STAGE's.
+stage_hook_drift() { # $1 = config path, $2 = layout (0|1|2), $3 = command regex
+    local helper
+    helper="$(stage_update_json_helper)"
+    [[ -n "${helper}" ]] || return 2
+    (
+        # shellcheck disable=SC1090
+        source "${helper}" 2>/dev/null && \
+        stage_json_awk '
+            function hook(ev, matcher, hk, want,    cmd, s, rec, k) {
+                cmd = field(hk, "command")
+                if (!match(cmd, a(3))) return
+                if (!match(cmd, /stage_[A-Za-z_]+\.sh/)) return
+                s = substr(cmd, RSTART, RLENGTH)
+                rec = ev "\t" json(matcher) "\t" json(get(hk, "type")) "\t" json(get(hk, "timeout")) "\t" json(get(hk, "command"))
+                if (want == "count") {
+                    script_events[s]++
+                    if (!((s, ev) in exp_ev)) {
+                        exp_ev[s, ev] = rec
+                        exp_ev_order[++nev] = s SUBSEP ev
+                    }
+                } else if (want == "local") {
+                    # A hook command naming a stage_-looking script the upstream file
+                    # does not register belongs to the project.
+                    if (!(s in script_events)) return
+                    if (script_events[s] == 1) {
+                        k = s
+                    } else {
+                        k = s " [" ev "]"
+                        if (!(k in canon)) {
+                            if (!(k in bad)) { bad[k] = 1; badlist[++nb] = k }
+                            desc[k] = "duplicate or stale entry"
+                            return
+                        }
+                    }
+                    seen[k]++
+                    if (seen[k] > 1) {
+                        if (!(k in bad)) { bad[k] = 1; badlist[++nb] = k }
+                        desc[k] = "duplicate or stale entry"
+                    } else if (rec != canon[k]) {
+                        if (!(k in bad)) { bad[k] = 1; badlist[++nb] = k }
+                        desc[k] = "outdated registration"
+                    }
+                }
+            }
+            function events(root, want,    e, ev, arr, i, entry, h, j) {
+                for (e = 1; e <= size(root); e++) {
+                    ev = keys[root, e]; arr = get(root, ev)
+                    if (type(arr) != "array") continue
+                    for (i = 0; i < size(arr); i++) {
+                        entry = get(arr, i); h = get(entry, "hooks")
+                        if (type(h) == "array") {
+                            for (j = 0; j < size(h); j++) hook(ev, get(entry, "matcher"), get(h, j), want)
+                        } else if (has(entry, "command")) {
+                            hook(ev, 0, entry, want)
+                        }
+                    }
+                }
+            }
+            function registrations(root, want,    g, hroot) {
+                if (a(2) == "1") {
+                    for (g = 1; g <= size(root); g++) if (type(get(root, keys[root, g])) == "object") events(get(root, keys[root, g]), want)
+                    return
+                }
+                if (a(2) == "2") {
+                    if (!has(root, "hooks")) {
+                        if (want == "count") exit 2
+                        return
+                    }
+                    hroot = get(root, "hooks")
+                    if (type(hroot) != "object") exit 2
+                    events(hroot, want)
+                    return
+                }
+                events(root, want)
+            }
+            END {
+                r = document()
+                expected = parse(a(1))
+                if (type(r) != "object" || type(expected) != "object") exit 2
+                registrations(expected, "count")
+                for (idx = 1; idx <= nev; idx++) {
+                    split(exp_ev_order[idx], pair, SUBSEP)
+                    s = pair[1]; ev = pair[2]
+                    k = (script_events[s] == 1) ? s : (s " [" ev "]")
+                    canon[k] = exp_ev[s, ev]
+                }
+                registrations(r, "local")
+                for (k in canon) if (!(k in seen) && !(k in bad)) { bad[k] = 1; badlist[++nb] = k; desc[k] = "missing" }
+                for (x = 1; x <= nb; x++) for (y = x + 1; y <= nb; y++) if (badlist[y] < badlist[x]) { t = badlist[x]; badlist[x] = badlist[y]; badlist[y] = t }
+                for (x = 1; x <= nb; x++) print badlist[x] " (" desc[badlist[x]] ")"
+            }' \
+            "$(cat "${SOURCE_DIR}/$1")" "$2" "$3" < "${ROOT_DIR}/$1" 2>/dev/null
+    )
+}
+
+note_hook_drift() { # $1 = config path relative to the project root
+    local layout="" regex="" drift="" fallback=""
+    case "$1" in
+        .agents/hooks.json)    layout=1; regex='(\.agy|\.gemini/antigravity-cli)/hooks/' ;;
+        .devin/hooks.v1.json)  layout=0; regex='\.devin/hooks/' ;;
+        .claude/settings.json) layout=2; regex='\.claude/hooks/' ;;
+        .codex/hooks.json)     layout=2; regex='\.codex/hooks/' ;;
+        .cursor/hooks.json)    layout=2; regex='\.cursor/hooks/' ;;
+        .dsh/hooks.json)       layout=2; regex='\.dsh/hooks/' ;;
+        .qwen/settings.json)   layout=2; regex='\.qwen/hooks/' ;;
+        *) return 0 ;;
+    esac
+    [[ -e "${ROOT_DIR}/$1" && -e "${SOURCE_DIR}/$1" ]] || return 0
+    if [[ "$1" == ".agents/hooks.json" ]] && grep -qF '.gemini/antigravity-cli/hooks/' "${ROOT_DIR}/$1" 2>/dev/null; then
+        log "NOTE: $1 was kept and still runs hooks from the old .gemini/antigravity-cli/hooks/ tree."
+        log "      Point its commands at ../.agy/hooks/ as upstream $1 does, then delete .gemini/antigravity-cli/."
+    fi
+    if ! drift="$(stage_hook_drift "$1" "${layout}" "${regex}")"; then
+        log "NOTE: $1 was kept but could not be parsed; its STAGE hook registrations were not validated."
+        log "      Compare it against upstream $1 by hand; keep your custom hooks."
+        fallback="$(missing_hooks "${ROOT_DIR}/$1")"
+        if [[ -n "${fallback}" ]]; then
+            log "NOTE: $1 was kept and does not register the STAGE ${fallback} hook."
+            log "      Merge the missing hook entry from upstream $1 to enable it."
         fi
-        note_resolver_rule "${cfg}"
-        note_codex_memory_group "${cfg}"
-        note_agy_hooks "${cfg}"
+        return 0
+    fi
+    [[ -n "${drift}" ]] || return 0
+    drift="${drift//$'\n'/, }"
+    log "NOTE: $1 was kept; outdated or missing STAGE hook registrations: ${drift}."
+    log "      Merge the affected STAGE entries from upstream $1; keep your custom hooks."
+}
+
+note_kept_config() { # $1 = config path relative to the project root
+    note_hook_drift "$1"
+    note_agy_hooks "$1"
+    note_resolver_rule "$1"
+    note_agy_skills "$1"
+    note_devin_imports "$1"
+    note_pi_settings "$1"
+}
+
+instruction_body() { # $1 = file path, $2 = agents|cursor
+    if [[ "$2" == "cursor" ]]; then
+        awk '
+            NR == 1 && $0 == "---" { fm = 1; next }
+            fm && $0 == "---" { fm = 0; skip = 1; next }
+            fm { next }
+            skip && /^[[:space:]]*$/ { next }
+            { skip = 0; print }
+        ' "$1"
+    else
+        awk '
+            NR == 1 && /^# / { skip = 1; next }
+            skip && /^[[:space:]]*$/ { next }
+            { skip = 0; print }
+        ' "$1"
+    fi
+}
+
+note_instruction_pair_drift() {
+    path_selected ".cursor/rules/agent-instructions.mdc" || return 0
+    [[ -f "${ROOT_DIR}/AGENTS.md" && -f "${ROOT_DIR}/.cursor/rules/agent-instructions.mdc" ]] || return 0
+    if ! diff -q <(instruction_body "${ROOT_DIR}/AGENTS.md" agents) \
+                 <(instruction_body "${ROOT_DIR}/.cursor/rules/agent-instructions.mdc" cursor) >/dev/null 2>&1; then
+        log "NOTE: AGENTS.md and .cursor/rules/agent-instructions.mdc have diverged from each other; keep their instruction bodies in sync."
+    fi
+}
+
+FOUND_RETIRED=()
+detect_retired_paths() {
+    local rel
+    FOUND_RETIRED=()
+    for rel in "${RETIRED_STAGE_PATHS[@]}"; do
+        [[ -e "${ROOT_DIR}/${rel}" || -L "${ROOT_DIR}/${rel}" ]] || continue
+        path_selected "${rel}" || continue
+        [[ ! -e "${SOURCE_DIR}/${rel}" && ! -L "${SOURCE_DIR}/${rel}" ]] || continue
+        FOUND_RETIRED+=("${rel}")
     done
-    # The two project configs register no hook, but a kept copy can miss what
-    # it exists for just as silently.
-    for cfg in .agents/skills.json .devin/config.json; do
-        path_selected "${cfg}" || continue
-        note_agy_skills "${cfg}"
-        note_devin_imports "${cfg}"
+}
+
+is_retired_match() { # $1 = relative path; true if covered by FOUND_RETIRED
+    local p="$1" r
+    for r in ${FOUND_RETIRED[@]+"${FOUND_RETIRED[@]}"}; do
+        if [[ "${p}" == "${r}" || "${p}" == "${r}/"* ]]; then
+            return 0
+        fi
     done
+    return 1
+}
+
+source_tree_differs() { # $@ = relative paths in SOURCE_DIR; returns 0 if any file is new or differs in ROOT_DIR
+    local p rel
+    for p in "$@"; do
+        [[ -e "${SOURCE_DIR}/${p}" ]] || continue
+        while IFS= read -r rel; do
+            if [[ ! -e "${ROOT_DIR}/${rel}" && ! -L "${ROOT_DIR}/${rel}" ]]; then
+                return 0
+            elif ! cmp -s "${SOURCE_DIR}/${rel}" "${ROOT_DIR}/${rel}"; then
+                return 0
+            fi
+        done < <(cd "${SOURCE_DIR}" && find -L "${p}" -type f)
+    done
+    return 1
+}
+
+emit_harness_post_notices() {
+    if [[ "${CODEX_HOOKS_CHANGED}" == true ]]; then
+        log "NOTE: Codex hooks were installed or updated (.codex/hooks*), and Codex runs a project hook only after you approve it."
+        log "      Run /hooks in the Codex CLI and approve them — re-approve whenever a hook changes."
+        log "      Until then model_id stays unrecorded in every report, with nothing to see."
+    fi
+    if [[ "${CODEX_PLUGINS_STATE}" == "new" ]]; then
+        log "NOTE: .codex/plugins/stage arrived."
+        log "      In Codex CLI, run 'codex plugin marketplace add .' then 'codex plugin add stage@stage', and start a new session."
+    elif [[ "${CODEX_PLUGINS_STATE}" == "changed" ]]; then
+        log "NOTE: .codex/plugins/stage changed."
+        log "      Codex runs the copy made at install: run 'codex plugin remove stage@stage' then 'codex plugin add stage@stage', and start a new session."
+    fi
+    if [[ "${KIMI_HOOKS_CHANGED}" == true ]]; then
+        log "NOTE: Kimi Code hooks were installed or updated (.kimi-code/hooks/)."
+        log "      Run 'bash .kimi-code/hooks/install.sh' to register or refresh STAGE's global hooks in ~/.kimi-code/config.toml."
+    fi
+    if [[ "${KIMI_PLUGINS_CHANGED}" == true ]]; then
+        log "NOTE: Kimi Code router plugin was installed or updated (.kimi-code/plugins/)."
+        log "      In Kimi Code, run '/plugins install ./.kimi-code/plugins/stage' and '/reload' (or '/new') to refresh /stage and /stage-auto."
+    fi
+    if [[ "${DSH_HOOKS_CHANGED}" == true ]]; then
+        log "NOTE: DSH hooks were installed or updated (.dsh/hooks/)."
+        log "      Run 'bash .dsh/hooks/install.sh' to register the hook bridge in \$DSH_HOME/cordis.patch.yml (and ensure @deepseek-ai/dsh-hooks-claude-code is in your profile)."
+    fi
+    if [[ "${DSH_COMMANDS_CHANGED}" == true ]]; then
+        log "NOTE: DSH command bundle was installed or updated (.dsh/commands/)."
+        log "      Reinstall into each DSH profile with 'dsh plugin --profile <name> add ./.dsh/commands/stage' and restart that profile."
+    fi
 }
 
 usage() {
     cat <<'EOF'
-Usage: bash execs/update.sh [ref] [--harnesses LIST] [--skill NAME] [--force]
-       bash execs/update.sh --diff [ref] [--harnesses LIST] [--skill NAME] [--force]
-       bash update.sh [ref] [--harnesses LIST] --adopt
+Usage: bash execs/update.sh [REF | --ref REF] [--harnesses LIST] [--skill NAME] [--force] [--prune-retired]
+       bash execs/update.sh --diff|--dry-run [REF | --ref REF] [--harnesses LIST] [--skill NAME] [--force] [--prune-retired]
+       bash update.sh [REF | --ref REF] [--harnesses LIST] --adopt
 
-Overwrites the STAGE-managed content — the shared agent instructions (AGENTS.md),
-the shared skill store plus six named harness skill trees (.agents, .claude,
-.cursor, .dsh, .kimi-code, .pi, .qwen), the Codex $stage / $stage-auto plugin,
-the Kimi, DSH, Antigravity and Devin /stage and /stage-auto entries, the shared
-JSON helpers under .agents/scripts, their hook, command, prompt, agent,
-extension, and Codex manifest paths, docs/mds/stage-workflow/, and every script
-under execs/ (run.sh, this script, and the four utilities in execs/scpts/:
-inputs.sh, import.sh, lint.sh, fmt.sh) — with files from upstream.
-The default ref is main; a branch or tag may be supplied instead. Local edits to
-selected managed paths are replaced, AGENTS.md included; the manuscript,
-evidence, notes, and the memory store under .stage/memory/ are never touched.
-Use --skill to update only the named skill across the shared root and selected
-harness trees (it leaves everything else, entrypoints and docs included, alone).
+Overwrite STAGE-managed content — AGENTS.md and .cursor/rules/agent-instructions.mdc,
+all skill trees, .agents/scripts/, router plugins/commands/prompts, session hook scripts,
+docs/mds/stage-workflow/, execs/run.sh, execs/scpts/{inputs,import,lint,fmt}.sh, and this
+script itself — with files from upstream. The manuscript, evidence under mates/, notes,
+tasks, cycles, and .stage/memory/ are never touched; extra/obsolete files under managed
+paths are kept and reported.
 
-No script under execs/ holds project configuration — everything an instance sets
-lives in .env, which is git-ignored and never synced — so all six are safe to
-replace. They are synced because they are called by name and by flag:
-run.sh --main, lint.sh --no-build and import.sh --diff from the skills, and
-fmt.sh --check from lint.sh. A repo that syncs a skill while keeping a script
-that predates the flag it passes gets a run that fails at that step.
-execs/update.sh syncs itself, so no repo strands on an update mechanism too old
-to fetch its successor: it is installed by rename, which leaves this running
-process on the old file and gives the next invocation the new one.
+The default ref is main; a branch, tag, or 7–40 hex commit SHA may be supplied (positionally
+or via --ref REF). Existing symlinks whose target already matches upstream bytes and mode are
+left intact without symlink-to-copy churn. When a non-diff update replaces this script, it
+replaces itself atomically and re-execs itself once (guarded by STAGE_UPDATE_REEXEC=1) so the
+updated path list takes effect in the same run.
 
-Harness configuration an instance may have edited — .cursorignore, the six hook
-registrations (.agents/hooks.json, .claude/settings.json, .codex/hooks.json,
-.cursor/hooks.json, .devin/hooks.v1.json, .qwen/settings.json), and the project
-configs .pi/settings.json, .agents/skills.json and .devin/config.json — plus
-.latexindent.yaml, .editorconfig, .vscode/settings.json, and latexmkrc, are
-installed when absent and otherwise kept, however far they have drifted from
-upstream; only --force overwrites them. A kept registration that does not name
-a hook is reported, since a hook nobody registers never fires.
+Hook registration configs (.agents/hooks.json, .claude/settings.json, .codex/hooks.json,
+.cursor/hooks.json, .devin/hooks.v1.json, .dsh/hooks.json, .qwen/settings.json) and project
+or LaTeX/editor configs (.pi/settings.json, .agents/skills.json, .devin/config.json,
+.cursorignore, latexmkrc, .latexindent.yaml, .editorconfig, .vscode/settings.json) are
+installed when missing, kept on ordinary updates (with structural JSON AST drift notes), and
+overwritten only when --force is passed. Use --skill to update only one named skill across
+the shared root and selected harness trees (plus .agents/scripts and execs/scpts/inputs.sh,
+leaving AGENTS.md, conventions, and kept configs untouched).
 
---harnesses limits the run to named harness trees, comma separated: agy, claude,
-codex, cursor, devin, dsh, kimi, pi or qwen — or all, which is the default, or
-none for the shared skeleton by itself. A tree left out is neither written nor
-deleted. Without the flag, the list comes from STAGE_HARNESSES (environment
-first, then .env), then defaults to all. Shared paths — .agents/skills,
-.agents/scripts, .agents/commands, the agent instructions, workflow
-documentation, and every script under execs/ — are updated for every selection.
-The generic router packages live under .codex/plugins, .dsh/commands,
-.kimi-code/plugins, .agy/skills and .devin/skills; each is updated only when its
-harness is selected. Codex's one discovery link under .agents/plugins follows
-the same selection.
+--harnesses limits the run to the named harness trees, comma separated: agy, claude, codex,
+cursor, devin, dsh, kimi, pi or qwen — or all (default), or none for the shared skeleton by
+itself. Without the flag the list comes from STAGE_HARNESSES (environment first, then .env).
+Shared paths — AGENTS.md, .agents/skills, .agents/scripts, .agents/commands,
+docs/mds/stage-workflow/, execs/run.sh, execs/scpts/{inputs,import,lint,fmt}.sh and this
+script — are updated whichever trees are selected.
 
---diff previews an update without changing anything: it lists upstream files
-that are new or differ from the local copies, harness configuration that
-differs but would be kept, and project-local files an update would keep. It
-exits 0 when everything already matches, 2 when an update would change files,
-and 1 on error — so a script can tell "an update is available" from "the check
-itself failed".
+--diff (alias --dry-run) previews an update without changing anything: exit 0 when everything
+matches, 2 when an update would change files, 1 on error.
 
---force updates the same paths with both refusals lifted: uncommitted changes
-under them are overwritten instead of stopping the command, and the harness
-configuration above is overwritten instead of kept. It widens nothing — the
-path list is unchanged, and a file upstream does not have is still left alone.
-Combined with --diff it previews that scope without changing anything.
+--prune-retired removes known retired STAGE artifacts absent from the target upstream ref.
+Without it, retired paths are reported without deleting them.
 
---adopt installs the STAGE skeleton into an already-started paper repo instead
-of updating this one. It runs against the current working directory, which
-must be a git repository root, and never overwrites a file that is already
-there: every existing path is kept and reported. Run /stage-proj-adopt
-afterwards to wire the paper up.
+--force overwrites uncommitted edits under synced paths and replaces kept hook/project/LaTeX
+configs. Local-only files upstream does not ship are still kept.
 
-The upstream repository is STAGE_REPOSITORY (environment first, then .env);
+--adopt installs the STAGE skeleton into an existing git repository root and never overwrites
+any existing file (including AGENTS.md and .gitignore); run /stage-proj-adopt afterwards.
+
+Upstream repository: STAGE_REPOSITORY (environment first, then .env);
 default https://github.com/wanghao9610/STAGE.git.
 
 Examples:
   bash execs/update.sh
   bash execs/update.sh TAG_OR_BRANCH
+  bash execs/update.sh --ref 0123456789abcdef
   bash execs/update.sh --diff
   bash execs/update.sh --force
+  bash execs/update.sh --prune-retired
   bash execs/update.sh --skill stage-sect-drafter
-  bash execs/update.sh TAG_OR_BRANCH --skill stage-sect-drafter
-  bash execs/update.sh --harnesses codex
   bash execs/update.sh --harnesses claude,pi --diff
 
   cd /path/to/my-paper
@@ -604,6 +773,19 @@ while (( $# > 0 )); do
         -h|--help)
             usage
             exit 0
+            ;;
+        --ref)
+            shift
+            (( $# > 0 )) || fail "--ref requires a branch, tag, or commit SHA."
+            [[ "${REF_SET}" == false ]] || fail "Only one ref may be supplied."
+            STAGE_REF="$1"
+            REF_SET=true
+            ;;
+        --ref=*)
+            [[ "${REF_SET}" == false ]] || fail "Only one ref may be supplied."
+            STAGE_REF="${1#*=}"
+            [[ -n "${STAGE_REF}" ]] || fail "--ref requires a branch, tag, or commit SHA."
+            REF_SET=true
             ;;
         --skill)
             shift
@@ -630,7 +812,7 @@ while (( $# > 0 )); do
         --adopt)
             ADOPT=true
             ;;
-        --diff)
+        --diff|--dry-run)
             DIFF=true
             ;;
         --force)
@@ -651,27 +833,117 @@ while (( $# > 0 )); do
     shift
 done
 
-# The target .env supplies both updater settings. --adopt targets the current
-# repository; every other mode targets the repository this script lives in.
+# The paper repo this run targets: --adopt installs into the current directory,
+# every other mode updates the repository this script lives in.
 ENV_DIR="${ROOT_DIR}"
 [[ "${ADOPT}" == false ]] || ENV_DIR="$(pwd -P)"
 
-env_value() { # $1 = key; last assignment in target .env, empty when absent
-    local key="$1" val
-    [[ -f "${ENV_DIR}/.env" ]] || return 0
-    # Indented and `export KEY=` assignments count, matching run.sh, lint.sh, and import.sh.
-    val="$(LC_ALL=C sed -n "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}${key}=//p" "${ENV_DIR}/.env" | tail -1)"
-    val="${val%$'\r'}"
-    if [[ ${#val} -ge 2 ]]; then
-        case "${val}" in
-            \"*\") val="${val#\"}"; val="${val%\"}" ;;
-            \'*\') val="${val#\'}"; val="${val%\'}" ;;
-        esac
+parse_env_literal() { # $1 = key, $2 = raw value; print a literal without evaluating shell code
+    local key="$1" raw="$2" value="" state=unquoted char next i
+    if [[ "${raw}" == "'"* ]]; then
+        state=single
+        raw="${raw:1}"
+    elif [[ "${raw}" == '"'* ]]; then
+        state=double
+        raw="${raw:1}"
     fi
-    printf '%s' "${val}"
+
+    for (( i = 0; i < ${#raw}; i++ )); do
+        char="${raw:i:1}"
+        case "${state}" in
+            single)
+                if [[ "${char}" == "'" ]]; then state=closed; else value+="${char}"; fi ;;
+            double)
+                case "${char}" in
+                    '"') state=closed ;;
+                    '$'|'`')
+                        fail "Invalid ${key} in ${ENV_DIR}/.env: shell expansion is unsupported; use single quotes for a literal value." ;;
+                    $'\\')
+                        (( ++i < ${#raw} )) || fail "Invalid ${key} in ${ENV_DIR}/.env: trailing backslash in a double-quoted value."
+                        next="${raw:i:1}"
+                        case "${next}" in
+                            '$'|'`'|'"'|$'\\') value+="${next}" ;;
+                            *) value+="\\${next}" ;;
+                        esac ;;
+                    $'\r'|$'\n')
+                        fail "Invalid ${key} in ${ENV_DIR}/.env: values must stay on one line." ;;
+                    *) value+="${char}" ;;
+                esac ;;
+            unquoted)
+                case "${char}" in
+                    '$'|'`')
+                        fail "Invalid ${key} in ${ENV_DIR}/.env: shell expansion is unsupported; use single quotes for a literal value." ;;
+                    '~')
+                        if [[ -z "${value}" || "${value}" == *: ]]; then
+                            fail "Invalid ${key} in ${ENV_DIR}/.env: unquoted tilde expansion is unsupported; quote or escape the literal value."
+                        fi
+                        value+="${char}" ;;
+                    ';'|'&'|'|'|'<'|'>'|'('|')')
+                        fail "Invalid ${key} in ${ENV_DIR}/.env: unquoted shell syntax is unsupported; quote or escape the literal value." ;;
+                    "'"|'"')
+                        fail "Invalid ${key} in ${ENV_DIR}/.env: quotes must enclose the whole value." ;;
+                    $'\\')
+                        (( ++i < ${#raw} )) || fail "Invalid ${key} in ${ENV_DIR}/.env: trailing backslash in an unquoted value."
+                        value+="${raw:i:1}" ;;
+                    ' '|$'\t') state=after ;;
+                    $'\r'|$'\n')
+                        fail "Invalid ${key} in ${ENV_DIR}/.env: values must stay on one line." ;;
+                    *) value+="${char}" ;;
+                esac ;;
+            closed)
+                case "${char}" in
+                    ' '|$'\t') state=after ;;
+                    *) fail "Invalid ${key} in ${ENV_DIR}/.env: unexpected text after the quoted value." ;;
+                esac ;;
+            after)
+                case "${char}" in
+                    ' '|$'\t') ;;
+                    '#') break ;;
+                    *) fail "Invalid ${key} in ${ENV_DIR}/.env: unexpected text after the literal value." ;;
+                esac ;;
+        esac
+    done
+    case "${state}" in
+        single|double)
+            fail "Invalid ${key} in ${ENV_DIR}/.env: unterminated ${state}-quoted value." ;;
+    esac
+    printf '%s' "${value}"
 }
 
-# Harness selection precedence: flag, environment, .env, then all.
+env_value() { # $1 = key; its last assignment in the target .env, empty when it has none
+    local key="$1" line="" current found=false first=true
+    local bom
+    bom="$(printf '\357\273\277')"
+    [[ -f "${ENV_DIR}/.env" ]] || return 0
+    while IFS= read -r current || [[ -n "${current}" ]]; do
+        current="${current%$'\r'}"
+        if [[ "${first}" == true ]]; then
+            first=false
+            current="${current#"${bom}"}"
+        fi
+        current="${current#"${current%%[![:space:]]*}"}"
+        case "${current}" in
+            export[[:space:]]*) current="${current#export}"; current="${current#"${current%%[![:space:]]*}"}" ;;
+        esac
+        if [[ "${current}" == "${key}="* ]]; then
+            line="${current#*=}"
+            found=true
+        fi
+    done < "${ENV_DIR}/.env"
+    [[ "${found}" == true ]] || return 0
+    parse_env_literal "${key}" "${line}"
+}
+
+# Reject malformed effective .env values before fetching or writing.
+if [[ -z "${HARNESSES_ARG}" && -z "${STAGE_HARNESSES:-}" ]]; then
+    env_value STAGE_HARNESSES >/dev/null
+fi
+if [[ -z "${STAGE_REPOSITORY:-}" ]]; then
+    env_value STAGE_REPOSITORY >/dev/null
+fi
+
+# Which harness trees this run covers: the flag first, then the environment, then .env,
+# then every one of them.
 HARNESSES_SPEC="${HARNESSES_ARG}"
 HARNESSES_SOURCE="--harnesses"
 if [[ -z "${HARNESSES_SPEC}" ]]; then
@@ -682,8 +954,7 @@ if [[ -z "${HARNESSES_SPEC}" ]]; then
     HARNESSES_SPEC="$(env_value STAGE_HARNESSES)"
     HARNESSES_SOURCE="STAGE_HARNESSES in .env"
 fi
-HARNESSES_SPEC="${HARNESSES_SPEC#"${HARNESSES_SPEC%%[![:space:]]*}"}"
-HARNESSES_SPEC="${HARNESSES_SPEC%"${HARNESSES_SPEC##*[![:space:]]}"}"
+HARNESSES_SPEC="$(trim_ws "${HARNESSES_SPEC}")"
 if [[ -z "${HARNESSES_SPEC}" ]]; then
     HARNESSES_SPEC="all"
     HARNESSES_SOURCE="the default"
@@ -708,6 +979,7 @@ elif [[ "${HARNESSES_SPEC}" != "none" ]]; then
         fail "${HARNESSES_SOURCE} names no harness. Use 'none' to cover the shared paths by themselves."
 fi
 
+# What a narrowed run leaves behind, said once here rather than path by path below.
 if (( ${#SELECTED_HARNESSES[@]} < ${#ALL_HARNESSES[@]} )); then
     untouched=()
     for harness in "${ALL_HARNESSES[@]}"; do
@@ -721,10 +993,9 @@ fi
 
 if [[ "${ADOPT}" == true ]]; then
     [[ -z "${SKILL_NAME}" ]] || fail "--adopt cannot be combined with --skill."
-    [[ "${DIFF}" == false ]] || fail "--adopt cannot be combined with --diff."
-    # Adopt's whole contract is that it never touches an existing file, which is
-    # the opposite of what --force asks for.
+    [[ "${DIFF}" == false ]] || fail "--adopt cannot be combined with --diff/--dry-run."
     [[ "${FORCE}" == false ]] || fail "--adopt cannot be combined with --force."
+    [[ "${PRUNE_RETIRED}" == false ]] || fail "--adopt cannot be combined with --prune-retired."
 
     ROOT_DIR="$(pwd -P)"
     git -C "${ROOT_DIR}" rev-parse --git-dir >/dev/null 2>&1 || \
@@ -734,39 +1005,30 @@ if [[ "${ADOPT}" == true ]]; then
 
     # Directories merged file by file, and single files, all copy-if-absent.
     ADOPT_TREES=(
-        # Shared roots first; they are installed for every harness selection.
         ".agents/skills"
-        "${CODEX_MANIFEST_ROOT}"
-        # The Codex-only $stage / $stage-auto plugin. Its .agents discovery entry is a
-        # single file in ADOPT_FILES, not a link over the whole directory.
-        ".codex/plugins"
-        # The JSON helpers every hook and skill script sources.
         ".agents/scripts"
-        # Kimi and DSH own package-based adapters for /stage and /stage-auto.
+        ".agents/commands"
+        ".codex/skills"
+        ".codex/plugins"
         ".dsh/commands"
         ".kimi-code/plugins"
-        # Antigravity's /stage and /stage-auto wrapper skills, which
-        # .agents/skills.json registers, and Devin's, discovered natively.
         ".agy/skills"
         ".devin/skills"
-        ".devin/rules"
         "${SKILL_ROOTS[@]:1}"
         "${HOOK_TREES[@]}"
         "${EXTENSION_TREES[@]}"
-        "${COMMAND_TREES[@]}"
-        "${AGENT_RULES_TREE}"
-        "${DOCS_TREE}"
+        ".claude/commands"
+        ".cursor/commands"
+        ".qwen/commands"
+        ".pi/prompts"
+        ".cursor/rules"
+        ".devin/rules"
+        "docs/mds/stage-workflow"
     )
     ADOPT_FILES=(
-        "${AGENT_DOCS[@]}"
+        "AGENTS.md"
         ".agents/plugins/marketplace.json"
-        "${HARNESS_FILES[@]}"
-        "${EXTENSION_FILES[@]}"
-        "${HOOK_FILES[@]}"
         ".pi/APPEND_SYSTEM.md"
-        # The memory store. It is the paper's own from here on; only the empty
-        # directory marker comes from upstream — the hooks build the index
-        # from the memory files themselves.
         ".stage/memory/.gitkeep"
         ".env.example"
         ".gitignore"
@@ -777,16 +1039,14 @@ if [[ "${ADOPT}" == true ]]; then
         "execs/scpts/lint.sh"
         "execs/scpts/fmt.sh"
         "manus/main.tex"
-        # The three template-layer files main.tex loads by path or by name: the
-        # preprint class, the authoring package, and the bibliography style its
-        # \bibliographystyle line names. A paper that already has any of them
-        # keeps its own, like every file here.
         "manus/stys/stage.cls"
         "manus/stys/stage.sty"
         "manus/stys/stage.bst"
         "mates/MANIFEST.md"
+        "${EXTENSION_FILES[@]}"
+        "${HOOK_FILES[@]}"
+        "${INSTALL_CONFIGS[@]}"
     )
-    # Layout directories the writing workflow expects to exist.
     ADOPT_DIRS=(
         "manus/secs"
         "manus/figs/srcs"
@@ -804,24 +1064,34 @@ if [[ "${ADOPT}" == true ]]; then
     ADOPT_TREES=("${FILTERED[@]}")
     filter_paths "${ADOPT_FILES[@]}"
     ADOPT_FILES=("${FILTERED[@]}")
+
+    SPARSE_PATHS=(docs/mds/stage-workflow execs .agents .codex/skills .stage/memory .vscode manus mates)
+    for harness in ${SELECTED_HARNESSES[@]+"${SELECTED_HARNESSES[@]}"}; do
+        read -ra harness_roots <<<"$(harness_dirs "${harness}")"
+        SPARSE_PATHS+=("${harness_roots[@]}")
+    done
 elif [[ -n "${SKILL_NAME}" ]]; then
+    [[ "${PRUNE_RETIRED}" == false ]] || fail "--prune-retired cannot be combined with --skill."
     [[ "${SKILL_NAME}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || \
         fail "Invalid skill name '${SKILL_NAME}'."
 
-    SYNC_PATHS=()
+    SYNC_PATHS=(".agents/scripts" "execs/scpts/inputs.sh")
     for root in "${SKILL_ROOTS[@]}"; do
         SYNC_PATHS+=("${root}/${SKILL_NAME}")
     done
-    SYNC_PATHS+=("${CODEX_MANIFEST_ROOT}/${SKILL_NAME}")
-    # Devin's user-only wrapper, present upstream only for a † skill.
+    SYNC_PATHS+=(".codex/skills/${SKILL_NAME}")
     SYNC_PATHS+=(".devin/skills/${SKILL_NAME}")
+    SYNC_PATHS+=(".pi/prompts/${SKILL_NAME}.md")
+    SYNC_PATHS+=("${PI_SKILL_RUNTIME_PATHS[@]}")
     filter_paths "${SYNC_PATHS[@]}"
-    SYNC_PATHS=(${FILTERED[@]+"${FILTERED[@]}"})
-    (( ${#SYNC_PATHS[@]} > 0 )) || \
-        fail "--skill has no tree to act on: ${HARNESSES_SOURCE} selects no harness."
-    # Every named tree may link to .agents, and .agents' openai.yaml links back
-    # to .codex, so both stores must be present while sparse paths are resolved.
-    SPARSE_PATHS=("${SYNC_PATHS[@]}" ".agents/skills/${SKILL_NAME}" ".codex/skills/${SKILL_NAME}")
+    SYNC_PATHS=("${FILTERED[@]}")
+
+    SPARSE_PATHS=()
+    for path in "${SYNC_PATHS[@]}"; do
+        case "${path}" in *.sh|*.md) path="${path%/*}" ;; esac
+        SPARSE_PATHS+=("${path}")
+    done
+    SPARSE_PATHS+=(".agents/skills/${SKILL_NAME}" ".codex/skills/${SKILL_NAME}")
 
     if [[ "${DIFF}" == true ]]; then
         log "Diffing skill: ${SKILL_NAME}"
@@ -829,73 +1099,59 @@ elif [[ -n "${SKILL_NAME}" ]]; then
         log "Updating skill: ${SKILL_NAME}"
     fi
 else
-    # SYNC_PATHS is what gets diffed, dirty-checked, archived, and extracted —
-    # directories and single files alike. SPARSE_PATHS is what the sparse
-    # checkout creates files, and it holds directories only: `sparse-checkout
-    # set` is cone-mode by default, where every argument is read as a directory,
-    # so naming a file there would match nothing. A file's parent directory goes
-    # in instead; fetching a few siblings we do not copy is cheaper than getting
-    # this subtly wrong.
     SYNC_PATHS=(
-        "${AGENT_DOCS[@]}"
-        "${AGENT_RULES_TREE}"
-        "${CODEX_MANIFEST_ROOT}"
-        # Codex's $stage / $stage-auto plugin stays private to its tree. Only the marketplace
-        # file is exposed through the exact .agents path the host discovers.
+        # Agent instructions (Q7: overwritten on ordinary update; mirrored to Cursor rule).
+        "AGENTS.md"
+        ".cursor/rules/agent-instructions.mdc"
+        # The shared root first: every run syncs it, whichever harnesses were named.
+        ".agents/skills"
+        ".agents/scripts"
+        ".agents/commands"
+        ".codex/skills"
         ".codex/plugins"
         ".agents/plugins/marketplace.json"
-        # The JSON helpers every hook and skill script sources.
-        ".agents/scripts"
-        # Kimi's /stage and /stage-auto plugin and DSH's command bundle stay private
-        # to their own trees and are installed into each host separately.
         ".dsh/commands"
         ".kimi-code/plugins"
-        # Antigravity's /stage and /stage-auto wrapper skills, registered by
-        # .agents/skills.json (HARNESS_FILES above). Devin's same two, beside one
-        # user-only wrapper per † skill that shadows the shared manifest of the
-        # same name so Devin never starts it unasked, plus its skill-roots rule.
         ".agy/skills"
         ".devin/skills"
+        ".cursor/rules/skill-roots.mdc"
         ".devin/rules"
-        "${SKILL_ROOTS[@]}"
-        "${HOOK_TREES[@]}"
+        ".pi/APPEND_SYSTEM.md"
+        ".claude/commands"
+        ".cursor/commands"
+        ".qwen/commands"
+        ".pi/prompts"
+        "${SKILL_ROOTS[@]:1}"
         "${EXTENSION_TREES[@]}"
         "${EXTENSION_FILES[@]}"
-        "${COMMAND_TREES[@]}"
+        "${HOOK_TREES[@]}"
         "${HOOK_FILES[@]}"
-        "${DOCS_TREE}"
-        "${SYNC_FILES[@]}"
+        "docs/mds/stage-workflow"
+        "execs/run.sh"
+        "execs/scpts/inputs.sh"
+        "execs/scpts/import.sh"
+        "execs/scpts/lint.sh"
+        "execs/scpts/fmt.sh"
+        "${SELF_PATH}"
     )
     filter_paths "${SYNC_PATHS[@]}"
     SYNC_PATHS=("${FILTERED[@]}")
-    SPARSE_PATHS=(
-        # Both stores are checkout dependencies even when Codex is not selected:
-        # shared files link between them, while SYNC_PATHS still decides what is
-        # installed into the target repository.
-        ".agents/skills"
-        ".agents/commands"
-        ".agents/plugins"
-        ".agents/scripts"
-        ".codex/skills"
-        "${DOCS_TREE}"
-        ".vscode"
-        "execs"
-    )
+
+    SPARSE_PATHS=(docs/mds/stage-workflow execs .agents .codex/skills .vscode)
     for harness in ${SELECTED_HARNESSES[@]+"${SELECTED_HARNESSES[@]}"}; do
         read -ra harness_roots <<<"$(harness_dirs "${harness}")"
         SPARSE_PATHS+=("${harness_roots[@]}")
     done
 fi
 
-# Without --adopt this script rewrites the project it lives in, derived from
-# its own location. A copy run from somewhere else would target that other
-# tree.
+# Without --adopt this script rewrites the project it lives in, derived from its
+# own location. A copy run from somewhere else would target that other tree.
 if [[ "${ADOPT}" == false ]]; then
     [[ -f "${ROOT_DIR}/execs/run.sh" ]] || \
         fail "${ROOT_DIR} is not a STAGE project (no execs/run.sh). This script updates the project it lives in: copy it to <paper>/execs/update.sh and run it there, or pass --adopt to install STAGE into the current directory."
 fi
 
-# Upstream resolution: environment wins, then the target .env, then the public default.
+# Upstream resolution: environment wins, then .env, then the public default.
 if [[ -z "${STAGE_REPOSITORY:-}" ]]; then
     STAGE_REPOSITORY="$(env_value STAGE_REPOSITORY)"
 fi
@@ -905,8 +1161,6 @@ command -v git >/dev/null 2>&1 || fail "git is required."
 command -v tar >/dev/null 2>&1 || fail "tar is required."
 
 TEMP_DIR="$(mktemp -d)"
-# SELF_TMP holds the incoming copy of this script between `cp` and the `mv`
-# that puts it in place; a run that dies in that window leaves no debris.
 SELF_TMP=""
 cleanup() {
     rm -rf -- "${TEMP_DIR}"
@@ -919,46 +1173,55 @@ ARCHIVE_FILE="${TEMP_DIR}/stage-content.tar"
 
 log "Fetching ${STAGE_REF} from ${STAGE_REPOSITORY}"
 
-# Preserve the template's shared skill links even on hosts whose global Git
-# configuration disables symlink checkout.
-CLONE_ARGS=(-c core.symlinks=true --quiet --depth 1 --branch "${STAGE_REF}" --single-branch)
-if [[ "${ADOPT}" == false ]]; then
-    CLONE_ARGS+=(--filter=blob:none --sparse)
-fi
-
-git clone \
-    "${CLONE_ARGS[@]}" \
-    "${STAGE_REPOSITORY}" \
-    "${SOURCE_DIR}" || fail "Unable to fetch ref '${STAGE_REF}' from ${STAGE_REPOSITORY}. Check the ref exists (a branch or tag, not a commit SHA), that the network is reachable, and that git is 2.25 or newer — currently $(git --version 2>/dev/null || echo 'unknown')."
-
-if [[ "${ADOPT}" == false ]]; then
-    # SPARSE_PATHS is directories only (see above); the existence check below
-    # then runs over SYNC_PATHS, which is the exact list the tar copies — so a
-    # file that the sparse checkout failed to create stops the run here
-    # instead of being silently skipped.
+# Fetch a branch, tag, or 7–40 hex commit SHA with core.symlinks=true so shared
+# skill symlinks always check out as real symlinks even on Windows configs.
+fetch_upstream() {
+    if [[ "${STAGE_REF}" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+        git -c core.symlinks=true init -q "${SOURCE_DIR}"
+        git -C "${SOURCE_DIR}" remote add origin "${STAGE_REPOSITORY}"
+        git -C "${SOURCE_DIR}" config core.sparseCheckout true
+        git -C "${SOURCE_DIR}" sparse-checkout init --cone
+        git -C "${SOURCE_DIR}" sparse-checkout set "${SPARSE_PATHS[@]}"
+        if ! git -C "${SOURCE_DIR}" -c core.symlinks=true fetch --quiet --depth 1 origin "${STAGE_REF}" 2>/dev/null; then
+            git -C "${SOURCE_DIR}" -c core.symlinks=true fetch --quiet origin || return 1
+        fi
+        git -C "${SOURCE_DIR}" -c core.symlinks=true checkout --quiet --detach "${STAGE_REF}" || return 1
+        return 0
+    fi
+    local clone_args=(-c core.symlinks=true --quiet --depth 1 --branch "${STAGE_REF}" --single-branch --filter=blob:none --sparse)
+    git clone "${clone_args[@]}" "${STAGE_REPOSITORY}" "${SOURCE_DIR}" || return 1
     git -C "${SOURCE_DIR}" sparse-checkout set "${SPARSE_PATHS[@]}"
+}
 
-    # SYNCED is SYNC_PATHS minus what the fetched ref does not carry, and it is
-    # what everything below diffs, dirty-checks, and extracts. What may be
-    # absent is is_optional_path()'s list and nothing else; anything else
-    # missing is a broken ref and still fatal.
+fetch_upstream || fail "Unable to fetch ref '${STAGE_REF}' from ${STAGE_REPOSITORY}. Check that the branch, tag, or commit SHA exists, that the network is reachable, and that git is 2.25 or newer — currently $(git --version 2>/dev/null || echo 'unknown')."
+
+if [[ "${ADOPT}" == false ]]; then
     SYNCED=()
     for path in "${SYNC_PATHS[@]}"; do
         if [[ -e "${SOURCE_DIR}/${path}" ]]; then
             SYNCED+=("${path}")
         elif is_optional_path "${path}"; then
+            [[ "${path}" == .devin/skills/* ]] || \
             log "Skipping ${path}: not present in ref '${STAGE_REF}'."
         else
             fail "Upstream ref is missing ${path}."
         fi
     done
 
+    # -h stores what each symlink points at instead of the link itself, so a
+    # file the trees share arrives in the project as a real file when copied.
+    # --hard-dereference avoids EPERM on GNU tar hard-link deduplication.
+    TAR_CREATE_ARGS=(-ch)
+    TAR_HELP="$(tar --help 2>/dev/null || true)"
+    case "${TAR_HELP}" in
+        *--hard-dereference*) TAR_CREATE_ARGS+=(--hard-dereference) ;;
+    esac
+
     if [[ "${DIFF}" == true ]]; then
         changed=0
         added=0
         kept=0
 
-        # Upstream files that an update would overwrite or add.
         while IFS= read -r rel; do
             if [[ ! -e "${ROOT_DIR}/${rel}" && ! -L "${ROOT_DIR}/${rel}" ]]; then
                 printf '  new      %s\n' "${rel}"
@@ -967,48 +1230,40 @@ if [[ "${ADOPT}" == false ]]; then
                 printf '  differs  %s\n' "${rel}"
                 changed=$(( changed + 1 ))
             fi
-        done < <(cd "${SOURCE_DIR}" && find -L "${SYNCED[@]}" -type f | sort)
+        done < <(cd "${SOURCE_DIR}" && find -L "${SYNCED[@]}" -type f | LC_ALL=C sort -u)
 
-        # Project-local files under the same paths; an update keeps them.
         while IFS= read -r rel; do
             if [[ ! -e "${SOURCE_DIR}/${rel}" ]]; then
                 printf '  extra    %s (not in upstream ref; update keeps it)\n' "${rel}"
                 kept=$(( kept + 1 ))
             fi
-        done < <(cd "${ROOT_DIR}" && find -L "${SYNCED[@]}" -type f 2>/dev/null | sort)
+        done < <(cd "${ROOT_DIR}" && find -L "${SYNCED[@]}" -type f 2>/dev/null | LC_ALL=C sort -u)
 
-        # Harness configuration: installed when missing, kept when it differs —
-        # unless --force, which puts it back in the overwrite set. A skill-only
-        # update never reaches it at all.
+        # Hook registration and project/LaTeX configs: installed when missing, kept unless --force.
         if [[ -z "${SKILL_NAME}" ]]; then
-            while IFS= read -r rel; do
-                if [[ ! -e "${ROOT_DIR}/${rel}" && ! -L "${ROOT_DIR}/${rel}" ]]; then
-                    printf '  new      %s (harness config)\n' "${rel}"
+            for cfg in "${INSTALL_CONFIGS[@]}"; do
+                path_selected "${cfg}" || continue
+                [[ -e "${SOURCE_DIR}/${cfg}" ]] || continue
+                if [[ ! -e "${ROOT_DIR}/${cfg}" && ! -L "${ROOT_DIR}/${cfg}" ]]; then
+                    printf '  new      %s (%s)\n' "${cfg}" "$(config_kind "${cfg}")"
                     added=$(( added + 1 ))
-                elif ! cmp -s "${SOURCE_DIR}/${rel}" "${ROOT_DIR}/${rel}"; then
+                elif ! cmp -s "${SOURCE_DIR}/${cfg}" "${ROOT_DIR}/${cfg}"; then
                     if [[ "${FORCE}" == true ]]; then
-                        printf '  differs  %s (harness config; --force overwrites it)\n' "${rel}"
+                        printf '  differs  %s (%s; --force overwrites it)\n' "${cfg}" "$(config_kind "${cfg}")"
                         changed=$(( changed + 1 ))
                     else
-                        printf '  config   %s (differs from upstream; update never overwrites it)\n' "${rel}"
-                        note_resolver_rule "${rel}"
-                        note_codex_memory_group "${rel}"
-                        note_agy_hooks "${rel}"
-                        note_agy_skills "${rel}"
-                        note_devin_imports "${rel}"
+                        printf '  config   %s (differs from upstream; update never overwrites it)\n' "${cfg}"
+                        note_kept_config "${cfg}"
                     fi
                 fi
-            done < <(harness_rels)
-        fi
-
-        if [[ -z "${SKILL_NAME}" ]]; then
+            done
             detect_retired_paths
             for rel in ${FOUND_RETIRED[@]+"${FOUND_RETIRED[@]}"}; do
                 if [[ "${PRUNE_RETIRED}" == true ]]; then
-                    printf '  retired  %s (--prune-retired removes it)\n' "${rel}"
+                    printf '  retired  %s (retired STAGE artifact; --prune-retired removes it)\n' "${rel}"
                     changed=$(( changed + 1 ))
                 else
-                    printf '  retired  %s (retired STAGE artifact; pass --prune-retired to remove)\n' "${rel}"
+                    printf '  retired  %s (retired STAGE artifact; remove manually or re-run with --prune-retired)\n' "${rel}"
                 fi
             done
         fi
@@ -1017,40 +1272,29 @@ if [[ "${ADOPT}" == false ]]; then
             hint="bash execs/update.sh"
             [[ "${REF_SET}" == false ]] || hint="${hint} ${STAGE_REF}"
             [[ -z "${SKILL_NAME}" ]] || hint="${hint} --skill ${SKILL_NAME}"
-            # An .env/environment selection is already reproduced by the plain
-            # command; only a one-run flag needs carrying into the hint.
             [[ -z "${HARNESSES_ARG}" ]] || hint="${hint} --harnesses ${HARNESSES_ARG}"
             [[ "${FORCE}" == false ]] || hint="${hint} --force"
+            [[ "${PRUNE_RETIRED}" == false ]] || hint="${hint} --prune-retired"
             log "${changed} differ, ${added} new upstream, ${kept} extra local."
             log "'differs' is direction-blind: it includes files you edited yourself."
             log "Run '${hint}' to apply the upstream versions."
-            # 2, not 1: fail() uses 1 for every hard error, so a caller could not
-            # distinguish "an update is available" from "the check itself broke".
             exit 2
         fi
         log "Everything STAGE manages matches upstream ref '${STAGE_REF}'. Nothing to update."
         exit 0
     fi
 
-    # The extract below overwrites in place and cannot be rolled back. Git is
-    # the only safety net, so refuse to run when it would not hold:
-    # uncommitted edits under a synced path would be destroyed with no copy
-    # anywhere.
+    # Refuse to overwrite uncommitted local edits under synced paths (or kept
+    # configs under --force) unless --force is supplied.
     if git -C "${ROOT_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
-        # --force also overwrites the harness configuration, so it belongs in
-        # what gets reported as about to be lost.
         DIRTY_PATHS=("${SYNCED[@]}")
         if [[ "${FORCE}" == true && -z "${SKILL_NAME}" ]]; then
-            filter_paths "${HARNESS_FILES[@]}"
+            filter_paths "${INSTALL_CONFIGS[@]}"
             DIRTY_PATHS+=(${FILTERED[@]+"${FILTERED[@]}"})
         fi
-        # Only what the extract would actually destroy: a path upstream has, whose
-        # content differs from upstream's. An untracked file of the project's own
-        # is never written, so it does not stop the update.
         DIRTY=""
         while IFS= read -r -d '' entry; do
             dirty_status="${entry:0:2}"; dirty_path="${entry:3}"
-            # A rename or copy carries its source path as the next field.
             case "${dirty_status}" in R*|C*) IFS= read -r -d '' _ || true ;; esac
             [[ -e "${SOURCE_DIR}/${dirty_path}" || -L "${SOURCE_DIR}/${dirty_path}" ]] || continue
             [[ -f "${ROOT_DIR}/${dirty_path}" ]] && cmp -s "${SOURCE_DIR}/${dirty_path}" "${ROOT_DIR}/${dirty_path}" && continue
@@ -1066,81 +1310,162 @@ if [[ "${ADOPT}" == false ]]; then
             fi
         fi
     else
-        log "NOTE: not a git repository, so an update cannot be undone. Back up the STAGE-managed trees first if you have local edits."
+        log "NOTE: not a git repository, so an update cannot be undone. Back up the STAGE-managed paths first if you have local edits."
     fi
 
-    # Everything but this script goes through the tar, which extracts in place.
-    # This script is the one file that must not be written in place while it is
-    # running, so it is filtered out here and renamed into position below.
+    # Self-update atomically first and re-exec once (STAGE_UPDATE_REEXEC=1) so any
+    # newly added upstream paths take effect in the same run.
     TAR_PATHS=()
+    SELF_SYNCED=false
     for path in "${SYNCED[@]}"; do
         if [[ "${path}" == "${SELF_PATH}" ]]; then
-            continue
+            SELF_SYNCED=true
         elif [[ "${path}" == ".agents/plugins/marketplace.json" ]]; then
-            # tar -h intentionally dereferences shared skill links, but this
-            # link must remain the one narrow .agents discovery entry.
+            # Keep the narrow symlink rather than dereferencing via tar -h.
             continue
         else
             TAR_PATHS+=("${path}")
         fi
     done
 
-    if (( ${#TAR_PATHS[@]} > 0 )); then
-        # Follow links so installed harness trees are self-contained. GNU tar may
-        # otherwise encode repeated targets as hard links, which some filesystems
-        # reject; bsdtar already stores full copies and has no such option.
-        TAR_CREATE_ARGS=(-ch)
-        if tar --help 2>/dev/null | grep -q -- --hard-dereference; then
-            TAR_CREATE_ARGS+=(--hard-dereference)
+    SELF_REPLACED=false
+    if [[ "${SELF_SYNCED}" == true ]] && \
+       ! cmp -s "${SOURCE_DIR}/${SELF_PATH}" "${ROOT_DIR}/${SELF_PATH}"; then
+        SELF_TMP="${ROOT_DIR}/${SELF_PATH}.new.$$"
+        cp -p "${SOURCE_DIR}/${SELF_PATH}" "${SELF_TMP}"
+        mv -f "${SELF_TMP}" "${ROOT_DIR}/${SELF_PATH}"
+        SELF_TMP=""
+        SELF_REPLACED=true
+        if [[ "${STAGE_UPDATE_REEXEC:-0}" != "1" ]]; then
+            log "${SELF_PATH} updated from upstream; re-running once with the new updater."
+            rm -rf -- "${TEMP_DIR}"
+            trap - EXIT
+            exec env STAGE_UPDATE_REEXEC=1 "${BASH:-bash}" "${ROOT_DIR}/${SELF_PATH}" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
         fi
-        tar -C "${SOURCE_DIR}" "${TAR_CREATE_ARGS[@]}" -f "${ARCHIVE_FILE}" "${TAR_PATHS[@]}"
-        tar -C "${ROOT_DIR}" -xf "${ARCHIVE_FILE}"
     fi
+
+    if [[ -z "${SKILL_NAME}" ]]; then
+        if is_selected codex; then
+            if source_tree_differs ".codex/hooks"; then
+                CODEX_HOOKS_CHANGED=true
+            fi
+            if [[ -d "${SOURCE_DIR}/.codex/plugins/stage" ]]; then
+                if [[ ! -d "${ROOT_DIR}/.codex/plugins/stage" ]]; then
+                    CODEX_PLUGINS_STATE="new"
+                elif source_tree_differs ".codex/plugins/stage"; then
+                    CODEX_PLUGINS_STATE="changed"
+                fi
+            fi
+        fi
+        if is_selected kimi; then
+            if source_tree_differs ".kimi-code/hooks" ".kimi-code/hooks.example.toml"; then
+                KIMI_HOOKS_CHANGED=true
+            fi
+            if source_tree_differs ".kimi-code/plugins"; then
+                KIMI_PLUGINS_CHANGED=true
+            fi
+        fi
+        if is_selected dsh; then
+            if source_tree_differs ".dsh/hooks" ".dsh/cordis.patch.yml"; then
+                DSH_HOOKS_CHANGED=true
+            fi
+            if source_tree_differs ".dsh/commands"; then
+                DSH_COMMANDS_CHANGED=true
+            fi
+        fi
+    fi
+
+    # Staged delta extraction with zero symlink-to-copy churn:
+    #   Pass 0: .codex/skills (target of .agents/skills/*/agents/openai.yaml symlinks)
+    #   Pass 1: shared paths (.agents/*, AGENTS.md, docs/*, execs/*)
+    #   Pass 2: remaining harness trees
+    # Any existing symlink whose resolved bytes and executable bit already match
+    # upstream is skipped untouched; a differing symlink is unlinked first so tar
+    # never writes through a stale link.
+    files_match() {
+        local src="$1" dst="$2"
+        [[ -f "${dst}" ]] || return 1
+        cmp -s "${src}" "${dst}" || return 1
+        if [[ -x "${src}" ]]; then
+            [[ -x "${dst}" ]] || return 1
+        else
+            [[ ! -x "${dst}" ]] || return 1
+        fi
+        return 0
+    }
+
+    extract_changed_list() {
+        local list_file="$1" rel
+        [[ -s "${list_file}" ]] || return 0
+        while IFS= read -r rel; do
+            [[ -n "${rel}" ]] || continue
+            if [[ -L "${ROOT_DIR}/${rel}" ]]; then
+                rm -f -- "${ROOT_DIR}/${rel}"
+            fi
+        done < "${list_file}"
+        COPYFILE_DISABLE=1 tar -C "${SOURCE_DIR}" "${TAR_CREATE_ARGS[@]}" -f "${ARCHIVE_FILE}" -T "${list_file}"
+        COPYFILE_DISABLE=1 tar -C "${ROOT_DIR}" -xf "${ARCHIVE_FILE}"
+        rm -f -- "${ARCHIVE_FILE}"
+    }
+
+    sync_path_stage() {
+        local list_file="$1" rel
+        shift
+        (( $# > 0 )) || return 0
+        : > "${list_file}"
+        while IFS= read -r rel; do
+            [[ -n "${rel}" ]] || continue
+            files_match "${SOURCE_DIR}/${rel}" "${ROOT_DIR}/${rel}" || printf '%s\n' "${rel}" >> "${list_file}"
+        done < <(cd "${SOURCE_DIR}" && find -L "$@" -type f | LC_ALL=C sort -u)
+        extract_changed_list "${list_file}"
+    }
+
+    CODEX_SKILL_PATHS=()
+    SHARED_TAR_PATHS=()
+    OTHER_TAR_PATHS=()
+    for path in ${TAR_PATHS[@]+"${TAR_PATHS[@]}"}; do
+        case "${path}" in
+            .codex/skills|.codex/skills/*) CODEX_SKILL_PATHS+=("${path}") ;;
+            .agents/*|AGENTS.md|docs/*|execs/*) SHARED_TAR_PATHS+=("${path}") ;;
+            *) OTHER_TAR_PATHS+=("${path}") ;;
+        esac
+    done
+
+    sync_path_stage "${TEMP_DIR}/codex-skills.list" ${CODEX_SKILL_PATHS[@]+"${CODEX_SKILL_PATHS[@]}"}
+    sync_path_stage "${TEMP_DIR}/shared.list" ${SHARED_TAR_PATHS[@]+"${SHARED_TAR_PATHS[@]}"}
+    sync_path_stage "${TEMP_DIR}/other.list" ${OTHER_TAR_PATHS[@]+"${OTHER_TAR_PATHS[@]}"}
 
     if [[ -z "${SKILL_NAME}" ]] && is_selected codex; then
         link_codex_marketplace
     fi
 
-    # Self-update by rename. `mv` within the same directory is rename(2): the
-    # directory entry swings to the new file while the running bash keeps the
-    # old inode open and reads it to the end. `cp` over the target would
-    # truncate and rewrite the bytes this process is still parsing.
-    if [[ -z "${SKILL_NAME}" ]] && [[ -f "${SOURCE_DIR}/${SELF_PATH}" ]] && \
-       ! cmp -s "${SOURCE_DIR}/${SELF_PATH}" "${ROOT_DIR}/${SELF_PATH}"; then
-        SELF_TMP="${ROOT_DIR}/${SELF_PATH}.incoming.$$"
-        cp -p "${SOURCE_DIR}/${SELF_PATH}" "${SELF_TMP}"
-        mv -f "${SELF_TMP}" "${ROOT_DIR}/${SELF_PATH}"
-        SELF_TMP=""
-        log "Replaced ${SELF_PATH} with upstream's copy."
-        log "      This run finishes on the old code; run it once more to receive any path the new updater adds."
-    fi
-
     if [[ -z "${SKILL_NAME}" ]]; then
-        harness_kept=0
-        while IFS= read -r rel; do
-            if [[ ! -e "${ROOT_DIR}/${rel}" && ! -L "${ROOT_DIR}/${rel}" ]]; then
-                mkdir -p "$(dirname -- "${ROOT_DIR}/${rel}")"
-                cp -p "${SOURCE_DIR}/${rel}" "${ROOT_DIR}/${rel}"
-                log "Installed ${rel} (harness config, was missing)"
-            elif cmp -s "${SOURCE_DIR}/${rel}" "${ROOT_DIR}/${rel}"; then
-                continue
+        for cfg in "${INSTALL_CONFIGS[@]}"; do
+            path_selected "${cfg}" || continue
+            [[ -e "${SOURCE_DIR}/${cfg}" ]] || continue
+            if [[ ! -e "${ROOT_DIR}/${cfg}" && ! -L "${ROOT_DIR}/${cfg}" ]]; then
+                mkdir -p "$(dirname -- "${ROOT_DIR}/${cfg}")"
+                cp -p "${SOURCE_DIR}/${cfg}" "${ROOT_DIR}/${cfg}"
+                log "Installed ${cfg} ($(config_kind "${cfg}"))"
+                [[ "${cfg}" != ".codex/hooks.json" ]] || CODEX_HOOKS_CHANGED=true
+                [[ "${cfg}" != ".dsh/hooks.json" ]] || DSH_HOOKS_CHANGED=true
             elif [[ "${FORCE}" == true ]]; then
-                cp -p "${SOURCE_DIR}/${rel}" "${ROOT_DIR}/${rel}"
-                log "Overwrote ${rel} (harness config; --force), including any edits you made to it."
-            else
-                harness_kept=$(( harness_kept + 1 ))
+                if ! cmp -s "${SOURCE_DIR}/${cfg}" "${ROOT_DIR}/${cfg}"; then
+                    [[ "${cfg}" != ".codex/hooks.json" ]] || CODEX_HOOKS_CHANGED=true
+                    [[ "${cfg}" != ".dsh/hooks.json" ]] || DSH_HOOKS_CHANGED=true
+                fi
+                cp -p "${SOURCE_DIR}/${cfg}" "${ROOT_DIR}/${cfg}"
+                log "Overwrote ${cfg} ($(config_kind "${cfg}"); --force), including any settings you added to it."
+            elif ! cmp -s "${SOURCE_DIR}/${cfg}" "${ROOT_DIR}/${cfg}"; then
+                note_kept_config "${cfg}"
             fi
-        done < <(harness_rels)
+        done
 
-        if (( harness_kept > 0 )); then
-            log "NOTE: ${harness_kept} harness config file(s) differ from upstream and were kept."
-            log "      See which with 'bash execs/update.sh --diff'; take upstream's with --force."
-        fi
         detect_retired_paths
         if (( ${#FOUND_RETIRED[@]} > 0 )); then
             if [[ "${PRUNE_RETIRED}" == true ]]; then
                 for rel in "${FOUND_RETIRED[@]}"; do
-                    rm -rf -- "${ROOT_DIR:?}/${rel}"
+                    rm -rf -- "${ROOT_DIR:?}/${rel:?}"
                     log "Removed retired STAGE path: ${rel}"
                 done
             else
@@ -1148,15 +1473,36 @@ if [[ "${ADOPT}" == false ]]; then
                 log "      Remove them manually or re-run with 'bash execs/update.sh --prune-retired'."
             fi
         fi
-        report_unregistered_hooks
+    fi
+
+    # Report extra/obsolete local files under managed trees (never deleted automatically;
+    # retired paths already reported/pruned above are excluded to avoid duplicate noise).
+    EXTRA_LOCAL=()
+    while IFS= read -r rel; do
+        [[ -n "${rel}" ]] || continue
+        if [[ ! -e "${SOURCE_DIR}/${rel}" ]]; then
+            is_retired_match "${rel}" && continue
+            EXTRA_LOCAL+=("${rel}")
+        fi
+    done < <(cd "${ROOT_DIR}" && find -L "${SYNCED[@]}" -type f 2>/dev/null | LC_ALL=C sort -u)
+    if (( ${#EXTRA_LOCAL[@]} > 0 )); then
+        log "NOTE: ${#EXTRA_LOCAL[@]} extra/obsolete file(s) under STAGE-managed paths are not in upstream ref '${STAGE_REF}' (kept; remove manually if obsolete):"
+        for rel in "${EXTRA_LOCAL[@]}"; do
+            log "      ${rel}"
+        done
     fi
 
     log "Updated: ${SYNCED[*]}"
+    emit_harness_post_notices
+    if [[ "${SELF_REPLACED}" == true ]]; then
+        log "NOTE: ${SELF_PATH} itself changed again during the re-run."
+        log "      Run it once more if upstream moved during this update."
+    fi
     log "Review the changes with git status and git diff before committing them."
     exit 0
 fi
 
-# --adopt: install into an existing paper repo, never overwriting anything.
+# --adopt: install into an existing paper repo, never overwriting what is already there.
 installed=0
 skipped=0
 
@@ -1185,6 +1531,14 @@ install_file() {
     cp -p "${src}" "${dst}"
     printf '  added   %s\n' "${rel}"
     installed=$(( installed + 1 ))
+    case "${rel}" in
+        .codex/hooks/*|.codex/hooks.json) CODEX_HOOKS_CHANGED=true ;;
+        .codex/plugins/stage/*) CODEX_PLUGINS_STATE="new" ;;
+        .kimi-code/hooks/*|.kimi-code/hooks.example.toml) KIMI_HOOKS_CHANGED=true ;;
+        .kimi-code/plugins/*) KIMI_PLUGINS_CHANGED=true ;;
+        .dsh/hooks/*|.dsh/hooks.json|.dsh/cordis.patch.yml) DSH_HOOKS_CHANGED=true ;;
+        .dsh/commands/*) DSH_COMMANDS_CHANGED=true ;;
+    esac
 }
 
 for tree in "${ADOPT_TREES[@]}"; do
@@ -1197,7 +1551,7 @@ for tree in "${ADOPT_TREES[@]}"; do
     fi
     while IFS= read -r rel; do
         install_file "${rel}"
-    done < <(cd "${SOURCE_DIR}" && find -L "${tree}" -type f | sort)
+    done < <(cd "${SOURCE_DIR}" && find -L "${tree}" -type f | LC_ALL=C sort)
 done
 
 for file in "${ADOPT_FILES[@]}"; do
@@ -1220,35 +1574,58 @@ if (( skipped > 0 )); then
     log "Nothing that was already there was modified. Review the kept lines above."
 fi
 
-# Two kept files have consequences worth naming instead of leaving to
-# discovery.
+# Kept instruction and ignore files have consequences worth naming rather than leaving for the user to discover.
 if [[ -e "${ROOT_DIR}/AGENTS.md" ]] && \
    ! cmp -s "${SOURCE_DIR}/AGENTS.md" "${ROOT_DIR}/AGENTS.md"; then
     log "NOTE: your AGENTS.md was kept, so STAGE's writing conventions are not in it."
     log "      Compare against ${STAGE_REPOSITORY} AGENTS.md and merge what you want."
     log "      Adopt keeps it, but a later 'bash execs/update.sh' overwrites it."
 fi
-if [[ -e "${ROOT_DIR}/.gitignore" ]]; then
-    # Checked per path, and tolerant of the glob forms a rule may take. One
-    # combined grep would let a .gitignore naming only wkdrs/ silence the
-    # warning about the machine-local memory store too.
+if path_selected ".cursor/rules/agent-instructions.mdc" && \
+   [[ -e "${ROOT_DIR}/.cursor/rules/agent-instructions.mdc" && -e "${SOURCE_DIR}/.cursor/rules/agent-instructions.mdc" ]] && \
+   ! cmp -s "${SOURCE_DIR}/.cursor/rules/agent-instructions.mdc" "${ROOT_DIR}/.cursor/rules/agent-instructions.mdc"; then
+    log "NOTE: your .cursor/rules/agent-instructions.mdc was kept and differs from upstream."
+    log "      Compare against upstream .cursor/rules/agent-instructions.mdc and merge what you want."
+    log "      Adopt keeps it, but a later 'bash execs/update.sh' overwrites it."
+fi
+note_instruction_pair_drift
+
+# Real git check-ignore probe using an isolated temporary bare repo (ignores
+# global ~/.gitignore and .git/info/exclude so only this paper repo's .gitignore rules apply).
+if [[ -e "${ROOT_DIR}/.gitignore" ]] && \
+   ! cmp -s "${SOURCE_DIR}/.gitignore" "${ROOT_DIR}/.gitignore"; then
+    git init -q --bare --template= "${TEMP_DIR}/ignore-probe.git"
+    kept_rules_ignore() {
+        GIT_DIR="${TEMP_DIR}/ignore-probe.git" GIT_WORK_TREE="${ROOT_DIR}" \
+            git -C "${ROOT_DIR}" -c core.excludesFile=/dev/null check-ignore -q --no-index -- "$1"
+    }
     unignored=()
-    for tree in "wkdrs" "\.stage/memory/local"; do
-        grep -qE "^/?${tree}(/|/\*|/\*\*)?$" "${ROOT_DIR}/.gitignore" 2>/dev/null || \
-            unignored+=("${tree//\\/}/")
+    kept_rules_ignore ".env" || unignored+=(".env")
+    gitignore_trees=(wkdrs .stage/memory/local)
+    if is_selected pi; then
+        gitignore_trees+=(.pi/npm .pi/git .pi/sessions)
+    fi
+    for tree in "${gitignore_trees[@]}"; do
+        kept_rules_ignore "${tree}/probe" || unignored+=("${tree}/")
     done
     if (( ${#unignored[@]} > 0 )); then
         log "NOTE: your .gitignore was kept and does not ignore ${unignored[*]}."
-        log "      Add them before committing, or builds, reports, or one machine's own notes enter history."
+        log "      Add them before committing: local secrets (.env), builds, Pi runtime files, or machine-local notes may enter history."
+    fi
+    if kept_rules_ignore "mates/manual/probe.log"; then
+        log "NOTE: your .gitignore was kept and ignores mates/manual/probe.log (evidence under mates/ must stay trackable)."
+        log "      Add '!/mates/**' (above .env / .DS_Store) as upstream .gitignore does so registered evidence logs stay tracked."
     fi
 fi
-report_unregistered_hooks
+
+for cfg in "${INSTALL_CONFIGS[@]}"; do
+    if ! path_selected "${cfg}" || [[ ! -e "${ROOT_DIR}/${cfg}" ]]; then
+        continue
+    fi
+    if [[ -e "${SOURCE_DIR}/${cfg}" ]] && ! cmp -s "${SOURCE_DIR}/${cfg}" "${ROOT_DIR}/${cfg}"; then
+        note_kept_config "${cfg}"
+    fi
+done
+emit_harness_post_notices
 
 log "Next: copy .env.example to .env, then run /stage-proj-adopt to wire the paper up."
-if is_selected dsh && is_selected kimi; then
-    log "      DSH and Kimi Code: run their .dsh/hooks/install.sh and .kimi-code/hooks/install.sh once per machine."
-elif is_selected dsh; then
-    log "      DSH: run .dsh/hooks/install.sh once per machine."
-elif is_selected kimi; then
-    log "      Kimi Code: run .kimi-code/hooks/install.sh once per machine."
-fi

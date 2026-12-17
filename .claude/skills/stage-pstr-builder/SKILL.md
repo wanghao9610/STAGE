@@ -4,20 +4,11 @@ disable-model-invocation: true
 description: >-
   Plan, render, and check the active cycle's poster: only claims the ledger holds at verified, every
   number from fingerprinted mates/ evidence, figures reused from manus/figs/srcs/, and a legibility gate
-  that refuses a \todo on the wall. Use when the user runs /stage-pstr-builder, or asks to plan,
+  that refuses a \todo on the wall. Use when the user invokes stage-pstr-builder, or asks to plan,
   render, or check the poster for a venue. Never draws new artwork; poster size and any official kit
   are user-confirmed venue facts, the kit copied byte-for-byte, never synthesized.
 argument-hint: "[plan | render | check] [kit=<path>] [DESCRIPTION] [involve=high]"
-allowed-tools: >-
-  Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*),
-  Bash(TEXINPUTS=./template//: bash execs/run.sh:*), Bash(bash execs/scpts/import.sh --diff:*),
-  Bash(execs/scpts/import.sh --diff:*), Bash(bash execs/scpts/import.sh --verify:*),
-  Bash(execs/scpts/import.sh --verify:*),
-  Bash(perl .agents/skills/stage-pstr-builder/scripts/poster_check.pl:*),
-  Bash(perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl:*),
-  Bash(pdfinfo:*), Bash(pdftotext:*), Bash(date +%Y-%m-%d),
-  Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*),
-  Bash(git commit:*)
+allowed-tools: "Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*), Bash(TEXINPUTS=./template//: bash execs/run.sh:*), Bash(bash execs/scpts/import.sh --diff:*), Bash(execs/scpts/import.sh --diff:*), Bash(bash execs/scpts/import.sh --verify:*), Bash(execs/scpts/import.sh --verify:*), Bash(perl .agents/skills/stage-pstr-builder/scripts/poster_check.pl:*), Bash(perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl:*), Bash(pdfinfo:*), Bash(pdftotext:*), Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)"
 ---
 
 # Poster Builder — one takeaway, sourced, legible across a hall

@@ -2,8 +2,8 @@
 name: stage-flow-status
 description: >-
   Show where the paper stands and what to write next: outline, claims, evidence freshness, references,
-  cycle state, and the last build and lint, ending in one next action with its exact /stage-* command.
-  Use when the user runs /stage-flow-status, /stage-auto starts it, or asks where the paper stands,
+  cycle state, and the last build and lint, ending in one next action with its exact stage-* command.
+  Use when the user invokes stage-flow-status, stage-auto starts it, or asks where the paper stands,
   what to work on next, or whether the evidence or build is fresh. Read-only: it reports in chat,
   routes each action to its owning skill without starting it, and never writes.
 ---

@@ -3,18 +3,11 @@ name: stage-clms-auditor
 description: >-
   Trace every number in manus/tabs/, figs/, and secs/ through its % src: comment and the claim ledger to
   a fingerprinted mates/ entry, grade it matched, mismatched, or unsourced, and flip its status in
-  notes/claims.md. Use when the user runs /stage-clms-auditor, /stage-auto starts it, before a
+  notes/claims.md. Use when the user invokes stage-clms-auditor, stage-auto starts it, before a
   submission freeze, or when asked whether the paper's numbers are backed by evidence. Never edits the
   manuscript or mates/; every fix routes to the skill that owns the file.
 argument-hint: "[SECTION | CLAIM_ID] [DESCRIPTION] [involve=<level>]"
-allowed-tools: >-
-  Read, Grep, Glob, Write, Edit, Bash(bash execs/scpts/import.sh --diff:*),
-  Bash(execs/scpts/import.sh --diff:*), Bash(bash execs/scpts/import.sh --verify:*),
-  Bash(execs/scpts/import.sh --verify:*), Bash(shasum -a 256:*), Bash(sha256sum:*),
-  Bash(perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl:*),
-  Bash(perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl check:*),
-  Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*),
-  Bash(git log:*), Bash(git add:*), Bash(git commit:*)
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(bash execs/scpts/import.sh --diff:*), Bash(execs/scpts/import.sh --diff:*), Bash(bash execs/scpts/import.sh --verify:*), Bash(execs/scpts/import.sh --verify:*), Bash(shasum -a 256:*), Bash(sha256sum:*), Bash(perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl:*), Bash(perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl check:*), Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
 ---
 
 # Claims Auditor — every number traced to a fingerprint, or caught

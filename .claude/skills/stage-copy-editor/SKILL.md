@@ -3,19 +3,11 @@ name: stage-copy-editor
 description: >-
   Polish one section or the whole manuscript for clarity, flow, natural scholarly prose, consistent
   notation, and page budget; a style run only records preferences in notes/style.md. Use when the user
-  runs /stage-copy-editor, /stage-auto starts it, or asks to polish, tighten, proofread, de-jargon,
+  invokes stage-copy-editor, stage-auto starts it, or asks to polish, tighten, proofread, de-jargon,
   cut formulaic or AI-like phrasing, restore the author's voice, or set the style. Never changes
   technical meaning, a number, a \cite or \ref key, or a \todo; content cuts are routed, not applied.
 argument-hint: "[SECTION | style] [DESCRIPTION] [involve=low]"
-allowed-tools: >-
-  Read, Grep, Glob, Write, Edit,
-  Bash(perl .agents/skills/stage-copy-editor/scripts/check_conservation.pl:*),
-  Bash(perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl:*),
-  Bash(bash execs/run.sh:*), Bash(execs/run.sh:*),
-  Bash(bash execs/scpts/lint.sh:*), Bash(execs/scpts/lint.sh:*),
-  Bash(bash execs/scpts/fmt.sh wkdrs/reports/:*), Bash(bash execs/scpts/fmt.sh --check:*),
-  Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*),
-  Bash(git log:*), Bash(git add:*), Bash(git commit:*)
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(perl .agents/skills/stage-copy-editor/scripts/check_conservation.pl:*), Bash(perl .agents/skills/stage-copy-editor/scripts/style_metrics.pl:*), Bash(bash execs/run.sh:*), Bash(execs/run.sh:*), Bash(bash execs/scpts/lint.sh:*), Bash(execs/scpts/lint.sh:*), Bash(bash execs/scpts/fmt.sh wkdrs/reports/:*), Bash(bash execs/scpts/fmt.sh --check:*), Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
 ---
 
 # Manuscript Copy Editor — prose polish that changes no fact

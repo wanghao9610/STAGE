@@ -4,7 +4,7 @@ disable-model-invocation: true
 description: >-
   Plan, render, and check the active cycle's poster: only claims the ledger holds at verified, every
   number from fingerprinted mates/ evidence, figures reused from manus/figs/srcs/, and a legibility gate
-  that refuses a \todo on the wall. Use when the user runs /skill:stage-pstr-builder, or asks to plan,
+  that refuses a \todo on the wall. Use when the user invokes stage-pstr-builder, or asks to plan,
   render, or check the poster for a venue. Never draws new artwork; poster size and any official kit
   are user-confirmed venue facts, the kit copied byte-for-byte, never synthesized.
 ---

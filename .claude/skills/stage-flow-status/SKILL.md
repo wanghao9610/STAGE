@@ -6,23 +6,12 @@ context: fork
 background: false
 description: >-
   Show where the paper stands and what to write next: outline, claims, evidence freshness, references,
-  cycle state, and the last build and lint, ending in one next action with its exact /stage-* command.
-  Use when the user runs /stage-flow-status, /stage-auto starts it, or asks where the paper stands,
+  cycle state, and the last build and lint, ending in one next action with its exact stage-* command.
+  Use when the user invokes stage-flow-status, stage-auto starts it, or asks where the paper stands,
   what to work on next, or whether the evidence or build is fresh. Read-only: it reports in chat,
   routes each action to its owning skill without starting it, and never writes.
 argument-hint: "[SECTION] [DESCRIPTION] [involve=<level>]"
-allowed-tools: >-
-  Read, Grep, Glob, Bash(bash execs/scpts/import.sh --diff:*),
-  Bash(execs/scpts/import.sh --diff:*), Bash(bash execs/scpts/lint.sh --no-build:*),
-  Bash(execs/scpts/lint.sh --no-build:*),
-  Bash(bash .claude/skills/stage-flow-status/scripts/scan.sh),
-  Bash(bash .claude/skills/stage-flow-status/scripts/scan.sh:*),
-  Bash(bash ${CLAUDE_SKILL_DIR}/scripts/scan.sh),
-  Bash(bash ${CLAUDE_SKILL_DIR}/scripts/scan.sh:*),
-  Bash(perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl:*),
-  Bash(perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl:*),
-  Bash(grep:*), Bash(sed -n:*), Bash(awk:*), Agent, Bash(git status:*), Bash(git log:*),
-  Bash(git tag -l:*)
+allowed-tools: Read, Grep, Glob, Bash(bash execs/scpts/import.sh --diff:*), Bash(execs/scpts/import.sh --diff:*), Bash(bash execs/scpts/lint.sh --no-build:*), Bash(execs/scpts/lint.sh --no-build:*), Bash(bash .claude/skills/stage-flow-status/scripts/scan.sh), Bash(bash .claude/skills/stage-flow-status/scripts/scan.sh:*), Bash(bash ${CLAUDE_SKILL_DIR}/scripts/scan.sh), Bash(bash ${CLAUDE_SKILL_DIR}/scripts/scan.sh:*), Bash(perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl:*), Bash(perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl:*), Bash(grep:*), Bash(sed -n:*), Bash(awk:*), Agent, Bash(git status:*), Bash(git log:*), Bash(git tag -l:*)
 ---
 
 # Writing Flow Status — read-only overview

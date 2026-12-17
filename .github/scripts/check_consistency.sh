@@ -66,11 +66,28 @@ description_len() { # $1 = SKILL.md -> character length of its frontmatter descr
 
 # 0. Generated trees and shared-link topology match their declared source.
 section "Generated harness trees"
+if ! perl -c .github/scripts/port/port.pl >/dev/null 2>&1; then
+    fail ".github/scripts/port/port.pl failed perl -c"
+fi
+if [[ ! -f .github/scripts/port/port.conf ]]; then
+    fail ".github/scripts/port/port.conf is missing"
+fi
+for ovr in .github/scripts/port/*.overrides; do
+    if [[ -e "${ovr}" ]]; then
+        fail "STAGE keeps 0 .overrides files (found ${ovr})"
+    fi
+done
 if bash .github/scripts/port.sh --check; then
-    note "all six harness trees reproduce from the authored .agents source plus their adapters"
+    note "all six harness trees and 39 derived targets reproduce from .agents/skills and AGENTS.md (0 overrides)"
 else
     fail ".github/scripts/port.sh --check failed"
 fi
+claude_status_fm="$(bash .github/scripts/port.sh --print-claude-frontmatter stage-flow-status 2>/dev/null || true)"
+for want_fm in 'model: sonnet' 'effort: medium' 'context: fork' 'background: false'; do
+    grep -Fqx -- "${want_fm}" <<< "${claude_status_fm}" || {
+        fail "port.sh --print-claude-frontmatter stage-flow-status missing '${want_fm}'"
+    }
+done
 
 link_errors=0
 for root in .claude/skills .cursor/skills .dsh/skills .kimi-code/skills .pi/skills .qwen/skills; do
@@ -717,8 +734,9 @@ for skill in stage-flow-status stage-evid-curator stage-proj-adopt; do
 done
 (( conv_ref_errors == 0 )) && note "every manifest names the conventions document and non-committing skills pre-approve no git writes"
 
-# 7. Frontmatter advertises each harness's native invocation, while the generated
-#    body stays prefix-neutral so shared files can live under .agents.
+# 7. Frontmatter descriptions and generated bodies stay prefix-neutral so
+#    port.pl syncs descriptions verbatim from .agents/skills and shared files
+#    can link back to .agents without harness-specific invocation drift.
 section "Invocation-token hygiene"
 token_errors=0
 SKILL_ALT="$(printf '%s\n' "${SKILLS}" | paste -sd '|' -)"
@@ -733,19 +751,41 @@ if grep -qE "${PREFIXED_SKILL_RE}" <<< 'perl .agents/skills/stage-clms-auditor/s
     fail "invocation check mistook a helper path for a command"; token_errors=1
 fi
 while IFS= read -r skill; do
+    claude_fm_lines="$(bash .github/scripts/port.sh --print-claude-frontmatter "${skill}" 2>/dev/null || true)"
+    grep -q '^allowed-tools:' <<<"${claude_fm_lines}" || {
+        fail "port.sh --print-claude-frontmatter missing allowed-tools for ${skill}"
+        token_errors=1
+    }
     for root in "${SKILL_ROOTS[@]}"; do
-        case "${root}" in
-            .agents/skills) expected="${skill}" ;;
-            .dsh/skills|.kimi-code/skills) expected="/skill:${skill}" ;;
-            *) expected="/${skill}" ;;
-        esac
         path="${root}/${skill}/SKILL.md"
         front="$(awk 'NR == 1 { next } /^---[ \t]*$/ { exit } { print }' "${path}")"
         body="$(awk 'NR == 1 && /^---[ \t]*$/ { fm = 1; next } fm && /^---[ \t]*$/ { fm = 0; next } !fm { print }' "${path}")"
-        grep -qF -- "${expected}" <<<"${front}" || {
-            fail "${path}: frontmatter does not advertise native invocation ${expected}"
+        grep -qF -- "${skill}" <<<"${front}" || {
+            fail "${path}: frontmatter does not name ${skill}"
             token_errors=1
         }
+        prefixed_fm="$(grep -nE "${PREFIXED_SKILL_RE}" <<<"${front}" || true)"
+        if [[ -n "${prefixed_fm}" ]]; then
+            fail "${path}: frontmatter contains a harness invocation prefix instead of a bare skill name:"
+            printf '%s\n' "${prefixed_fm}" | head -n 3 | sed 's/^/      /'
+            token_errors=1
+        fi
+        if [[ "${root}" == ".claude/skills" ]]; then
+            while IFS= read -r fm_line; do
+                [[ -n "${fm_line}" ]] || continue
+                frontmatter_has_line "${path}" "${fm_line}" || {
+                    fail "${path}: lacks '${fm_line}' from port.sh --print-claude-frontmatter"
+                    token_errors=1
+                }
+            done <<< "${claude_fm_lines}"
+        else
+            for claude_only_key in model effort context background allowed-tools; do
+                if grep -qE "^${claude_only_key}:" <<<"${front}"; then
+                    fail "${path}: carries Claude-only frontmatter key '${claude_only_key}:'"
+                    token_errors=1
+                fi
+            done
+        fi
         prefixed="$(grep -nE "${PREFIXED_SKILL_RE}" <<<"${body}" || true)"
         if [[ -n "${prefixed}" ]]; then
             fail "${path}: generated body contains a harness invocation prefix instead of a bare skill name:"
@@ -762,7 +802,7 @@ if [[ -n "${mangled_paths}" ]]; then
     printf '%s\n' "${mangled_paths}" | sed 's/^/      /'
     token_errors=1
 fi
-(( token_errors == 0 )) && note "frontmatter uses native invocations; shared bodies use bare skill names"
+(( token_errors == 0 )) && note "frontmatter descriptions and shared bodies stay prefix-neutral; Claude-only keys match port.sh --print-claude-frontmatter"
 
 # 8. Harness vocabulary stays native to its tree. The port check proves the full
 #    transformation; these markers pin the high-risk question and dispatch tools
@@ -868,10 +908,8 @@ fi
 #     output shapes belong in the body. This bound and the DSH one below are
 #     ceilings, not targets. When a description is shortened to fit, cut
 #     detail, never a guarantee about what the skill will not do: a "never", a
-#     read-only boundary, a venue fact only the user may confirm. Frontmatter is
-#     hand-maintained per tree (port.sh does not generate it), so a shared change
-#     edits all seven copies, each keeping its own invocation token (check 7)
-#     and its other fields.
+#     read-only boundary, a venue fact only the user may confirm. port.pl syncs
+#     `description` verbatim from .agents/skills into all six harness trees.
 section "Description length (<= ${DESC_MAX:=1024} characters, SKILL.md spec)"
 desc_errors=0
 while IFS= read -r manifest; do
@@ -1374,6 +1412,10 @@ for w in .agy/skills/stage .agy/skills/stage-auto; do
 done
 grep -qF 'note_agy_hooks' execs/update.sh || \
     { fail "execs/update.sh lacks note_agy_hooks"; hook_errors=1; }
+grep -qF 'stage_hook_drift' execs/update.sh || \
+    { fail "execs/update.sh lacks structural AST stage_hook_drift"; hook_errors=1; }
+awk '/^HOOK_CONFIGS=\(/, /^\)/' execs/update.sh | grep -qF '".dsh/hooks.json"' || \
+    { fail "execs/update.sh must keep .dsh/hooks.json in HOOK_CONFIGS (overwritten only with --force)"; hook_errors=1; }
 #     The memory index lives once in .agents/scripts/memory.sh and every
 #     harness's stage_memory.sh is a thin adapter sourcing it. Pin the shared
 #     core's field separator (' · '), 180-day aging window (BSD and GNU), literal
@@ -2921,6 +2963,16 @@ fi
 
 printf '\n'
 section "Runtime regressions"
+if bash .github/scripts/tests/test_port_helpers.sh; then
+    note "port.sh / port.pl helper regressions pass"
+else
+    fail "port helper regression fixtures failed"
+fi
+if bash .github/scripts/tests/test_update.sh; then
+    note "execs/update.sh unified updater regressions pass"
+else
+    fail "updater regression fixtures failed"
+fi
 if bash .github/scripts/tests/test_runtime.sh; then
     note "evidence provenance, audit freshness, updater settings, and build reuse regressions pass"
 else

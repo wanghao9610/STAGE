@@ -2,16 +2,13 @@
 name: stage-evid-curator
 description: >-
   Curate mates/, the paper's fingerprinted evidence: import or refresh STAR results, register a
-  hand-dropped result file, or check disk against mates/MANIFEST.md. Use when the user runs
-  /stage-evid-curator, /stage-auto starts it, wants STAR results imported, has a file to put behind a
+  hand-dropped result file, or check disk against mates/MANIFEST.md. Use when the user invokes
+  stage-evid-curator, stage-auto starts it, wants STAR results imported, has a file to put behind a
   claim, or asks whether the evidence is current. Evidence is read-only: a wrong number is fixed at
   its source and re-imported, never in place; an unregistered file does not exist to the writing
   skills.
 argument-hint: "[import | register <path> | check] [DESCRIPTION] [involve=low]"
-allowed-tools: >-
-  Read, Grep, Glob, Write, Edit, Bash(bash execs/scpts/import.sh:*),
-  Bash(execs/scpts/import.sh:*), Bash(shasum -a 256:*), Bash(sha256sum:*), Bash(date +%Y-%m-%d),
-  Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*)
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(bash execs/scpts/import.sh:*), Bash(execs/scpts/import.sh:*), Bash(shasum -a 256:*), Bash(sha256sum:*), Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*)
 ---
 
 # Evidence Curator — the manifest and the files behind the numbers

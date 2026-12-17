@@ -3,16 +3,11 @@ name: stage-cite-auditor
 description: >-
   Check that every \cite key resolves in manus/bibs/reference.bib and every assertion about a cited
   work is backed by a reading note in notes/refs/ or an imported ref under mates/; also missing
-  citations and bib hygiene. Use when the user runs /stage-cite-auditor, /stage-auto starts it, or
+  citations and bib hygiene. Use when the user invokes stage-cite-auditor, stage-auto starts it, or
   asks whether the citations and related-work claims hold up. Read-only on the manuscript, the bib,
   and the ledger: problems are flagged and routed, never silently fixed.
 argument-hint: "[SECTION] [DESCRIPTION] [involve=<level>]"
-allowed-tools: >-
-  Read, Grep, Glob, Write, Edit,
-  Bash(perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl:*),
-  Bash(bash execs/scpts/import.sh --verify:*), Bash(execs/scpts/import.sh --verify:*),
-  Bash(date +%Y-%m-%d), Bash(date +%F), Agent,
-  Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl:*), Bash(bash execs/scpts/import.sh --verify:*), Bash(execs/scpts/import.sh --verify:*), Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
 ---
 
 # Citation Auditor — keys resolved, assertions checked, nothing patched

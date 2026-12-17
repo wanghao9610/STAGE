@@ -3,16 +3,11 @@ name: stage-tabs-builder
 description: >-
   Build or update one booktabs table under manus/tabs/ from fingerprinted mates/ evidence, a % src:
   comment on every data row and every number re-read before it ships; a missing number becomes a
-  \todo{...} cell that opens an unsourced claim. Use when the user runs /stage-tabs-builder,
-  /stage-auto starts it, or asks to build, fill, extend, or fix a results, ablation, or comparison
+  \todo{...} cell that opens an unsourced claim. Use when the user invokes stage-tabs-builder,
+  stage-auto starts it, or asks to build, fill, extend, or fix a results, ablation, or comparison
   table, or turn imported results into LaTeX. No number comes from memory, chat, or recalled papers.
 argument-hint: "[TABLE] [involve=low]"
-allowed-tools: >-
-  Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*),
-  Bash(bash execs/scpts/lint.sh:*), Bash(execs/scpts/lint.sh:*),
-  Bash(bash execs/scpts/import.sh --diff:*), Bash(execs/scpts/import.sh --diff:*),
-  Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*),
-  Bash(git log:*), Bash(git add:*), Bash(git commit:*)
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*), Bash(bash execs/scpts/lint.sh:*), Bash(execs/scpts/lint.sh:*), Bash(bash execs/scpts/import.sh --diff:*), Bash(execs/scpts/import.sh --diff:*), Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
 ---
 
 # Table Builder — evidence-to-booktabs compiler

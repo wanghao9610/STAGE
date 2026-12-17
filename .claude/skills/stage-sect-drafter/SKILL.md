@@ -3,16 +3,11 @@ name: stage-sect-drafter
 description: >-
   Draft or revise one manuscript section per run from its outline brief, the claim ledger, and
   fingerprinted mates/ evidence, updating the ledger, notation, and outline row. Use when the user
-  runs /stage-sect-drafter, /stage-auto starts it, or asks to draft, write, expand, or revise a
+  invokes stage-sect-drafter, stage-auto starts it, or asks to draft, write, expand, or revise a
   section, or turn an outline row into prose. Every number traces to a mates/ entry read this run or
   is written as \todo{...}, no third state; never edits mates/ or re-scopes the outline.
 argument-hint: "SECTION [DESCRIPTION] [involve=low]"
-allowed-tools: >-
-  Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*),
-  Bash(bash execs/scpts/lint.sh:*), Bash(execs/scpts/lint.sh:*),
-  Bash(bash execs/scpts/import.sh --diff:*), Bash(execs/scpts/import.sh --diff:*),
-  Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*),
-  Bash(git log:*), Bash(git add:*), Bash(git commit:*)
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*), Bash(bash execs/scpts/lint.sh:*), Bash(execs/scpts/lint.sh:*), Bash(bash execs/scpts/import.sh --diff:*), Bash(execs/scpts/import.sh --diff:*), Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git add:*), Bash(git commit:*)
 ---
 
 # Section Drafter — evidence-bound prose

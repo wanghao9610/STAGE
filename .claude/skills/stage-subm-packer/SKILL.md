@@ -4,21 +4,11 @@ disable-model-invocation: true
 description: >-
   Preflight and package a submission: build and lint must pass, then the user-confirmed venue
   checklist, a completeness sweep, the package, a SUBMISSION record, and the freeze tag; camera-ready
-  refuses open promises, convert uses a user-supplied template. Use when the user runs
-  /stage-subm-packer, or asks to package, freeze, convert, or prepare a submission, camera-ready, or
+  refuses open promises, convert uses a user-supplied template. Use when the user invokes
+  stage-subm-packer, or asks to package, freeze, convert, or prepare a submission, camera-ready, or
   arXiv source. Never fetches or reconstructs a template, uploads, pushes, or edits the manuscript.
 argument-hint: "[camera | convert] [kit=<path>] [DESCRIPTION] [involve=high]"
-allowed-tools: >-
-  Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*),
-  Bash(bash execs/scpts/lint.sh:*), Bash(execs/scpts/lint.sh:*),
-  Bash(bash execs/scpts/import.sh --diff:*), Bash(execs/scpts/import.sh --diff:*),
-  Bash(bash execs/scpts/import.sh --verify:*), Bash(execs/scpts/import.sh --verify:*),
-  Bash(perl .agents/skills/stage-subm-packer/scripts/preflight.pl:*),
-  Bash(perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl:*),
-  Bash(perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl:*),
-  Bash(shasum -a 256:*), Bash(sha256sum:*), Bash(date +%Y-%m-%d), Bash(date +%F), Agent,
-  Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git tag:*), Bash(git add:*),
-  Bash(git commit:*)
+allowed-tools: Read, Grep, Glob, Write, Edit, Bash(bash execs/run.sh:*), Bash(execs/run.sh:*), Bash(bash execs/scpts/lint.sh:*), Bash(execs/scpts/lint.sh:*), Bash(bash execs/scpts/import.sh --diff:*), Bash(execs/scpts/import.sh --diff:*), Bash(bash execs/scpts/import.sh --verify:*), Bash(execs/scpts/import.sh --verify:*), Bash(perl .agents/skills/stage-subm-packer/scripts/preflight.pl:*), Bash(perl .agents/skills/stage-clms-auditor/scripts/audit_inputs.pl:*), Bash(perl .agents/skills/stage-cite-auditor/scripts/cite_check.pl:*), Bash(shasum -a 256:*), Bash(sha256sum:*), Bash(date +%Y-%m-%d), Bash(date +%F), Agent, Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git tag:*), Bash(git add:*), Bash(git commit:*)
 ---
 
 # Submission Packer — preflight, package, freeze

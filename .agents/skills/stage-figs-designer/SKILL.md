@@ -1,12 +1,11 @@
 ---
 name: stage-figs-designer
 description: >-
-  Plan the figure inventory and build or fix one figure per run, each graphic backed by an editable
-  tikz, python, drawio, or (where the local pipeline exists) one-slide PPTX source under
-  manus/figs/srcs/, or by registered artwork in mates/MANIFEST.md. Use when the user invokes
-  stage-figs-designer, stage-auto starts it, or asks to plan, sketch, render, or fix a figure, the
-  teaser, a PPTX source, or the inventory. Data comes only from fingerprinted mates/ evidence; a
-  missing value becomes a \todo, never plausible artwork.
+  Plan the figure inventory and build or fix one figure per run, backed by an editable tikz, python,
+  drawio, or optional PPTX source under manus/figs/srcs/, or registered artwork in mates/MANIFEST.md.
+  Use when the user invokes stage-figs-designer, stage-auto starts it, or asks to plan, sketch,
+  render, or fix a figure, teaser, PPTX source, or inventory. Data comes only from fingerprinted
+  mates/ evidence; a missing value becomes a \todo, never plausible artwork.
 ---
 
 # Figure Designer — sourced figures, no orphan PDFs

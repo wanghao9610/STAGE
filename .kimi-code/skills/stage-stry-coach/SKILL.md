@@ -4,9 +4,9 @@ disable-model-invocation: true
 description: >-
   Shape the paper's story through dialogue, or from idea docs and digests imported under mates/:
   pitch, problem, key idea, contributions, and target venue. Writes notes/story.md, seeds one claim
-  per contribution, and opens the cycle's venue.yml. Use when the user runs /skill:stage-stry-coach,
-  or asks to shape the story or pitch, sharpen contributions, pick a venue, or open a submission
-  cycle. Venue values come only from the user: never an invented page limit or deadline.
+  per contribution, and opens the cycle's venue.yml. Use when the user invokes stage-stry-coach, or
+  asks to shape the story or pitch, sharpen contributions, pick a venue, or open a submission cycle.
+  Venue values come only from the user: never an invented page limit or deadline.
 ---
 
 # Story Coach — from results to a defensible pitch

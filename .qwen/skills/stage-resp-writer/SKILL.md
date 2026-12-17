@@ -4,9 +4,9 @@ disable-model-invocation: true
 description: >-
   Map every review under cycls/, received or simulated, into a point ledger tied to claims and
   evidence, then draft the response within the venue's response_limit, mirror each promise as a
-  checkbox under tasks/, and mark conceded claims weakened. Use when the user runs /stage-resp-writer,
-  or asks to draft a rebuttal or response letter, answer reviewers point by point, or decide what to
-  concede. Never edits the manuscript or the review files.
+  checkbox under tasks/, and mark conceded claims weakened. Use when the user invokes
+  stage-resp-writer, or asks to draft a rebuttal or response letter, answer reviewers point by point,
+  or decide what to concede. Never edits the manuscript or the review files.
 argument-hint: "[CYCLE] [DESCRIPTION] [involve=high]"
 ---
 
