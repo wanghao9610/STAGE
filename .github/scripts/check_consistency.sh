@@ -533,18 +533,26 @@ for readme in README.md README.zh-CN.md; do
 done
 (( deployment_errors == 0 )) && note "all router packages update by harness, tolerate older refs, and share one setup template"
 
-# 4f. /stage-auto is the goal-run grant (conventions §11.5): one shared
+# 4f. /stage-auto is the explicit goal-run grant (conventions §11.5): one shared
 #     procedure under .agents/commands, thin native entry points in every
-#     harness, each explicit-only. The procedure never starts a skill marked †,
-#     so it must name every one of them, and it and every entry point carry the
-#     one sentence that says so. STAR's launch machinery (stop=,
-#     auto=unattended, .await) stays out of all of them, and the procedure and
-#     its wrappers ship in English only: a zh-CN copy would be listed by its host
-#     as a second command.
+#     harness, each explicit-only. Typing it authorizes starting all 16 skills
+#     needed for the goal — including the six explicit-only (†) skills, each
+#     announced in one line, dispatched via one subagent reading its
+#     harness-owned SKILL.md in full with involve=<level>, logged as
+#     "what matched → what ran → what it wrote", and tracked with a per-target
+#     Q&A ledger across multi-turn restarts — while keeping generic /stage
+#     guarded and preserving every mandatory confirmation point and safety
+#     boundary. STAR's launch machinery (stop=, auto=unattended, .await, tier=)
+#     stays out of all of them, and the procedure and its wrappers ship in
+#     English only: a zh-CN copy would be listed by its host as a second
+#     command.
 section "Goal run grant (/stage-auto)"
 auto_errors=0
 AUTO_PROCEDURE=".agents/commands/stage-auto.md"
-AUTO_DAGGER='A skill marked † is never started'
+AUTO_GRANT='grants starting it'
+AUTO_SUBAGENT='dispatch one subagent'
+AUTO_LOG='what matched → what ran → what it wrote'
+AUTO_FORBIDDEN='A skill marked † is never started|marked † is never started|never starts the six †|stopping at any †|stopping at any skill marked †|stopping at any explicit-only'
 AUTO_STAR='stop=|auto=unattended|\.await'
 if [[ ! -f "${AUTO_PROCEDURE}" ]]; then
     fail "${AUTO_PROCEDURE} is missing"
@@ -552,7 +560,7 @@ if [[ ! -f "${AUTO_PROCEDURE}" ]]; then
 else
     while IFS= read -r skill; do
         grep -qF "\`${skill}\`" "${AUTO_PROCEDURE}" || {
-            fail "${AUTO_PROCEDURE} does not name ${skill} among the † skills a goal run never starts"
+            fail "${AUTO_PROCEDURE} does not name ${skill} among the † skills covered by the explicit grant"
             auto_errors=1
         }
     done < <(printf '%s\n' "${SLASH_ONLY}")
@@ -560,10 +568,16 @@ else
         fail "${AUTO_PROCEDURE} lost the rule that green lint is never a goal run's check"
         auto_errors=1
     }
-    grep -qF -- "${AUTO_DAGGER}" "${AUTO_PROCEDURE}" || {
-        fail "${AUTO_PROCEDURE} does not state that a skill marked † is never started"
+    for required in "${AUTO_SUBAGENT}" "${AUTO_LOG}" 'Q&A ledger'; do
+        grep -qF -- "${required}" "${AUTO_PROCEDURE}" || {
+            fail "${AUTO_PROCEDURE} does not state '${required}'"
+            auto_errors=1
+        }
+    done
+    if grep -qE "${AUTO_FORBIDDEN}" "${AUTO_PROCEDURE}"; then
+        fail "${AUTO_PROCEDURE} still carries retired claim that /stage-auto never starts or stops at † skills"
         auto_errors=1
-    }
+    fi
     if grep -qE "${AUTO_STAR}|tier=" "${AUTO_PROCEDURE}"; then
         fail "${AUTO_PROCEDURE} carries STAR's grant machinery (stop=, auto=unattended, .await, tier=)"
         auto_errors=1
@@ -582,8 +596,14 @@ while IFS='|' read -r wrapper argument_marker; do
     fi
     if ! grep -qF 'Read `.agents/commands/stage-auto.md`' "${wrapper}" || \
        ! grep -qF -- "${argument_marker}" "${wrapper}" || \
-       ! grep -qF -- "${AUTO_DAGGER}" "${wrapper}"; then
-        fail "${wrapper} does not delegate to ${AUTO_PROCEDURE} with its native argument marker ${argument_marker}, or drops the sentence '${AUTO_DAGGER}'"
+       ! grep -qF -- "${AUTO_GRANT}" "${wrapper}" || \
+       ! grep -qF -- "${AUTO_SUBAGENT}" "${wrapper}" || \
+       ! grep -qF -- "${AUTO_LOG}" "${wrapper}"; then
+        fail "${wrapper} does not delegate to ${AUTO_PROCEDURE} with its native argument marker ${argument_marker}, or drops the explicit-grant subagent dispatch wording"
+        auto_errors=1
+    fi
+    if grep -qE "${AUTO_FORBIDDEN}" "${wrapper}"; then
+        fail "${wrapper} still claims /stage-auto never starts or stops at † skills"
         auto_errors=1
     fi
     if grep -qE '^\| `stage-[a-z-]+`' "${wrapper}"; then
@@ -608,9 +628,11 @@ if [[ ! -f "${CODEX_AUTO_SKILL}" ]] || \
    ! grep -qF 'allow_implicit_invocation: false' "${PLUGIN_ROOT}/skills/stage-auto/agents/openai.yaml" || \
    ! grep -qF '$stage-auto' "${PLUGIN_ROOT}/.codex-plugin/plugin.json" || \
    ! grep -qF -- '- `$stage-<name> <argument>` is the spelling' "${CODEX_AUTO_SKILL}" || \
-   ! grep -qF 'is never started: show the exact `$stage-<name> <argument>` invocation' "${CODEX_AUTO_SKILL}" || \
-   ! grep -qF -- "${AUTO_DAGGER}" "${CODEX_AUTO_SKILL}"; then
-    fail "${PLUGIN_ROOT} does not carry the explicit-only \$stage-auto wrapper around ${AUTO_PROCEDURE}, with its \$stage-<name> spelling in both the adapt bullet and the † hand-back, and the sentence '${AUTO_DAGGER}'"
+   ! grep -qF -- "${AUTO_GRANT}" "${CODEX_AUTO_SKILL}" || \
+   ! grep -qF -- "${AUTO_SUBAGENT}" "${CODEX_AUTO_SKILL}" || \
+   ! grep -qF -- "${AUTO_LOG}" "${CODEX_AUTO_SKILL}" || \
+   grep -qE "${AUTO_FORBIDDEN}" "${CODEX_AUTO_SKILL}" "${PLUGIN_ROOT}/.codex-plugin/plugin.json"; then
+    fail "${PLUGIN_ROOT} does not carry the explicit-only \$stage-auto wrapper around ${AUTO_PROCEDURE} with explicit-grant subagent dispatch and \$stage-<name> spelling"
     auto_errors=1
 fi
 KIMI_AUTO_SKILL="${KIMI_PLUGIN_ROOT}/skills/stage-auto/SKILL.md"
@@ -620,9 +642,11 @@ if [[ ! -f "${KIMI_AUTO_SKILL}" ]] || \
    ! grep -qF 'Read `.agents/commands/stage-auto.md`' "${KIMI_AUTO_SKILL}" || \
    ! grep -qF '/stage-auto' "${KIMI_PLUGIN_ROOT}/.kimi-plugin/plugin.json" || \
    ! grep -qF -- '- `/skill:stage-<name> <argument>` is the spelling' "${KIMI_AUTO_SKILL}" || \
-   ! grep -qF 'is never started: show the exact `/skill:stage-<name> <argument>` invocation' "${KIMI_AUTO_SKILL}" || \
-   ! grep -qF -- "${AUTO_DAGGER}" "${KIMI_AUTO_SKILL}"; then
-    fail "${KIMI_PLUGIN_ROOT} does not carry the explicit-only /stage-auto wrapper around ${AUTO_PROCEDURE}, with its /skill:stage-<name> spelling in both the adapt bullet and the † hand-back, and the sentence '${AUTO_DAGGER}'"
+   ! grep -qF -- "${AUTO_GRANT}" "${KIMI_AUTO_SKILL}" || \
+   ! grep -qF -- "${AUTO_SUBAGENT}" "${KIMI_AUTO_SKILL}" || \
+   ! grep -qF -- "${AUTO_LOG}" "${KIMI_AUTO_SKILL}" || \
+   grep -qE "${AUTO_FORBIDDEN}" "${KIMI_AUTO_SKILL}" "${KIMI_PLUGIN_ROOT}/.kimi-plugin/plugin.json"; then
+    fail "${KIMI_PLUGIN_ROOT} does not carry the explicit-only /stage-auto wrapper around ${AUTO_PROCEDURE} with explicit-grant subagent dispatch and /skill:stage-<name> spelling"
     auto_errors=1
 fi
 if ! grep -qF 'name: "stage-auto",' "${DSH_COMMAND_IMPL}" || \
@@ -634,8 +658,11 @@ if ! grep -qF 'name: "stage-auto",' "${DSH_COMMAND_IMPL}" || \
 fi
 if ! grep -qF 'so ask for one' "${DSH_COMMAND_IMPL}" || \
    ! grep -qF 'the DSH-owned copy under `.dsh/skills/`' "${DSH_COMMAND_IMPL}" || \
-   ! grep -qF -- "${AUTO_DAGGER}" "${DSH_COMMAND_IMPL}"; then
-    fail "${DSH_COMMAND_IMPL}'s /stage-auto follow-up does not ask for a missing goal, name the .dsh/skills copy it starts, or carry the sentence '${AUTO_DAGGER}'"
+   ! grep -qF -- "${AUTO_GRANT}" "${DSH_COMMAND_IMPL}" || \
+   ! grep -qF -- "${AUTO_SUBAGENT}" "${DSH_COMMAND_IMPL}" || \
+   ! grep -qF -- "${AUTO_LOG}" "${DSH_COMMAND_IMPL}" || \
+   grep -qE "${AUTO_FORBIDDEN}" "${DSH_COMMAND_IMPL}"; then
+    fail "${DSH_COMMAND_IMPL}'s /stage-auto follow-up does not ask for a missing goal, name the .dsh/skills copy it starts, or carry explicit-grant subagent dispatch for † skills"
     auto_errors=1
 fi
 for skill_auto in .agy/skills/stage-auto/SKILL.md .devin/skills/stage-auto/SKILL.md; do
@@ -643,8 +670,11 @@ for skill_auto in .agy/skills/stage-auto/SKILL.md .devin/skills/stage-auto/SKILL
        ! frontmatter_has_line "${skill_auto}" 'name: stage-auto' || \
        ! grep -qF 'Read `.agents/commands/stage-auto.md`' "${skill_auto}" || \
        ! grep -qF 'STAGE_LANG=en|zh' "${skill_auto}" || \
-       ! grep -qF -- "${AUTO_DAGGER}" "${skill_auto}"; then
-        fail "${skill_auto} is not a valid explicit-only /stage-auto wrapper around ${AUTO_PROCEDURE}"
+       ! grep -qF -- "${AUTO_GRANT}" "${skill_auto}" || \
+       ! grep -qF -- "${AUTO_SUBAGENT}" "${skill_auto}" || \
+       ! grep -qF -- "${AUTO_LOG}" "${skill_auto}" || \
+       grep -qE "${AUTO_FORBIDDEN}" "${skill_auto}"; then
+        fail "${skill_auto} is not a valid explicit-only /stage-auto wrapper around ${AUTO_PROCEDURE} with explicit-grant subagent dispatch"
         auto_errors=1
     elif grep -qE '^\| `stage-[a-z-]+`' "${skill_auto}"; then
         fail "${skill_auto} duplicates the roster owned by ${ROUTER}"
@@ -680,6 +710,14 @@ grep -qF '`/stage-auto <goal>`' "${ROUTER}" || {
     fail "${ROUTER} does not hand goal pursuit to /stage-auto"
     auto_errors=1
 }
+grep -qF 'This generic `/stage` router never starts one' "${ROUTER}" || {
+    fail "${ROUTER} lost the generic /stage router guard for † skills"
+    auto_errors=1
+}
+if grep -qE "${AUTO_FORBIDDEN}" "${ROUTER}" AGENTS.md README.md docs/htmls/stage.html .pi/APPEND_SYSTEM.md; then
+    fail "retired claim that /stage-auto never starts or stops at † skills still appears in router/docs/instructions"
+    auto_errors=1
+fi
 if ! grep -qF '(../../../.agents/commands/stage-auto.md)' "${CONV_EN}"; then
     fail "${CONV_EN} does not link the goal-run procedure from §11"
     auto_errors=1
@@ -688,7 +726,7 @@ if ! grep -qF '`stage-auto <goal>`' AGENTS.md || grep -qF '/stage-auto' AGENTS.m
     fail 'AGENTS.md must name `stage-auto <goal>`, harness-neutrally'
     auto_errors=1
 fi
-(( auto_errors == 0 )) && note "/stage-auto is one shared procedure behind explicit-only entry points in all nine harnesses; it never starts the $(printf '%s\n' "${SLASH_ONLY}" | wc -l | tr -d ' ') skills marked † and carries no STAR grant machinery"
+(( auto_errors == 0 )) && note "/stage-auto is one shared explicit-grant procedure behind explicit-only entry points in all nine harnesses; it dispatches the $(printf '%s\n' "${SLASH_ONLY}" | wc -l | tr -d ' ') † skills via subagent and carries no STAR grant machinery"
 
 # 5. Skill references are English-only and kebab-case (zero references/*_zh.md),
 #    and SKILL.md is English-only across all skill trees and router plugins.

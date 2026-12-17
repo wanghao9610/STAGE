@@ -73,7 +73,7 @@ test("/stage with non-empty input trims outer whitespace and forwards request ve
 	assert.match(text, /\.dsh\/skills\//);
 });
 
-test("/stage-auto with empty or undefined input asks for a goal and guards † skills", () => {
+test("/stage-auto with empty or undefined input asks for a goal and carries DSH explicit-grant subagent dispatch for † skills", () => {
 	const registered = setupRouter();
 	const stageAuto = registered.get("stage-auto");
 	for (const rawInput of [undefined, "", "  \n\t "]) {
@@ -85,7 +85,10 @@ test("/stage-auto with empty or undefined input asks for a goal and guards † s
 		assert.match(text, /carries no goal, so ask for one/);
 		assert.match(text, /\/skill:stage-<name> <argument>/);
 		assert.match(text, /\.dsh\/skills\//);
-		assert.match(text, /marked † is never started/);
+		assert.match(text, /marked †, this `\/stage-auto` invocation grants starting it/);
+		assert.match(text, /dispatch one subagent/);
+		assert.match(text, /what matched → what ran → what it wrote/);
+		assert.doesNotMatch(text, /never started/);
 	}
 });
 

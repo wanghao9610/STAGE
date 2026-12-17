@@ -47,7 +47,7 @@ The test: every changed line traces to the user's request, and every number in i
 
 - Evidence lives read-only under `mates/`, fingerprinted in `mates/MANIFEST.md`; every claim's statements, evidence, and status are one row in `notes/claims.md`.
 - Run `stage-flow-status` first when you do not know where things stand — it reads the outline, the ledger, the manifest, and the cycle state, and names the single next action.
-- A typed `stage-auto <goal>` pursues a stated goal across the ten unmarked skills and stops at any skill marked †, printing its command; its limits are conventions §11.5.
+- A typed `stage-auto <goal>` is the user's explicit grant to pursue a stated goal across all sixteen skills — including the six marked †, each dispatched through a subagent reading its harness-owned manifest — while keeping every mandatory confirmation point and safety boundary intact; its limits are conventions §11.5.
 - The rules every workflow skill follows are in `docs/mds/stage-workflow/writing-workflow-conventions.md`, loaded selectively by line range using its **Section loading map**; the skill roster is its §11, and what each skill does is in `writing-workflow-skills.md`.
 - Write skills commit once per run at their commit step, staging only explicit paths that run wrote (never `git add -A` and never `git push`); read-only and adoption/evidence skills (`stage-flow-status`, `stage-evid-curator`, `stage-proj-adopt`) never commit (conventions §1).
 - Do not hand-edit generated reports under `wkdrs/`. In a paper repository, `execs/update.sh` replaces `docs/mds/stage-workflow/`, the skill trees, and every script under `execs/` — the two entrypoints and the four utilities in `execs/scpts/` alike — this file included; change them in the STAGE upstream, then sync.

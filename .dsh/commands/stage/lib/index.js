@@ -25,9 +25,9 @@ const spelling = "In DSH, a skill's command is `/skill:stage-<name> <argument>` 
 const skillOwnership = "When reading or running a selected skill, follow DSH's own copy under `.dsh/skills/`.";
 
 // What the goal-run procedure leaves to "the harness's native skill
-// mechanism": which skill copy DSH starts, and the rule that keeps the loop off
-// the skills marked †, as every other harness's entry point states it.
-const autoStart = "For an unmarked skill, read the DSH-owned copy under `.dsh/skills/` in full and follow it. A skill marked † is never started: print the exact `/skill:stage-<name> <argument>` command as the run's closing line and stop, as the shared file says.";
+// mechanism": which skill copy DSH starts for unmarked skills, and how the
+// explicit `/stage-auto` grant dispatches skills marked † through a subagent.
+const autoStart = "For an unmarked skill, read the DSH-owned copy under `.dsh/skills/` in full and follow it. For a skill marked †, this `/stage-auto` invocation grants starting it: announce one line first (what matched, which target), then dispatch one subagent (`subagent`) that reads the DSH-owned copy under `.dsh/skills/<name>/SKILL.md` in full and follows it with the resolved `involve=<level>` token, and log `what matched → what ran → what it wrote` in the decisions record, as the shared file says.";
 
 function apply(ctx) {
   ctx.commands.register({

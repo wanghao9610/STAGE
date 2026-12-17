@@ -1,6 +1,6 @@
 ---
 name: stage-auto
-description: Pursue the paper goal an explicitly invoked /stage-auto request states, starting each next unmarked STAGE skill under that invocation's grant and stopping at any skill marked †. Do not use unless the user typed /stage-auto.
+description: Pursue the paper goal an explicitly invoked /stage-auto request states, starting each next STAGE skill (including the six marked †) under that invocation's explicit grant. Do not use unless the user typed /stage-auto.
 disableModelInvocation: true
 ---
 
@@ -15,6 +15,6 @@ Adapt only its invocation spelling for Kimi Code:
 - `/skill:stage-<name> <argument>` is the spelling where the shared file writes `/stage-<name> <argument>`.
 
 For an unmarked skill, start it with the Skill tool and follow the Kimi-owned copy from the current project's available skills.
-A skill marked † is never started: show the exact `/skill:stage-<name> <argument>` invocation as the run's closing line and stop, as the shared file says.
+For a skill marked †, this `/stage-auto` invocation grants starting it: announce one line first (what matched, which target), then dispatch one subagent (`Agent`) that reads `.kimi-code/skills/<name>/SKILL.md` in full and follows it with the resolved `involve=<level>` token, and log `what matched → what ran → what it wrote` in the decisions record, as the shared file says. Spell any printed command as `/skill:stage-<name> <argument>`.
 
 If `.agents/commands/stage-auto.md` is missing, report that the project does not contain the STAGE goal-run procedure instead of guessing from the plugin package.

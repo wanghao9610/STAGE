@@ -335,7 +335,7 @@ STAGE 包含十六个相互配合的 skill，把导入的证据和一个故事�
 | Pi | `/stage-<name>` | `/stage-sect-drafter 01_intro` |
 | Qwen Code | `/stage-<name>` | `/stage-sect-drafter 01_intro` |
 
-Antigravity、Claude Code、Cursor、Devin、Pi 与 Qwen Code 直接从项目文件提供 `/stage [你想做什么]`：Antigravity 与 Devin 各通过两个包装 skill（分别在由 `.agents/skills.json` 注册的 `.agy/skills/` 与 `.devin/skills/`），其余通过命令文件。命令把请求交给 `.agents/commands/stage.md`；空请求选择 `stage-flow-status`，匹配到六个只能显式调用的 skill 之一时，则返回准确的 `/stage-<name> <argument>` 命令并等待。
+Antigravity、Claude Code、Cursor、Devin、Pi 与 Qwen Code 直接从项目文件提供 `/stage [你想做什么]`：Antigravity 与 Devin 各通过两个包装 skill（分别在由 `.agents/skills.json` 注册的 `.agy/skills/` 与 `.devin/skills/`），其余通过命令文件。命令把请求交给 `.agents/commands/stage.md`；空请求选择 `stage-flow-status`，匹配到六个仅限显式调用的 skill 之一时，则请求显式确认、返回准确的 `/stage-<name> <argument>` 命令并等待。
 
 Codex 把共享分流器打包成仓库内的 `stage` 插件。在仓库根目录注册并安装一次，然后新开会话：
 
@@ -364,9 +364,9 @@ dsh --profile YOUR_PROFILE --dump-config
 
 不带参数的 `/stage` 显示当前论文状态，也可以传入描述，例如 `/stage 审计实验章节中的每个数字`。命令会从共享的 `.agents/commands/stage.md` 名册发起一个后续轮次，因此 DSH 与其他宿主始终从同一来源分流。
 
-每次运行都以同样的方式结束：给出报告和下一条要运行的准确命令；除非你要求它接着做，它不会再启动别的运行。`/stage-auto <目标> [involve=<level>]` 追求一个写明的目标，而不是处理单个请求——Codex 里写作 `$stage-auto`；Kimi Code 与 DSH 里它随 `/stage` 所在的同一个插件或 bundle 一起提供。例如 `/stage-auto 方法章节起草完成且其中数字审计完毕` 会先运行 `stage-flow-status`，再逐个启动目标需要的下一个未标记 skill，每次只做一个工作单元。目标的检查通过时它就停下；遇到任何标 † 的 skill 时也停下（打印准确命令，由你来敲）；遇到专为留给你做选择的模式（`stage-refs-curator discover` 或 `position`、`stage-copy-editor style`、`stage-peer-reviewer extern=`）、红线动作、只有你能回答的问题、尚未经你确认的 venue 数值、只剩等你处理的工作（待导入的证据、你尚未确认兑现的承诺）、下一次运行要写本次调用中更早的运行留成未提交的文件（先提交，再敲同一条命令）、同一次启动的重复、一整轮没有任何改动，或一个失败动作的修复也失败时同样停下。它从不导入证据、不录入 venue 事实，自己也不提交；它启动的每个 skill 保留各自的提交步骤。流程只在 `.agents/commands/stage-auto.md` 保存一份，各宿主的入口都委托给它（[规约 §11](docs/mds/stage-workflow/writing-workflow-conventions.md) 第 5 条）。
+每次运行都以同样的方式结束：给出报告和下一条要运行的准确命令；除非你要求它接着做，它不会再启动别的运行。`/stage-auto <目标> [involve=<level>]` 追求一个写明的目标，而不是处理单个请求——Codex 里写作 `$stage-auto`；Kimi Code 与 DSH 里它随 `/stage` 所在的同一个插件或 bundle 一起提供。输入它即是你显式授权本次目标运行启动目标所需的全部十六个 skill，包括六个标 † 的 skill（`stage-proj-adopt`、`stage-stry-coach`、`stage-outl-planner`、`stage-resp-writer`、`stage-subm-packer`、`stage-pstr-builder`），每次只做一个工作单元：未标记 skill 走宿主原生机制，标 † 的 skill 则先用一行公告（匹配内容与目标），再分派一个子代理完整读取该宿主所属的 `SKILL.md` 并带上解析后的 `involve=<level>` 执行，在决策记录中记下 `what matched → what ran → what it wrote`，并在多轮对话重入时维护按目标记录的问答台账（Q&A ledger）。例如 `/stage-auto 方法章节起草完成且其中数字审计完毕` 会先运行 `stage-flow-status`，再逐个启动目标需要的下一个 skill。目标的检查通过时它就停下；遇到专为留给你做选择的模式（`stage-refs-curator discover` 或 `position`、`stage-copy-editor style`、`stage-peer-reviewer extern=`）、红线动作（投稿、推送、上传、安装或启动实验）、只有你能回答的强制确认点或问题（无头运行时原样报告并停下）、只读或无头模式下尚未经你确认的 venue 数值、只剩等你处理的工作（待导入的证据、你尚未确认兑现的承诺）、下一次运行要写既有未提交共享状态文件或本次调用中更早的运行留成未提交的文件（先提交，再敲同一条命令）、同一次启动的重复、一整轮没有任何改动（多轮对话推进到该目标问答台账中的新问题除外），或一个失败动作的修复也失败时同样停下。它从不导入证据（`mates/`）、不写收到的评审、不编造 venue 事实，自己也不提交；它启动的每个 skill 保留各自的提交步骤。流程只在 `.agents/commands/stage-auto.md` 保存一份，各宿主的入口都委托给它（[规约 §11](docs/mds/stage-workflow/writing-workflow-conventions.md) 第 5 条）。
 
-六个 skill（下表以 † 标注）仅限显式调用（slash-only）：接入、故事、提纲、回复、投稿与海报选择。六套具名 harness 的 manifest 使用 `disable-model-invocation: true`；Codex 在 `.codex/skills/` 中使用 `allow_implicit_invocation: false`，再链接到共用根；Devin 在 `.devin/skills/` 中为每个仅限显式调用的 skill 准备一个仅供用户调用的包装。Antigravity 的 `/stage` 与 `/stage-auto` 包装带有 `disable-model-invocation: true`，而直接从共享 `.agents/skills/` 加载的这六个 skill 仍只靠名册约束。CI 会把这些约束都与[规约 §11](docs/mds/stage-workflow/writing-workflow-conventions.md) 核对。
+六个 skill（下表以 † 标注）仅限显式调用（slash-only）：接入、故事、提纲、回复、投稿与海报选择。通用路由 `/stage` 绝不会自行启动它们——仅在你点名调用，或亲自输入 `/stage-auto <目标>` 授予目标运行权限（且每个强制确认点照常询问）时运行。六套具名 harness 的 manifest 使用 `disable-model-invocation: true`；Codex 在 `.codex/skills/` 中使用 `allow_implicit_invocation: false`，再链接到共用根；Devin 在 `.devin/skills/` 中为每个仅限显式调用的 skill 准备一个仅供用户调用的包装。Antigravity 的 `/stage` 与 `/stage-auto` 包装带有 `disable-model-invocation: true`，而直接从共享 `.agents/skills/` 加载的这六个 skill 仍只靠名册约束。CI 会把这些约束都与[规约 §11](docs/mds/stage-workflow/writing-workflow-conventions.md) 核对。
 
 <div align="center">
   <img src="docs/srcs/stage-writing-workflow.png" alt="STAGE 写作工作流：十五个 skill 的调用顺序与一个横向通读的 skill、各自写出什么，以及起草循环与拒稿回流如何闭合" width="100%">

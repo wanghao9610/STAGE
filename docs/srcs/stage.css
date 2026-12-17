@@ -587,11 +587,25 @@ h2 {
   background: var(--panel-hi);
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4);
 }
-.skill code {
+.skill > code {
   font-family: var(--mono);
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--phase-c, var(--gold));
+}
+.explicit-badge {
+  display: inline-block;
+  margin-left: 0.38rem;
+  padding: 0.02rem 0.42rem;
+  border: 1px solid color-mix(in srgb, var(--phase-c, var(--gold)) 45%, transparent);
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.35;
+  vertical-align: middle;
+  color: var(--phase-c, var(--gold));
+  background: color-mix(in srgb, var(--phase-c, var(--gold)) 11%, transparent);
 }
 .skill p { margin-top: 0.3rem; font-size: 0.82rem; color: var(--text-dim); line-height: 1.5; }
 @media (max-width: 760px) {
@@ -803,7 +817,8 @@ a:focus-visible {
 [data-theme="light"] .family-step,
 [data-theme="light"] .family-links a:hover,
 [data-theme="light"] .card-icon { color: color-mix(in srgb, var(--card-c, var(--gold)) 68%, #1b2240); }
-[data-theme="light"] .skill code { color: color-mix(in srgb, var(--phase-c, var(--gold)) 75%, #1b2240); }
+[data-theme="light"] .skill > code,
+[data-theme="light"] .explicit-badge { color: color-mix(in srgb, var(--phase-c, var(--gold)) 75%, #1b2240); }
 /* the pale "read across" phase would vanish on a light sky; inline styles need !important */
 [data-theme="light"] .phase[style*="#c8d2f2"] { --phase-c: #8590b4 !important; --phase-glow: rgba(133, 144, 180, 0.4) !important; }
 [data-theme="light"] .tree-window,

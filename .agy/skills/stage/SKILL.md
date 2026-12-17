@@ -13,6 +13,6 @@ Antigravity spells the roster's invocations as written: `/stage` is this generic
 
 Do not reproduce a selected skill's workflow from this router.
 For an unmarked skill, load and follow that `stage-*` skill from the current project's `.agents/skills/`.
-For a skill marked `†`, show the exact `/stage-<name> <argument>` invocation and stop; the user typing it is the confirmation.
+For a skill marked `†`, ask for explicit confirmation, show the exact `/stage-<name> <argument>` invocation, and wait.
 
 If `.agents/commands/stage.md` is missing, report that the project does not contain the STAGE routing roster instead of guessing from this wrapper.
