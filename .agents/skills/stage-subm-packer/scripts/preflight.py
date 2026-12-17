@@ -195,13 +195,13 @@ def strip_yaml_value(raw):
 def parse_frontmatter(text):
     """Parse YAML frontmatter scalars and simple list fields (e.g. sources:)."""
     lines = text.splitlines()
-    if not lines or lines[0].rstrip("\r") != "---":
+    if not lines or lines[0].rstrip(" \t\r") != "---":
         return None
     fields = {}
     cur_list_key = None
     for raw in lines[1:]:
         line = raw.rstrip("\r")
-        if line == "---":
+        if line.rstrip(" \t") == "---":
             return fields
         m = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
         if m:
@@ -876,7 +876,18 @@ def is_binary_file(path):
     return b"\x00" in sample
 
 
-def has_real_email(text, ignore_example=False):
+ANON_ID_MACROS = frozenset({
+    "author", "affiliation", "contribution", "correspondence",
+    "email", "code", "project", "dataset", "demo", "metadata",
+})
+
+ANON_ACK_HEADINGS = frozenset({
+    "section", "subsection", "subsubsection", "paragraph", "parahead",
+})
+
+
+def find_real_emails(text, ignore_example=False):
+    found = []
     for m in EMAIL_RE.finditer(text):
         addr = m.group(0).lower()
         if IMAGE_AT_EXT_RE.search(addr):
@@ -885,8 +896,55 @@ def has_real_email(text, ignore_example=False):
             continue
         if ignore_example and addr.endswith(("@example.com", "@example.invalid", "@example.org")):
             continue
-        return addr
-    return None
+        found.append(addr)
+    return found
+
+
+def extract_macros_with_args(text, names):
+    """Extract (offset, cmd_name, arg_text_or_none) for macros in names (comment-free stream)."""
+    results = []
+    n = len(text)
+    i = 0
+    while i < n:
+        if text[i] != "\\":
+            i += 1
+            continue
+        bs_start = i
+        while i < n and text[i] == "\\":
+            i += 1
+        if (i - bs_start) % 2 == 0:
+            continue
+        cmd_start = i - 1
+        name_start = i
+        while i < n and text[i].isalpha():
+            i += 1
+        cmd = text[name_start:i]
+        if cmd not in names:
+            continue
+        pos = i
+        if pos < n and text[pos] == "*":
+            pos += 1
+        while True:
+            p2 = skip_ws(text, pos)
+            if p2 < n and text[p2] == "[":
+                opt, p3 = consume_balanced(text, p2, "[", "]")
+                if opt is None:
+                    break
+                pos = p3
+            else:
+                break
+        p2 = skip_ws(text, pos)
+        if p2 < n and text[p2] == "{":
+            arg, end_pos = consume_balanced(text, p2, "{", "}")
+            results.append((cmd_start, cmd, arg))
+            # Continue scanning inside nested arguments (e.g., \correspondence{\email{...}})
+            # so inner macros are checked independently too.
+            if arg is not None:
+                i = p2 + 1
+                continue
+        else:
+            results.append((cmd_start, cmd, None))
+    return results
 
 
 def scan_anon_tex(rel, text):
@@ -894,60 +952,70 @@ def scan_anon_tex(rel, text):
     violations = []
     warnings = []
 
+    # 1. Typeset identity leaks over joined comment-stripped TeX stream (handles multi-line macros
+    #    and inspects every macro argument independently rather than masking the whole line).
+    stream, line_starts = build_tex_stream(text)
+    masked_stream = re.sub(r"\\\\", "\x01\x01", stream)
+
+    target_macros = ANON_ID_MACROS | ANON_ACK_HEADINGS | {"thanks", "acks", "begin"}
+    for off, cmd, arg in extract_macros_with_args(stream, target_macros):
+        lno = offset_to_line(line_starts, off)
+        if cmd == "author":
+            if arg is None or "anonymous" not in arg.lower():
+                violations.append(f"[anon-leak] {rel}:{lno}: typeset \\author without 'anonymous'")
+        elif cmd in ANON_ID_MACROS:
+            if arg is not None and "anonymous" not in arg.lower():
+                violations.append(f"[anon-leak] {rel}:{lno}: typeset \\{cmd} without 'anonymous'")
+        elif cmd == "thanks":
+            if arg is not None:
+                violations.append(f"[anon-leak] {rel}:{lno}: typeset \\thanks{{}}")
+        elif cmd in ANON_ACK_HEADINGS:
+            if arg is not None and "acknowledg" in arg.lower():
+                violations.append(f"[anon-leak] {rel}:{lno}: typeset acknowledgments heading (\\{cmd})")
+        elif cmd == "acks":
+            violations.append(f"[anon-leak] {rel}:{lno}: typeset \\acks macro")
+        elif cmd == "begin":
+            if arg is not None and arg.strip().lower().startswith("ack"):
+                violations.append(f"[anon-leak] {rel}:{lno}: typeset acknowledgments environment (\\begin{{{arg.strip()}}})")
+
+    # 2. Per-line checks: typeset email addresses (independent of 'anonymous' elsewhere on the line)
+    #    and comment warnings under --anon.
     for lno, raw in enumerate(text.splitlines(), start=1):
         line = raw.rstrip("\r")
         code, comment = strip_tex_comment(line)
 
-        # 1. Typeset identity leaks (matching lint.sh hard rules)
         if code.strip():
-            masked = re.sub(r"\\\\", "\x01", code)
-            low = masked.lower()
-            if re.search(r"\\author(?![A-Za-z])", masked) and "anonymous" not in low:
-                violations.append(f"[anon-leak] {rel}:{lno}: typeset \\author without 'anonymous'")
-            elif (
-                re.search(
-                    r"\\(?:affiliation|contribution|correspondence|email|code|project|dataset|demo|metadata)"
-                    r"(?:\[[^\]]*\])?\s*\{",
-                    masked,
-                )
-                and "anonymous" not in low
-            ):
-                violations.append(f"[anon-leak] {rel}:{lno}: typeset identity metadata macro without 'anonymous'")
-            elif has_real_email(code) and "anonymous" not in low:
-                violations.append(f"[anon-leak] {rel}:{lno}: typeset email address ({has_real_email(code)})")
-            elif re.search(r"\\thanks\s*\{", masked):
-                violations.append(f"[anon-leak] {rel}:{lno}: typeset \\thanks{{}}")
-            elif (
-                re.search(r"\\(?:(?:sub)*section|paragraph)\*?\s*\{[^}]*acknowledg", low)
-                or re.search(r"\\begin\s*\{ack", low)
-                or re.search(r"\\acks(?![a-z])", low)
-            ):
-                violations.append(f"[anon-leak] {rel}:{lno}: typeset acknowledgments section/macro")
+            for addr in find_real_emails(code):
+                violations.append(f"[anon-leak] {rel}:{lno}: typeset email address ({addr})")
 
-        # 2. Comment warnings under --anon
         if comment:
-            clow = comment.lower()
             if re.search(r"%\s*src:.*mates/", comment):
                 warnings.append(f"[anon-src-comment] {rel}:{lno}: commented provenance path leaks mates/: {comment.strip()}")
             else:
-                has_id_macro = bool(
-                    re.search(
-                        r"\\(?:author|affiliation|contribution|correspondence|email|code|project|dataset|demo|metadata|thanks|acks)(?![a-z])"
-                        r"|\\(?:(?:sub)*section|paragraph)\*?\s*\{[^}]*acknowledg"
-                        r"|\\begin\s*\{ack",
-                        clow,
-                    )
-                )
-                real_mail = has_real_email(comment, ignore_example=True)
-                has_gh = bool(re.search(r"github\.com/[A-Za-z0-9_.-]+", comment))
-                if (has_id_macro and "anonymous" not in clow) or real_mail or has_gh:
+                flagged_comment = False
+                for _off, cmd, arg in extract_macros_with_args(comment, target_macros):
+                    if cmd in ANON_ID_MACROS:
+                        if arg is not None:
+                            if "anonymous" not in arg.lower():
+                                flagged_comment = True
+                        elif "anonymous" not in comment.lower():
+                            flagged_comment = True
+                    elif cmd in ("thanks", "acks"):
+                        flagged_comment = True
+                    elif cmd in ANON_ACK_HEADINGS and arg is not None and "acknowledg" in arg.lower():
+                        flagged_comment = True
+                    elif cmd == "begin" and arg is not None and arg.strip().lower().startswith("ack"):
+                        flagged_comment = True
+                if (
+                    flagged_comment
+                    or find_real_emails(comment, ignore_example=True)
+                    or re.search(r"github\.com/[A-Za-z0-9_.-]+", comment)
+                ):
                     warnings.append(f"[anon-comment] {rel}:{lno}: commented identity/link line: {comment.strip()}")
 
-    # Check \documentclass{stys/stage} without anon option in main.tex
+    # 3. Check \documentclass{stys/stage} without anon option in main.tex
     if PurePosixPath(rel).name == "main.tex":
-        stream, line_starts = build_tex_stream(text)
-        masked = re.sub(r"\\\\", "\x01", stream)
-        m_doc = re.search(r"\\documentclass\s*(?:\[([^\]]*)\])?\s*\{\s*stys/stage\s*\}", masked)
+        m_doc = re.search(r"\\documentclass\s*(?:\[([^\]]*)\])?\s*\{\s*stys/stage\s*\}", masked_stream)
         if m_doc:
             opts = [o.strip() for o in (m_doc.group(1) or "").split(",") if o.strip()]
             if "anon" not in opts:

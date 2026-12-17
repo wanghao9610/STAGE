@@ -137,12 +137,12 @@ def strip_yaml_value(raw):
 
 def parse_frontmatter(text):
     lines = text.splitlines()
-    if not lines or lines[0].rstrip("\r") != "---":
+    if not lines or lines[0].rstrip(" \t\r") != "---":
         return None
     fields = {}
     for raw in lines[1:]:
         line = raw.rstrip("\r")
-        if line == "---":
+        if line.rstrip(" \t") == "---":
             return fields
         m = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
         if m:

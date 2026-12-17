@@ -562,6 +562,7 @@ def analyze_files(files, never_rules):
             )
             display_math_count += len(re.findall(r"\\\[", masked))
             # Count $$ opening pairs (excluding escaped \$)
+            was_dollar_math = in_dollar_math
             unesc_dd = [m.start() for m in re.finditer(r"\$\$", masked) if leading_backslashes(masked, m.start()) % 2 == 0]
             if unesc_dd:
                 for _ in unesc_dd:
@@ -580,7 +581,7 @@ def analyze_files(files, never_rules):
             opens = re.findall(r"\\begin\s*\{([^}]+)\}", masked)
             closes = re.findall(r"\\end\s*\{([^}]+)\}", masked)
 
-            was_skipping = bool(skip_stack) or in_bracket_math
+            was_skipping = bool(skip_stack) or in_bracket_math or was_dollar_math
             for env in opens:
                 if env in SKIP_PROSE_ENVS:
                     skip_stack.append(env)
@@ -594,7 +595,7 @@ def analyze_files(files, never_rules):
                 elif env in skip_stack:
                     skip_stack.remove(env)
 
-            if was_skipping or skip_stack or in_bracket_math:
+            if was_skipping or skip_stack or in_bracket_math or in_dollar_math:
                 continue
             if "\\[" in masked and "\\]" in masked:
                 # Strip single-line display math before prose test

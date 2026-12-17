@@ -135,12 +135,12 @@ def strip_yaml_value(raw):
 def parse_frontmatter(text):
     """Parse leading YAML frontmatter into a dict of scalar fields (lowercase keys)."""
     lines = text.splitlines()
-    if not lines or lines[0].rstrip("\r") != "---":
+    if not lines or lines[0].rstrip(" \t\r") != "---":
         return None
     fields = {}
     for raw in lines[1:]:
         line = raw.rstrip("\r")
-        if line == "---":
+        if line.rstrip(" \t") == "---":
             return fields
         m = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
         if m:
@@ -154,12 +154,12 @@ def report_fields(path):
     """Read scope and inputs_sha256 from a report's frontmatter, stripping '#' comments."""
     ensure_regular_file(path)
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    if not lines or lines[0].rstrip("\r") != "---":
+    if not lines or lines[0].rstrip(" \t\r") != "---":
         raise ValueError("report has no frontmatter")
     fields = {}
     for raw in lines[1:]:
         line = raw.rstrip("\r")
-        if line == "---":
+        if line.rstrip(" \t") == "---":
             return fields
         m = re.match(r"^(scope|inputs_sha256):\s*(.*)$", line)
         if m:

@@ -307,10 +307,10 @@ class CiteCheckTests(HelperFixture):
         digest_line = snap.stdout.strip()
         self.assertRegex(digest_line, r"^inputs_sha256: v1:[0-9a-f]{64}$")
 
-        # Report with YAML inline # comments
+        # Report with YAML inline # comments and trailing spaces/tabs on --- delimiters
         r_cur = self.write(
             "wkdrs/reports/CITES_2026-08-02.md",
-            f"---\nscope: all  # whole manuscript\n{digest_line}  # generated\n---\nOK\n",
+            f"---  \nscope: all  # whole manuscript\n{digest_line}  # generated\n---\t \nOK\n",
         )
         r_stale = self.write(
             "wkdrs/reports/CITES_2026-08-01.md",
@@ -587,6 +587,16 @@ class StyleMetricsTests(HelperFixture):
         self.assertIn("lists=2 (itemize=1, enumerate=1)", r.stdout)
         self.assertIn("2 display-math env(s)", r.stdout)
 
+        # Regression: multi-line $$ ... $$ must not count inner equation lines as prose
+        ml = self.write(
+            "manus/secs/02_multiline_math.tex",
+            "One real sentence here.\n$$\nx + y = z\n$$\n",
+        )
+        r_ml = self.run_py(STYLE_METRICS, str(ml))
+        self.assertEqual(r_ml.returncode, 0, r_ml.stdout + r_ml.stderr)
+        self.assertIn("Prose lines measured: 1", r_ml.stdout)
+        self.assertIn("1 display-math env(s)", r_ml.stdout)
+
         fifo = self.paper / "manus/secs/02_fifo.tex"
         os.mkfifo(fifo)
         rf = self.run_py(STYLE_METRICS, str(fifo))
@@ -748,19 +758,19 @@ class PosterCheckTests(HelperFixture):
         ev = self.write("mates/exp/results.md", "mIoU: 54.6\n")
         ev_sha = sha256_bytes(ev.read_bytes())
         self.write("mates/MANIFEST.md", f"# Manifest\n\n## exp/results.md\n- sha256: {ev_sha}\n")
-        self.write("notes/story.md", "---\ncycle: cvpr_2027\n---\n# Story\n")
+        self.write("notes/story.md", "---  \ncycle: cvpr_2027\n---\t\n# Story\n")
         self.write_bytes("manus/figs/srcs/00_teaser.pdf", b"%PDF-1.4 teaser\n")
         self.write_bytes("manus/figs/srcs/03_arch.png", b"\x89PNG\r\n\x1a\n")
         self.write(
             "cycls/cvpr_2027/poster/POSTER_PLAN.md",
-            "---\n"
+            "--- \n"
             "cycle: cvpr_2027\n"
             "size: A0\n"
             "orientation: portrait\n"
             "size_confirmed: 2026-08-01\n"
             "layout: billboard\n"
             "state: drafted\n"
-            "---\n"
+            "---  \n"
             "## Evidence\n"
             f"- mates/exp/results.md — sha256: {ev_sha}\n",
         )
@@ -936,8 +946,8 @@ class PreflightTests(HelperFixture):
             "\\begin{document}\n\\input{secs/01_intro}\n\\end{document}\n",
         )
         self.write("manus/secs/01_intro.tex", "Intro prose.\n")
-        self.write("notes/story.md", "---\ncycle: cvpr_2027\n---\n# Story\n")
-        self.write("notes/adopt.md", "---\nadopted: 2026-07-01\nbackfilled: 2026-08-01\n---\n")
+        self.write("notes/story.md", "---  \ncycle: cvpr_2027\n---\t \n# Story\n")
+        self.write("notes/adopt.md", "--- \nadopted: 2026-07-01\nbackfilled: 2026-08-01\n---  \n")
         self.write(
             "notes/claims.md",
             "---\nupdated: 2026-08-01\n---\n"
@@ -1182,6 +1192,25 @@ class PreflightTests(HelperFixture):
         bad_doc = self.run_py(PREFLIGHT, "verify-pkg", str(pkg), "--anon")
         self.assertEqual(bad_doc.returncode, 2, bad_doc.stdout + bad_doc.stderr)
         self.assertIn("lacks 'anon' option", bad_doc.stdout)
+
+        # Regression: independent macro/email checks (no elif masking) + \parahead{Acknowledgments.}
+        (pkg / "main.tex").write_text(
+            "\\documentclass[anon]{stys/stage}\n"
+            "\\author{Anonymous Authors} \\email{alice@uni.edu}\n"
+            "\\begin{document}\n"
+            "\\parahead{Acknowledgments.} We thank collaborators.\n"
+            "% \\author{Anonymous Authors} \\email{bob@uni.edu}\n"
+            "% \\parahead{Acknowledgments.}\n"
+            "\\end{document}\n",
+            encoding="utf-8",
+        )
+        bad_multi = self.run_py(PREFLIGHT, "verify-pkg", str(pkg), "--anon")
+        self.assertEqual(bad_multi.returncode, 2, bad_multi.stdout + bad_multi.stderr)
+        self.assertIn("typeset \\email without 'anonymous'", bad_multi.stdout)
+        self.assertIn("typeset email address (alice@uni.edu)", bad_multi.stdout)
+        self.assertIn("typeset acknowledgments heading (\\parahead)", bad_multi.stdout)
+        self.assertIn("WARN [anon-comment] main.tex:5:", bad_multi.stdout)
+        self.assertIn("WARN [anon-comment] main.tex:6:", bad_multi.stdout)
 
         # FIFO inside pkg_dir fails fast with exit 1
         os.mkfifo(pkg / "fifo.tex")
