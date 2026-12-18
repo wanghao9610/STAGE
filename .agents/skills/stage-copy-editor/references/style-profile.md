@@ -1,6 +1,6 @@
 # Style Profile — the dials, where they come from, and how each one is measured
 
-`notes/style.md` records how this paper's prose should read, once, so that a drafting run six weeks from now writes the same voice as this one. The schema is conventions §8.11; this file is the working detail: the closed vocabulary of dials, the three ways to arrive at a set of them, the measurement recipe behind every line the polish report prints, and the presets a cold start can begin from.
+`notes/style.md` records how this paper's prose should read, once, so that a drafting run six weeks from now writes the same voice as this one. The schema is conventions §8.11; this file is the working detail: the closed vocabulary of dials, the three ways to arrive at a set of them, the measurement recipe behind every line the polish report prints, and the presets a cold start can begin from. `notes/style.md` is co-owned at the section level with `stage-figs-designer`: this skill owns the four prose sections (`## Dials`, `## Prefer / Avoid`, `## Never`, `## Samples`) and **must preserve any existing `## Visual` section verbatim and untouched** (and `style_metrics.pl` ignores `## Visual` cleanly).
 
 Read it before the first question of a `style` run.
 
@@ -135,7 +135,7 @@ Starting points, not house style. Each is a full dial set; the author edits rows
 
 ## What never enters the profile
 
-- **A rule that belongs to another file.** A terminology decision is `notes/notation.md`'s Terminology canon; a page budget is `notes/outline.md`'s; a page limit or an anonymity requirement is `venue.yml`'s. A dial that restates one of those creates a second source of truth that will drift.
+- **A rule that belongs to another file or section.** A terminology decision is `notes/notation.md`'s Terminology canon; a page budget is `notes/outline.md`'s; a page limit or an anonymity requirement is `venue.yml`'s; figure typefaces, visual palettes, slot widths, and display plans belong to `## Visual` (`stage-figs-designer`, preserved verbatim here). A prose dial that restates one of those creates a second source of truth that will drift.
 - **A rule about content.** "Always compare against three baselines" is an outline decision. "Do not overclaim" is the ledger's job and §9's. The profile has no opinion about what the paper says.
 - **A rule about a language other than English.** Everything under `manus/` is English whatever `STAGE_LANG` says (conventions §7.6); the profile's `Notes` column may be written in the run's language, and its settings may not.
 - **Anything the author has not confirmed this run.** Dials are the author's, not the pass's — an unanswered dial takes its preset default and is logged as taken, never invented and presented as theirs.

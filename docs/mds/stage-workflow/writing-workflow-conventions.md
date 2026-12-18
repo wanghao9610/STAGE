@@ -17,17 +17,17 @@ Skills load only the sections their manifest names (by line range) rather than r
 | `§0` | `L45–67` | Vocabulary and term cross-references |
 | `§1` | `L69–104` | Git: one commit per run, non-committing skills, stages table, universal rules, commit guard |
 | `§2` | `L106–126` | The STOP line (hard refusals no approval unlocks) |
-| `§3` | `L128–157` | `.env` (`RESEARCH_HOME`, `LATEX_ENGINE`, `ANON`, `STAGE_LANG`, `INVOLVE`) and build toolchain |
-| `§4` | `L159–164` | Real dates from the system clock |
-| `§5` | `L166–173` | Manuscript, section (`<nn>_<slug>`), and active cycle resolution |
-| `§6` | `L175–195` | Delegation, fan-out, single-writer boundary, per-host rate division, collaborative multi-agent sessions |
-| `§7` | `L197–238` | Dialogue: prior authorization (`§7.2`), exact next command (`§7.5`), `STAGE_LANG` (`§7.6`), `INVOLVE` (`§7.7`), human-writing contract |
-| `§8` | `L240–433` | Output table, artifact provenance (`model_id`/`model_trail`), `MANIFEST.md`, `notes/style.md`, `venue.yml` |
-| `§9` | `L435–489` | Fabrication boundary: fingerprinted evidence, `\todo{...}`, citable facts (`§9b`), venue rules (`§9c`), no approval override (`§9e`) |
-| `§10` | `L491–580` | Project layout, `manus/` preprint vs `cycls/*/template/`, `<nn>_<slug>` naming (`§10.6`) |
-| `§11` | `L582–609` | Skill roster, explicit-only (`†`) guard, and `stage-auto` explicit goal-run grant (`§11.5`) |
-| `§12` | `L611–625` | Project memory (`.stage/memory/`), frontmatter, 180-day `env` aging, retirement |
-| `§13` | `L627–675` | Harness hooks, model provenance (`--resolve` / `--check`), and multi-agent adapters |
+| `§3` | `L128–161` | `.env` (`RESEARCH_HOME`, `LATEX_ENGINE`, `ANON`, `STAGE_LANG`, `INVOLVE`, `CHROME`, `FIG_FONTS_DIR`) and build toolchain |
+| `§4` | `L163–168` | Real dates from the system clock |
+| `§5` | `L170–177` | Manuscript, section (`<nn>_<slug>`), and active cycle resolution |
+| `§6` | `L179–199` | Delegation, fan-out, single-writer boundary, per-host rate division, collaborative multi-agent sessions |
+| `§7` | `L201–242` | Dialogue: prior authorization (`§7.2`), exact next command (`§7.5`), `STAGE_LANG` (`§7.6`), `INVOLVE` (`§7.7`), human-writing contract |
+| `§8` | `L244–446` | Output table, artifact provenance (`model_id`/`model_trail`), `MANIFEST.md`, `notes/style.md`, `venue.yml` |
+| `§9` | `L448–502` | Fabrication boundary: fingerprinted evidence, `\todo{...}`, citable facts (`§9b`), venue rules (`§9c`), no approval override (`§9e`) |
+| `§10` | `L504–594` | Project layout, `manus/` preprint vs `cycls/*/template/`, `<nn>_<slug>` naming (`§10.6`) |
+| `§11` | `L596–623` | Skill roster, explicit-only (`†`) guard, and `stage-auto` explicit goal-run grant (`§11.5`) |
+| `§12` | `L625–639` | Project memory (`.stage/memory/`), frontmatter, 180-day `env` aging, retirement |
+| `§13` | `L641–689` | Harness hooks, model provenance (`--resolve` / `--check`), and multi-agent adapters |
 
 | Group | Skills | Sections to load |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Terms this file and every `SKILL.md` use without re-explaining. Each is defined 
 | what it may write | the paths a skill, or a subagent it dispatches, may create or edit — and nothing outside them | §6, §8 |
 | fallback | the route taken when the first choice returns nothing | §6, §13 |
 | fan-out | several subagents, run concurrently or in turn as the main agent judges, on independent pieces, no two of them writing the same file | §6 |
-| style profile | `notes/style.md`: the author's prose preferences as dials a run applies and a report measures; binds `manus/` prose only | §8 |
+| style profile | `notes/style.md`: the author's prose preferences (`## Dials`..`## Samples`, owned by `stage-copy-editor`) and visual system (`## Visual`, owned by `stage-figs-designer`), each section preserved by the other writer | §8 |
 | cycle | one submission attempt at one venue: `cycls/<venue>_<year>/` and everything in it | §5, §8 |
 | active cycle | the cycle skills act on: `cycle:` in `notes/story.md` frontmatter | §5 |
 | venue profile | `cycls/<cycle>/venue.yml`: the venue's rules, entered only as user-confirmed facts | §8, §9 |
@@ -80,7 +80,7 @@ Terms this file and every `SKILL.md` use without re-explaining. Each is defined 
 | `stage-outl-planner` | offered once when the run ends | `notes/outline.md`, `notes/notation.md`, new `manus/secs/` skeletons, the `\input`, `\title`, teaser-slot, and placeholder edits in `manus/main.tex`, and after a renumbering or re-key the `git mv` renames — each section with the figure files, figure graphics and sources, and tables it owns (§10.6) — with the include lines, the `notes/claims.md` `Stated in` tokens, and the open `tasks/` boxes they changed |
 | `stage-sect-drafter` | offered once per drafted section | that section's `.tex`, plus its ledger, notation, and outline updates, and the `tasks/<cycle>_promises.md` boxes it ticked |
 | `stage-tabs-builder` | offered once when the run ends | the tables written, plus their outline and ledger updates, and the `tasks/<cycle>_promises.md` boxes it ticked |
-| `stage-figs-designer` | offered once when the run ends | `manus/figs/` figure files, `manus/figs/srcs/` renders and sources, outline and ledger updates, and the `tasks/<cycle>_promises.md` boxes it ticked |
+| `stage-figs-designer` | offered once when the run ends | `manus/figs/` figure files, `manus/figs/srcs/` renders and sources, `notes/style.md` (`## Visual` only, preserving prose sections), outline and ledger updates, `tasks/figs_handover.md` (when logging prose-alignment boxes), and the `tasks/<cycle>_promises.md` boxes it ticked |
 | `stage-refs-curator` | offered once when the run ends | `manus/bibs/reference.bib`, `notes/refs/` notes and index |
 | `stage-copy-editor` | offered once after the pass | only the `.tex` files the pass edited, the `notes/outline.md` Sections rows it polished, and `tasks/polish_followups.md`, or `notes/style.md` alone after a `style` run — the polish report stays in `wkdrs/` |
 | `stage-clms-auditor` | offered once after the audit | `notes/claims.md` status flips, the new `tasks/` items, and `notes/adopt.md` when the run set its `backfilled:` — the audit report stays in `wkdrs/` |
@@ -127,7 +127,7 @@ Skills may edit text, run builds, and run **light validation**. Anything **heavy
 
 ## 3. `.env` and the build toolchain
 
-The seven variables, as `.env.example` ships them:
+The nine variables, as `.env.example` ships them:
 
 ```bash
 # Default research/evidence repo (optional — leave empty when writing without one)
@@ -144,9 +144,13 @@ STAGE_HARNESSES=
 INVOLVE=medium
 # Optional. Reply and document language: en | zh; empty = follow the conversation
 STAGE_LANG=
+# Optional. Explicit Chrome/Chromium binary path for fig_render.pl html/grid/pages
+CHROME=
+# Optional. Directory of custom .ttf/.otf figure fonts for fig_render.pl (never manus/figs/srcs/fonts/)
+FIG_FONTS_DIR=
 ```
 
-Five of them are read by the scripts under `execs/`. The other two no script reads; the skills do — `STAGE_LANG` and `INVOLVE` (§7.6, §7.7) — and `INVOLVE` is read once more by the harness hooks that answer a permission prompt at `low` (§7.7).
+Five of them are read by the scripts under `execs/`, two optional visual-toolchain overrides (`CHROME`, `FIG_FONTS_DIR`) are read by `fig_render.pl` (environment, then `.env`, then auto-detection), and the remaining two no `execs/` script reads; the skills do — `STAGE_LANG` and `INVOLVE` (§7.6, §7.7) — and `INVOLVE` is read once more by the harness hooks that answer a permission prompt at `low` (§7.7).
 
 1. **`.env` at the repository root is where these values live.** For the five the scripts read, the precedence is **environment, then `.env`, then the documented default**; the other two are read from `.env` alone (§7.6, §7.7), so a shell variable of the same name changes nothing. Each of those scripts reads the keys it needs out of the file rather than sourcing it, so `RESEARCH_HOME=… bash execs/scpts/import.sh` and `LATEX_ENGINE=xelatex bash execs/run.sh` mean what they say instead of being silently overridden by the file — the same order in `run.sh`, `update.sh`, `import.sh`, and `lint.sh`. A one-off override is a command-line variable or `--harnesses`; a lasting one is an edit to `.env`. Never guess a local path, never hardcode one, never read them from memory of another project. `.env` itself is git-ignored and machine-specific.
 2. **Every variable has a working default**, so a missing `.env` never blocks a build: `LATEX_ENGINE` falls back to pdflatex, `ANON` to false, `STAGE_LANG` to the conversation's own language. Empty `RESEARCH_HOME` is a supported state — writing without a paired repository — in which `import.sh` requires `--source` and evidence arrives as manual drops. A skill that needs `RESEARCH_HOME` and finds none asks (§7); it never invents a path.
@@ -250,10 +254,10 @@ Every skill's durable output, in one table. `stage-flow-status` reads this as th
 | Claim ledger | `stage-stry-coach` creates; `stage-sect-drafter`, `stage-tabs-builder`, `stage-figs-designer`, `stage-clms-auditor`, `stage-resp-writer` update; `stage-outl-planner` rewrites a renamed `Stated in` section, table, or figure token | `notes/claims.md` | per-claim `Status` column |
 | Outline | `stage-outl-planner` creates; drafter / figs / tabs skills and `stage-copy-editor` update their rows | `notes/outline.md` + `manus/secs/*.tex` skeletons | `finalized:`; per-row `Status` |
 | Notation | `stage-outl-planner` creates; `stage-sect-drafter` appends; `stage-copy-editor` enforces | `notes/notation.md` | `updated:` |
-| Style profile | `stage-copy-editor` creates and revises; `stage-sect-drafter` reads | `notes/style.md` | `updated:`, `source:` |
+| Style profile | `stage-copy-editor` owns prose sections (`## Dials`..`## Samples`); `stage-figs-designer` owns `## Visual` (each preserves the other untouched); `stage-sect-drafter`, `stage-tabs-builder`, `stage-pstr-builder`, `stage-subm-packer` read | `notes/style.md` | `updated:`, `source:` |
 | Section drafts | `stage-sect-drafter` | `manus/secs/<nn>_<slug>.tex` | Sections row status in outline |
 | Tables | `stage-tabs-builder` | `manus/tabs/<nn>_<slug>.tex` | per-data-row `% src:` comment; Tables row in outline |
-| Figures | `stage-figs-designer` | `manus/figs/<nn>_<slug>.tex`, `manus/figs/srcs/<nn>_<slug>.*` | per-caption-sentence `% src:` comment; Figures row in outline |
+| Figures | `stage-figs-designer` | `manus/figs/<nn>_<slug>.tex`, `manus/figs/srcs/<nn>_<slug>.*`, `notes/style.md` (`## Visual`), optional `tasks/figs_handover.md` | per-caption-sentence `% src:` comment; Figures row in outline |
 | References | `stage-refs-curator` | `manus/bibs/reference.bib`, `notes/refs/refs_index.md`, `notes/refs/<ABBREV>.md` | index presence |
 | Audit reports | `stage-clms-auditor`, `stage-cite-auditor`, `stage-copy-editor` | `wkdrs/reports/CLAIMS_<date>.md` (`CLAIMS_<date>_<scope>.md` when scoped), `CITES_<date>.md` (`CITES_<date>_<scope>.md` when scoped), `POLISH_<date>.md` (ephemeral); follow-ups in `tasks/claims_followups.md`, `tasks/cites_followups.md`, `tasks/polish_followups.md` (tracked) | date in filename; claims and citations `scope:` and `inputs_sha256:`; open follow-up checkboxes |
 | Simulated review | `stage-peer-reviewer` | `cycls/<cycle>/reviews/SIM_REVIEW_<date>.md` — the panel meta-review; per-perspective working files in `wkdrs/reports/peer_<cycle>_<date>/`. An `extern=` run registers nothing: its `REFEREE_<date>.md` reviews somebody else's paper and is not one of this paper's stages | date in filename |
@@ -399,7 +403,12 @@ The same producer's other durable artifact is `tasks/<cycle>_venue.md`, the venu
 
 ### 8.11 `notes/style.md`
 
-The author's prose preferences, written down once so every run that touches a sentence reads the same ones instead of inventing a voice per session. `stage-copy-editor` is its only writer (its `style` mode); `stage-sect-drafter` reads it while drafting and the polish pass reads it while editing. Caption prose written by `stage-tabs-builder` and `stage-figs-designer` acquires the voice at the next polish pass, not at authoring time — neither skill reads the profile, deliberately, so a table or figure run stays lean. Frontmatter: `updated:`, and `source:` — `interview` | `sample` | `preset:<name>` — recording how the dials were arrived at. Four sections:
+The author's prose preferences and paper-wide visual system, written down once and co-owned at the section level so every run works from the same contract instead of inventing a voice or palette per session:
+
+- **Prose sections (`stage-copy-editor style` owns; `stage-sect-drafter` reads):** `## Dials`, `## Prefer / Avoid`, `## Never`, and `## Samples`. Caption prose written by `stage-tabs-builder` and `stage-figs-designer` acquires the prose voice at the next polish pass rather than at authoring time. Every `stage-copy-editor style` run **must preserve any existing `## Visual` section verbatim and untouched** (and `style_metrics.pl` ignores `## Visual` cleanly).
+- **Visual section (`stage-figs-designer plan` owns; `stage-tabs-builder`, `stage-pstr-builder`, `stage-subm-packer`, and `audit_figs.pl` read):** `## Visual` (`### Visual dials`, `### Palette`, `### Display plan`, `### Visual references`; full schema in `stage-figs-designer/references/visual-standards.md`). Every `stage-figs-designer` write to `notes/style.md` **must preserve every prose section verbatim and untouched**, and may lazily create `notes/style.md` with frontmatter (`updated:`, `source: visual-plan`, `model_id:`, `model_trail:`) plus `## Visual` alone when the file does not exist yet.
+
+Frontmatter: `updated:`, and `source:` — `interview` | `sample` | `preset:<name>` | `visual-plan` — recording how the profile was initialized. Sections:
 
 ```markdown
 ## Dials
@@ -418,15 +427,19 @@ The author's prose preferences, written down once so every run that touches a se
 ## Never                   | Never | Use instead |          — the words and tics this paper does not use
 ## Samples                 paragraphs the author wrote or approved, each with its attribution
                            and one line naming what a run should take from it
+
+## Visual                  ### Visual dials | ### Palette | ### Display plan | ### Visual references
+                           — paper-wide figure typefaces, min type floor, measured slot widths,
+                             table styles, locked hex palette, non-repeating forms, mates/manual/ refs
 ```
 
-Every `Setting` and every `Never` cell is a short English literal, because a polish report measures against them and a measurement greps; the `Notes` and `Why` columns are free text in the run's language (§7.6).
+Every prose `Setting`, every `Never` cell, and every `## Visual` `Setting` / hex token is a short English literal, because deterministic scripts (`style_metrics.pl`, `audit_figs.pl`, `fig_check.pl`) parse them; the `Notes` and `Why` columns are free text in the run's language (§7.6).
 
-**Precedence, and it is why this file is a schema rather than a paragraph of taste.** §9 outranks it, then `notes/notation.md`, then the venue's format rules, then this profile. Concretely: no dial licenses a number, a citation key, or the removal of a `\todo{}` (§9a); no dial overrides a canon term or an abbreviation's first use (§8.6); and **no dial changes what a sentence asserts.** `hedging: minimal` tightens wording and never strips a qualifier the evidence requires — claim strength lives in the ledger row (§8.1), not in a preference, and a profile that would have to override one of these is a profile that is wrong. The run says so and leaves the sentence alone.
+**Precedence, and it is why this file is a schema rather than a paragraph of taste.** §9 outranks it, then `notes/notation.md`, then the venue's format rules, then this profile. Concretely: no prose or visual dial licenses a number, a citation key, or the removal of a `\todo{}` (§9a); no dial overrides a canon term or an abbreviation's first use (§8.6); and **no dial changes what a sentence or figure asserts.** `hedging: minimal` tightens wording and never strips a qualifier the evidence requires — claim strength lives in the ledger row (§8.1), not in a preference, and a profile that would have to override one of these is a profile that is wrong. The run says so and leaves the sentence alone.
 
-**A sample supplies dials, never sentences.** What crosses from a `## Samples` paragraph into `manus/` is the setting a run derived from it; wording that crosses is reuse, whatever the sample's origin. A sample from the author's own earlier paper carries the same rule, because a similarity check does not ask who wrote the source.
+**A sample supplies dials, never sentences; a visual reference supplies craft, never a copied composition.** What crosses from a `## Samples` paragraph into `manus/` is the setting a run derived from it; wording that crosses is reuse, whatever the sample's origin. A sample from the author's own earlier paper carries the same rule, because a similarity check does not ask who wrote the source. Likewise, a figure registered under `mates/manual/` and listed in `### Visual references` anchors craft and typography for hero figures without ever having its composition copied.
 
-**It binds `manus/` prose and nothing else.** Not the Markdown a run writes under `notes/`, `tasks/`, or `wkdrs/` — those are records with schemas of their own — and not `cycls/<cycle>/response/`, whose register is fixed by the venue's `response_type` and `response_limit`. The file is optional: absent means no profile applies, and no skill creates one as a side effect of another job.
+**Prose dials bind `manus/` prose alone; `## Visual` binds figures, tables, and poster palette harmony.** Neither binds the Markdown a run writes under `notes/`, `tasks/`, or `wkdrs/` — those are records with schemas of their own — nor `cycls/<cycle>/response/`, whose register is fixed by the venue's `response_type` and `response_limit`. The file is optional: absent means no profile applies, and no skill creates the other owner's sections as a side effect of its own job.
 
 ### 8.12 `tasks/*_followups.md`
 
@@ -496,7 +509,7 @@ Where a skill puts what it writes. Each destination is exclusive — a file belo
 |---|---|
 | Manuscript entry | `manus/main.tex` |
 | Section sources | `manus/secs/<nn>_<slug>.tex` (e.g. `00_abstract.tex`, `01_intro.tex`, `10_appx-details.tex`) |
-| Figures | `manus/figs/<nn>_<slug>.tex` figure files — the float, caption, label, and `\includegraphics{figs/srcs/<nn>_<slug>}` or inline TikZ; `manus/figs/srcs/<nn>_<slug>.*` the rendered graphic and editable sources — `<nn>` the key of the file that includes the figure (§10.6); every rendered graphic has a source file or a MANIFEST entry |
+| Figures | `manus/figs/<nn>_<slug>.tex` figure files — the float, caption, label, and `\includegraphics{figs/srcs/<nn>_<slug>}` or inline TikZ; `manus/figs/srcs/<nn>_<slug>.*` the rendered graphic and editable sources (`.html` HTML/SVG, `.py` Matplotlib, `.tex` TikZ, `.drawio`, or optional `.pptx` plus `.render.yml`/`.sources.md`/`.assets/`) — `<nn>` the key of the file that includes the figure (§10.6); every rendered graphic has a source file or a MANIFEST entry |
 | Tables | `manus/tabs/<nn>_<slug>.tex`, `<nn>` the key of the file that includes the table (§10.6) |
 | Bibliography | `manus/bibs/reference.bib` |
 | Venue styles | `manus/stys/`: `stage.cls`, `stage.sty`, and `stage.bst`, and nothing else — `manus/` is scanned by `lint.sh` and holds only files this workflow owns |
@@ -504,7 +517,7 @@ Where a skill puts what it writes. Each destination is exclusive — a file belo
 | Writing metadata | `notes/` fixed files: `story.md`, `claims.md`, `outline.md`, `notation.md`, `style.md`, `adopt.md`; reading notes in `notes/refs/` |
 | Submission cycles | `cycls/<venue>_<year>/`: `venue.yml`, `template/` (the official venue kit, unpacked whole, byte-for-byte, never edited), `reviews/`, `response/`, `SUBMISSION_<date>.md`, `poster/` (the poster plan and its source, with an official poster kit under `poster/template/`) |
 | Revision scratch, promise lists | `tasks/` |
-| Builds, ephemeral reports, fetch caches | `wkdrs/builds/`, `wkdrs/reports/`, `wkdrs/refs_<date>/raw/` (gitignored, regenerable) |
+| Builds, ephemeral reports, figure studio, fetch caches | `wkdrs/builds/`, `wkdrs/reports/`, `wkdrs/figs_studio/`, `wkdrs/refs_<date>/raw/` (gitignored, regenerable) |
 | What earlier sessions learned, owned by no other file | `.stage/memory/`; the git-ignored `.stage/memory/local/` for `machine:` scoped facts and anything kept off the repository (§12) |
 | Entrypoints | `execs/run.sh`, `execs/update.sh` — **execs/ root is closed**; utilities go in `execs/scpts/` (`inputs.sh`, `import.sh`, `lint.sh`, `fmt.sh`). Every script under `execs/` is upstream-managed and `execs/update.sh` overwrites all six; per-project settings live in `.env`, never in an edited copy of one |
 | Workflow docs (upstream-managed) | `docs/mds/stage-workflow/` |
@@ -552,7 +565,8 @@ Rules the table alone does not carry:
    every graphic and source they use sits in `figs/srcs/` under the figure file's own name;
    `figs/srcs/` also takes compound suffixes
    (`.sources.md`, `.render.yml`) and a `<nn>_<slug>` or `<nn>_<slug>.assets` directory for a
-   multi-file source. A number inside a slug is zero-padded to the width of the largest in its
+   multi-file source (custom font folders never live at `manus/figs/srcs/fonts/`, which breaks
+   `<nn>_<slug>`; use `.env` `FIG_FONTS_DIR`, `--fonts`, or a per-figure `<nn>_<slug>/` folder). A number inside a slug is zero-padded to the width of the largest in its
    series (`03_ablation-02` … `03_ablation-10`), and two names never differ only in a number's
    leading zeros (`03_seed1` beside `03_seed01`). A language twin would end its slug in `-zh`, but
    none exists here: everything under `manus/` is English (§7.6). With this grammar a directory lists
@@ -566,7 +580,7 @@ Rules the table alone does not carry:
    number of their own**: each takes the key of the one manuscript file that includes it — its owner — and `00` is
    reserved for an asset `main.tex` includes directly, whose outline `Section` reads `main.tex`
    (§8.5). So `main.tex` inputs `figs/00_teaser.tex` in its teaser slot, and its graphic
-   `figs/srcs/00_teaser.pdf` and source `figs/srcs/00_teaser.pptx` share that basename;
+   `figs/srcs/00_teaser.pdf` and editable source (`figs/srcs/00_teaser.html`, `.py`, `.tex`, or optional `.pptx`) share that basename;
    `secs/03_method.tex` inputs `figs/03_framework.tex`; `secs/04_experiments.tex` places
    `tabs/04_main-results.tex`; and `secs/10_appx-details.tex` places `tabs/10_extra-ablation.tex`.
    LaTeX numbers the floats and the outline's `F<n>`/`T<n>` ID is each one's stable identity, so an

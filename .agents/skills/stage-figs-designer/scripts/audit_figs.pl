@@ -22,8 +22,11 @@ use Cwd qw(getcwd realpath);
 use Digest::SHA ();
 use Encode qw(decode encode FB_DEFAULT);
 use Fcntl qw(S_ISREG O_RDONLY O_NONBLOCK);
+use File::Basename qw(dirname);
 use File::Spec ();
 use Getopt::Long qw(GetOptionsFromArray :config no_ignore_case bundling);
+use IPC::Open3 qw(open3);
+use Symbol qw(gensym);
 
 binmode(STDOUT, ':encoding(UTF-8)');
 binmode(STDERR, ':encoding(UTF-8)');
@@ -50,13 +53,15 @@ my %CFG = (
     owner_key_re         => qr/^(\d{2})_/,
     section_file_key_re  => qr/(?:^|\/)(\d{2})_[^\/]+\.tex\z/,
     graphic_exts         => [ '.pdf', '.png', '.jpg', '.jpeg', '.eps', '.svg', '.mps' ],
-    editable_exts        => [ '.pptx', '.py', '.tex', '.drawio' ],
+    editable_exts        => [ '.pptx', '.html', '.py', '.tex', '.drawio' ],
     slide_source_ext     => '.pptx',
     slide_sources_suffix => '.sources.md',
     render_meta_suffix   => '.render.yml',
     render_default_ext   => '.pdf',
-    legacy_source_exts   => [ '.py', '.tex', '.drawio' ],
-    render_yml_exts      => [ '.py', '.tex' ],
+    legacy_source_exts   => [ '.html', '.py', '.tex', '.drawio' ],
+    render_yml_exts      => [ '.html', '.py', '.tex' ],
+    style_path           => 'notes/style.md',
+    fig_check_script     => 'fig_check.pl',
 );
 
 my @GRAPHIC_EXTS  = @{ $CFG{graphic_exts} };
@@ -315,6 +320,187 @@ sub endswith_any {
         return 1 if length($str) >= $len && substr($str, -$len) eq $ext;
     }
     return 0;
+}
+
+sub is_binary_file {
+    my ($path, $root) = @_;
+    ensure_regular_file($path, $root);
+    my $fs = fs_path($path);
+    sysopen(my $fh, $fs, O_RDONLY | O_NONBLOCK) or return 1;
+    my $chunk = '';
+    my $n = sysread($fh, $chunk, 8192);
+    close($fh);
+    return 0 if !defined($n) || $n == 0;
+    return (index($chunk, "\x00") >= 0) ? 1 : 0;
+}
+
+sub run_cmd {
+    my ($cmd, %opts) = @_;
+    my $timeout = $opts{timeout} // 60;
+    my ($in, $out);
+    my $err = gensym();
+    my @fs_cmd = map { fs_path($_) } @$cmd;
+    my $pid = open3($in, $out, $err, @fs_cmd);
+    close($in);
+    binmode($out);
+    binmode($err);
+
+    my $stdout_bytes = '';
+    my $stderr_bytes = '';
+    my $out_open     = 1;
+    my $err_open     = 1;
+    my $deadline     = time() + $timeout;
+    my $timed_out    = 0;
+
+    while ($out_open || $err_open) {
+        my $rem = $deadline - time();
+        if ($rem <= 0) {
+            $timed_out = 1;
+            last;
+        }
+        my $rin = '';
+        vec($rin, fileno($out), 1) = 1 if $out_open;
+        vec($rin, fileno($err), 1) = 1 if $err_open;
+        my $nfound = select(my $rout = $rin, undef, undef, $rem);
+        if ($nfound < 0) {
+            next if $!{EINTR};
+            last;
+        }
+        if ($nfound == 0) {
+            $timed_out = 1;
+            last;
+        }
+        if ($out_open && vec($rout, fileno($out), 1)) {
+            my $buf = '';
+            my $n = sysread($out, $buf, 65536);
+            if (!defined $n) {
+                next if $!{EINTR};
+                $out_open = 0;
+            } elsif ($n == 0) {
+                $out_open = 0;
+            } else {
+                $stdout_bytes .= $buf;
+            }
+        }
+        if ($err_open && vec($rout, fileno($err), 1)) {
+            my $buf = '';
+            my $n = sysread($err, $buf, 65536);
+            if (!defined $n) {
+                next if $!{EINTR};
+                $err_open = 0;
+            } elsif ($n == 0) {
+                $err_open = 0;
+            } else {
+                $stderr_bytes .= $buf;
+            }
+        }
+    }
+    close($out);
+    close($err);
+    if ($timed_out) {
+        kill('KILL', $pid);
+        waitpid($pid, 0);
+        die "command timed out after ${timeout}s: $cmd->[0]\n";
+    }
+    waitpid($pid, 0);
+    my $status = $?;
+    my $rc = ($status == -1) ? 1 : (($status & 127) ? (128 + ($status & 127)) : ($status >> 8));
+    return (
+        $rc,
+        decode('UTF-8', $stdout_bytes, FB_DEFAULT),
+        decode('UTF-8', $stderr_bytes, FB_DEFAULT),
+    );
+}
+
+sub parse_visual_style {
+    my ($root) = @_;
+    my %vis = (
+        floor_pt    => undef,
+        slot_widths => {},
+        plan_widths => {},
+    );
+    my $style_path = join_path($root, $CFG{style_path});
+    return \%vis unless path_exists_or_symlink($style_path);
+    my $text = eval { safe_read_text($style_path, $root) };
+    return \%vis if $@ || !defined($text);
+
+    my $in_visual = 0;
+    my $subsec    = '';
+    my $headers;
+    my @plan_rows;
+
+    for my $raw (split_lines($text)) {
+        my $line = $raw;
+        $line =~ s/\r\z//;
+        if ($line =~ /\A##\s+(.*)\z/) {
+            my $h2 = lc(trim($1));
+            $in_visual = ($h2 eq 'visual') ? 1 : 0;
+            $subsec    = '';
+            $headers   = undef;
+            next;
+        }
+        next unless $in_visual;
+        if ($line =~ /\A###\s+(.*)\z/) {
+            $subsec  = lc(trim($1));
+            $headers = undef;
+            next;
+        }
+        my $cells = split_md_row($line);
+        if (!defined $cells) {
+            $headers = undef;
+            next;
+        }
+        next if is_md_separator($cells);
+        if (!defined $headers) {
+            $headers = [ map { lc(trim($_)) } @$cells ];
+            next;
+        }
+        my %row;
+        my $lim = @$headers < @$cells ? scalar(@$headers) : scalar(@$cells);
+        for my $i (0 .. $lim - 1) {
+            $row{ $headers->[$i] } = $cells->[$i];
+        }
+        if ($subsec =~ /\Avisual\s+dials/) {
+            my $dial = lc(trim(strip_ws_bt($row{dial} // '')));
+            my $val  = trim(strip_ws_bt($row{setting} // ''));
+            if ($dial eq 'min figure type' && $val =~ /([0-9]+(?:\.[0-9]+)?)\s*pt/i) {
+                $vis{floor_pt} = $1 + 0.0;
+            } elsif ($dial eq 'target slot widths') {
+                while ($val =~ /\b(1col|2col)\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*pt/gi) {
+                    $vis{slot_widths}{ lc($1) } = $2 + 0.0;
+                }
+                if (!%{ $vis{slot_widths} } && $val =~ /([0-9]+(?:\.[0-9]+)?)\s*pt/i) {
+                    $vis{slot_widths}{default} = $1 + 0.0;
+                }
+            }
+        } elsif ($subsec =~ /\Adisplay\s+plan/) {
+            push @plan_rows, \%row;
+        }
+    }
+
+    for my $pr (@plan_rows) {
+        my $id = lc(trim(strip_ws_bt($pr->{id} // '')));
+        next if $id eq '';
+        my $span = '';
+        for my $k (keys %$pr) {
+            if ($k =~ /span|width/i) {
+                $span = trim(strip_ws_bt($pr->{$k} // ''));
+                last;
+            }
+        }
+        next if $span eq '';
+        if ($span =~ /([0-9]+(?:\.[0-9]+)?)\s*pt/i) {
+            $vis{plan_widths}{$id} = $1 + 0.0;
+        } elsif ($span =~ /\b(?:2col|two[- ]?col|double|full|wide)\b/i && defined $vis{slot_widths}{'2col'}) {
+            $vis{plan_widths}{$id} = $vis{slot_widths}{'2col'};
+        } elsif ($span =~ /\b(?:1col|one[- ]?col|single)\b/i && defined $vis{slot_widths}{'1col'}) {
+            $vis{plan_widths}{$id} = $vis{slot_widths}{'1col'};
+        } elsif (defined $vis{slot_widths}{default}) {
+            $vis{plan_widths}{$id} = $vis{slot_widths}{default};
+        }
+    }
+
+    return \%vis;
 }
 
 # ==============================================================================
@@ -749,7 +935,7 @@ sub file_stem_and_key {
 # ==============================================================================
 sub audit_src_anchors {
     my ($root, $rel_path, $manifest, $disk_sha_cache, $require_sha) = @_;
-    my (@findings, @unchecked);
+    my (@findings, @unchecked, @cited_mates);
     my $text = safe_read_text(join_path($root, $rel_path), $root);
 
     my $lno = 0;
@@ -788,6 +974,7 @@ sub audit_src_anchors {
                         "[missing-evidence-file] $rel_path:$lno: $EV_PREFIX$mrel is missing on disk";
                     next;
                 }
+                push @cited_mates, $disk_path;
                 if (!exists $disk_sha_cache->{$mrel}) {
                     $disk_sha_cache->{$mrel} = sha256_file($disk_path, $root);
                 }
@@ -816,7 +1003,7 @@ sub audit_src_anchors {
             }
         }
     }
-    return (\@findings, \@unchecked);
+    return (\@findings, \@unchecked, \@cited_mates);
 }
 
 sub find_rendered_graphics_for_stem {
@@ -908,7 +1095,8 @@ sub check_render_yml {
 }
 
 sub run_audit {
-    my ($root) = @_;
+    my ($root, $no_pdf_check) = @_;
+    $no_pdf_check //= 0;
     my $outline_path = join_path($root, $CFG{outline_path});
     if (!path_exists_or_symlink($outline_path)) {
         die "$CFG{outline_path} is absent ($CFG{outline_missing_hint})\n";
@@ -918,12 +1106,18 @@ sub run_audit {
     my ($section_rows, $figure_rows) = parse_outline($outline_text);
     my $resolve_section_key = build_section_key_resolver($section_rows);
     my $manifest            = parse_manifest($root);
+    my $visual_style        = parse_visual_style($root);
     my %disk_sha_cache;
 
     my $figs_dir = join_path($root, $CFG{figs_dir});
     my $srcs_dir = join_path($root, $CFG{srcs_dir});
 
-    my (@findings, @unchecked_notes, @row_reports);
+    my $self_rp        = realpath(fs_path($0));
+    my $fig_check_path = defined($self_rp)
+        ? join_path(dirname(dec_utf8($self_rp)), $CFG{fig_check_script})
+        : undef;
+
+    my (@findings, @unchecked_notes, @row_reports, @pdf_warnings, @pdf_degraded);
     my %audited_src_files;
     my (%planned_files, %planned_stems, %mates_origin_stems);
 
@@ -941,6 +1135,9 @@ sub run_audit {
         my $source_rel   = normalize_source_path($row->{source} // '');
         my $status       = lc(strip_ws_bt($row->{status} // ''));
         my @row_issues;
+        my @row_cited_mates;
+        my @row_pdf_rels;
+        my $render_target_w;
 
         if ($file_rel eq '') {
             my $issue = "[missing-outline-file] $fid: empty File column in $CFG{outline_path}";
@@ -972,8 +1169,9 @@ sub run_audit {
             my $fig_text = safe_read_text($fig_path, $root);
             my (undef, $fig_graphics, $inline_flag) = extract_tex_commands($fig_text);
             $has_inline_drawing = $inline_flag;
-            my ($f_src_issues) = audit_src_anchors($root, $file_rel, $manifest, \%disk_sha_cache, 0);
-            push @row_issues, @$f_src_issues;
+            my ($f_src_issues, undef, $f_mates) = audit_src_anchors($root, $file_rel, $manifest, \%disk_sha_cache, 0);
+            push @row_issues,      @$f_src_issues;
+            push @row_cited_mates, @$f_mates;
             $audited_src_files{$file_rel} = 1;
             if (!@$fig_graphics && !$has_inline_drawing && $status ne 'planned') {
                 push @row_issues, "[figure-without-graphic] $fid ($file_rel): no \\includegraphics or inline drawing";
@@ -985,6 +1183,9 @@ sub run_audit {
                     push @row_issues,
                         "[missing-render] $fid ($file_rel:$g_lno): graphic '$g_target' not found under $CFG{srcs_dir}/";
                 } else {
+                    if ($resolved_g =~ /\.pdf\z/i && index($resolved_g, "$CFG{srcs_dir}/") == 0) {
+                        push @row_pdf_rels, $resolved_g;
+                    }
                     my $g_stem = posix_stem($resolved_g);
                     if ($g_stem ne $stem) {
                         push @row_issues,
@@ -1011,6 +1212,7 @@ sub run_audit {
                         push @row_issues, "[missing-source] $fid: $source_rel absent on disk";
                     }
                 } else {
+                    push @row_cited_mates, $mpath;
                     if (!exists $disk_sha_cache{$mates_key}) {
                         $disk_sha_cache{$mates_key} = sha256_file($mpath, $root);
                     }
@@ -1045,21 +1247,27 @@ sub run_audit {
                         "[missing-pptx-companion] $fid: $CFG{srcs_dir}/$stem$slide_src_suf is missing";
                 } else {
                     my $s_rel = rel_to_root($sources_md, $root);
-                    my ($s_issues, $s_unchk) = audit_src_anchors($root, $s_rel, $manifest, \%disk_sha_cache, 1);
+                    my ($s_issues, $s_unchk, $s_mates) = audit_src_anchors($root, $s_rel, $manifest, \%disk_sha_cache, 1);
                     push @row_issues,      @$s_issues;
                     push @unchecked_notes, @$s_unchk;
+                    push @row_cited_mates, @$s_mates;
                     $audited_src_files{$s_rel} = 1;
                 }
                 if (!path_exists_or_symlink($render_yml)) {
                     push @row_issues,
                         "[missing-pptx-companion] $fid: $CFG{srcs_dir}/$stem$render_yml_suf is missing";
                 } else {
+                    my $ym = parse_flat_yml(safe_read_text($render_yml, $root));
+                    if (defined $ym->{target_width_pt} && $ym->{target_width_pt} =~ /\A[0-9]+(?:\.[0-9]+)?\z/) {
+                        $render_target_w = $ym->{target_width_pt} + 0.0;
+                    }
                     push @row_issues, check_render_yml($root, $render_yml, $src_path, $pdf_path);
                 }
             }
-            # Legacy .py / .tex / .drawio source checks
+            # Local editable .html / .py / .tex / .drawio source checks
             elsif (endswith_any($source_rel, $legacy_exts)) {
                 my $leftover_pptx = join_path($srcs_dir, $stem . $slide_ext);
+                my $sources_md    = join_path($srcs_dir, $stem . $slide_src_suf);
                 my $render_yml    = join_path($srcs_dir, $stem . $render_yml_suf);
                 my $pdf_path      = join_path($srcs_dir, $stem . $render_def_ext);
                 my $has_leftover  = path_exists_or_symlink($leftover_pptx);
@@ -1068,16 +1276,33 @@ sub run_audit {
                         "[leftover-pptx] $fid: legacy source $source_rel has leftover $CFG{srcs_dir}/$stem$slide_ext";
                 }
                 if ($src_exists) {
-                    my ($s_issues, $s_unchk) = audit_src_anchors($root, $source_rel, $manifest, \%disk_sha_cache, 1);
+                    my ($s_issues, $s_unchk, $s_mates) = audit_src_anchors($root, $source_rel, $manifest, \%disk_sha_cache, 1);
                     push @row_issues,      @$s_issues;
                     push @unchecked_notes, @$s_unchk;
+                    push @row_cited_mates, @$s_mates;
                     $audited_src_files{$source_rel} = 1;
                 }
-                if (endswith_any($source_rel, $render_exts)
-                    && path_exists_or_symlink($render_yml)
-                    && !$has_leftover)
-                {
-                    push @row_issues, check_render_yml($root, $render_yml, $src_path, $pdf_path);
+                if (path_exists_or_symlink($sources_md)) {
+                    my $s_rel = rel_to_root($sources_md, $root);
+                    if (!$audited_src_files{$s_rel}) {
+                        my ($s_issues, $s_unchk, $s_mates) = audit_src_anchors($root, $s_rel, $manifest, \%disk_sha_cache, 1);
+                        push @row_issues,      @$s_issues;
+                        push @unchecked_notes, @$s_unchk;
+                        push @row_cited_mates, @$s_mates;
+                        $audited_src_files{$s_rel} = 1;
+                    }
+                }
+                if (endswith_any($source_rel, $render_exts) && !$has_leftover) {
+                    if (path_exists_or_symlink($render_yml)) {
+                        my $ym = parse_flat_yml(safe_read_text($render_yml, $root));
+                        if (defined $ym->{target_width_pt} && $ym->{target_width_pt} =~ /\A[0-9]+(?:\.[0-9]+)?\z/) {
+                            $render_target_w = $ym->{target_width_pt} + 0.0;
+                        }
+                        push @row_issues, check_render_yml($root, $render_yml, $src_path, $pdf_path);
+                    } elsif ($source_rel =~ /\.html\z/i && $status eq 'final') {
+                        push @row_issues,
+                            "[missing-render-yml] $fid: $CFG{srcs_dir}/$stem$render_yml_suf is missing for final HTML figure";
+                    }
                 }
                 if (($status eq 'draft' || $status eq 'final') && !$has_inline_drawing) {
                     my @rendered = find_rendered_graphics_for_stem($srcs_dir, $stem);
@@ -1089,6 +1314,72 @@ sub run_audit {
             }
         } elsif ($status ne 'planned') {
             push @row_issues, "[missing-source] $fid: empty Source column (status: $status)";
+        }
+
+        # 3b. Integrated PDF print-quality & strays check via sibling fig_check.pl
+        if (!$no_pdf_check && ($status eq 'draft' || $status eq 'final')) {
+            if (!@row_pdf_rels) {
+                my $cand_pdf = join_path($srcs_dir, $stem . $render_def_ext);
+                if (path_exists_or_symlink($cand_pdf)) {
+                    ensure_regular_file($cand_pdf, $root);
+                    push @row_pdf_rels, rel_to_root($cand_pdf, $root);
+                }
+            }
+            my %pdf_seen;
+            @row_pdf_rels = grep { !$pdf_seen{$_}++ } @row_pdf_rels;
+
+            if (@row_pdf_rels) {
+                if (!defined($fig_check_path) || !path_exists_or_symlink($fig_check_path)) {
+                    push @pdf_degraded, "sibling $CFG{fig_check_script} not found — PDF quality checks skipped";
+                } else {
+                    # Collect non-binary, non-graphic cited mates/ files for strays check
+                    my %m_seen;
+                    my @text_mates;
+                    for my $mp (@row_cited_mates) {
+                        next if $m_seen{$mp}++;
+                        next unless path_exists_or_symlink($mp);
+                        next if endswith_any(lc($mp), \@GRAPHIC_EXTS);
+                        next if is_binary_file($mp, $root);
+                        push @text_mates, $mp;
+                    }
+
+                    my $target_w = $visual_style->{plan_widths}{ lc($fid) }
+                        // $visual_style->{plan_widths}{ lc($stem) }
+                        // $render_target_w;
+                    my $floor_pt = $visual_style->{floor_pt};
+
+                    for my $pdf_rel (@row_pdf_rels) {
+                        my $pdf_abs = join_path($root, $pdf_rel);
+                        my @fc_cmd = ($^X, $fig_check_path, $pdf_abs, '--quiet');
+                        push @fc_cmd, '--width', "$target_w" if defined $target_w;
+                        push @fc_cmd, '--floor', "$floor_pt" if defined $floor_pt;
+                        if (@text_mates) {
+                            push @fc_cmd, '--strays', '--sources', @text_mates;
+                            push @fc_cmd, $fig_path if $fig_exists;
+                        } else {
+                            push @fc_cmd, '--no-strays';
+                        }
+
+                        my ($fc_rc, $fc_out, $fc_err) = run_cmd(\@fc_cmd, timeout => 60);
+                        my $parsed_err = 0;
+                        for my $line (split_lines($fc_out)) {
+                            if ($line =~ /\A\s*ERROR\s+\[([^\]]+)\]\s*(.*)\z/) {
+                                push @row_issues, "[$1] $fid ($pdf_rel): $2";
+                                $parsed_err = 1;
+                            } elsif ($line =~ /\A\s*WARN\s+\[([^\]]+)\]\s*(.*)\z/) {
+                                push @pdf_warnings, "[$1] $fid ($pdf_rel): $2";
+                            } elsif ($line =~ /\A\s*DEGRADED:\s*(.*)\z/) {
+                                push @pdf_degraded, $1;
+                            }
+                        }
+                        if ($fc_rc == 2 && !$parsed_err) {
+                            push @row_issues, "[fig-check] $fid ($pdf_rel): fig_check.pl reported hard findings";
+                        } elsif ($fc_rc == 1) {
+                            push @row_issues, "[fig-check-error] $fid ($pdf_rel): " . trim($fc_err || $fc_out || 'fig_check.pl failed');
+                        }
+                    }
+                }
+            }
         }
 
         push @findings,    @row_issues;
@@ -1159,7 +1450,7 @@ sub run_audit {
                 my $has_mates_origin = ($mates_origin_stems{$stem} || $manifest_basenames{$name}) ? 1 : 0;
                 if (!$has_local_origin && !$has_mates_origin) {
                     push @findings,
-                        "[orphan-graphic] $rel: no local editable source ($stem.{pptx,py,tex,drawio}) "
+                        "[orphan-graphic] $rel: no local editable source ($stem.{pptx,html,py,tex,drawio}) "
                         . "and no registered $CFG{manifest_path} origin";
                 }
                 if (!exists $planned_stems{$stem}) {
@@ -1239,6 +1530,10 @@ sub run_audit {
     @findings = sort grep { !$f_seen{$_}++ } @findings;
     my %u_seen;
     @unchecked_notes = sort grep { !$u_seen{$_}++ } @unchecked_notes;
+    my %w_seen;
+    @pdf_warnings = sort grep { !$w_seen{$_}++ } @pdf_warnings;
+    my %d_seen;
+    @pdf_degraded = grep { !$d_seen{$_}++ } @pdf_degraded;
 
     print "# Figure Audit\n";
     printf "Summary: %d outline row(s), %d %s/*.tex, %d graphic(s) in %s/, %d finding(s), %d unchecked src line(s)\n",
@@ -1266,6 +1561,20 @@ sub run_audit {
         }
     }
 
+    if (@pdf_warnings) {
+        print "\n## Warnings\n";
+        for my $item (@pdf_warnings) {
+            print "- WARN: $item\n";
+        }
+    }
+
+    if (@pdf_degraded) {
+        print "\n## Degraded checks\n";
+        for my $item (@pdf_degraded) {
+            print "- DEGRADED: $item\n";
+        }
+    }
+
     if (@unchecked_notes) {
         print "\n## Unchecked src entries (no sha256 recorded)\n";
         for my $item (@unchecked_notes) {
@@ -1278,17 +1587,22 @@ sub run_audit {
 
 sub print_usage {
     my ($fh) = @_;
-    print {$fh} "usage: $CFG{prog_name} [-h]\n\n"
+    print {$fh} "usage: $CFG{prog_name} [-h] [--no-pdf-check]\n\n"
         . "Read-only audit of $CFG{outline_path} Figures against $CFG{figs_dir}/, $CFG{srcs_dir}/,\n"
-        . "$CFG{manifest_path}, and manuscript includes.\n\n"
+        . "$CFG{manifest_path}, manuscript includes, and rendered PDF print quality (fig_check.pl).\n\n"
         . "options:\n"
-        . "  -h, --help  show this help message and exit\n";
+        . "  -h, --help      show this help message and exit\n"
+        . "  --no-pdf-check  skip sibling fig_check.pl PDF print-quality and strays checks\n";
 }
 
 sub main {
     my @argv = map { dec_utf8($_) } @_;
-    my $help = 0;
-    my $ok = GetOptionsFromArray(\@argv, 'h|help' => \$help);
+    my ($help, $no_pdf_check) = (0, 0);
+    my $ok = GetOptionsFromArray(
+        \@argv,
+        'h|help'       => \$help,
+        'no-pdf-check' => \$no_pdf_check,
+    );
     if (!$ok) {
         print_usage(\*STDERR);
         return 2;
@@ -1315,7 +1629,7 @@ sub main {
 
     my $rc;
     my $ok_run = eval {
-        $rc = run_audit($root);
+        $rc = run_audit($root, $no_pdf_check);
         1;
     };
     if (!$ok_run) {

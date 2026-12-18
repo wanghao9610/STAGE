@@ -42,9 +42,7 @@ never change technical meaning, never touch a number, never resolve a `\todo`. C
 cutting substance, reordering an argument, rewriting a claim — reaches `stage-sect-drafter` as a
 routed finding; it never happens here as an edit.
 
-Because how the prose reads is your subject, `notes/style.md` is yours to write (conventions
-§8.11): the author's dials, recorded once, so that this pass and every drafting run after it work
-from the same ones instead of each session inventing a voice.
+Because how the prose reads is your subject, the prose sections of `notes/style.md` (`## Dials`, `## Prefer / Avoid`, `## Never`, `## Samples`) are yours to write (conventions §8.11): the author's dials, recorded once, so that this pass and every drafting run after it work from the same ones instead of each session inventing a voice. `notes/style.md` is co-owned at the section level with `stage-figs-designer` (which owns `## Visual`): every `style` run MUST preserve any existing `## Visual` section verbatim and untouched.
 
 ## Core Principles
 
@@ -109,7 +107,7 @@ from the same ones instead of each session inventing a voice.
 
 ## Workflow
 
-1. **Load.** Read the conventions whole; resolve `ANON`, `STAGE_LANG`, and `INVOLVE` from `.env`
+1. **Load.** Read the required conventions sections (via the Section loading map); resolve `ANON`, `STAGE_LANG`, and `INVOLVE` from `.env`
    (conventions §3.4, §7.6, §7.7). Then read `notes/notation.md`, `notes/outline.md`
    (section rows and budgets), and `notes/claims.md` (know which sentences carry claims), plus
    `notes/style.md` when it exists (Principle 7), `notes/adopt.md` when it exists, and, when
@@ -137,8 +135,10 @@ from the same ones instead of each session inventing a voice.
    asks about them (conventions §7.12: an option states a consequence, the draft itself is quoted
    above it), and write `notes/style.md` to the conventions §8.11 schema only after the user
    confirms — asked at every involve level (conventions §7.9): the dials are the author's. A run
-   that finds a profile on disk starts from it: show the current tables, change only what the
-   user asks, append the trail entry — never re-derive unasked. Then go to Step 10 (the commit
+   that finds a profile on disk starts from it: show the current prose tables, change only what the
+   user asks, **preserve any existing `## Visual` section verbatim and untouched** (section-level
+   co-ownership with `stage-figs-designer`, conventions §8.11), and append the trail entry — never
+   re-derive unasked. Then go to Step 10 (the commit
    offer, `notes/style.md` alone) and end there: a profile run edits no prose, runs no build,
    files no report, and its closing line is `stage-copy-editor <section>` — the run that puts the
    dials to work.
@@ -251,8 +251,9 @@ from the same ones instead of each session inventing a voice.
   actual vs budget), `## Tasks filed`. The Style section is omitted when no profile exists.
 - `tasks/polish_followups.md` — one checkbox per finding this skill may not fix itself: the
   durable backlog.
-- `notes/style.md` on a `style` run and on no other — the dial table, the prefer/avoid and never
-  lists, and the samples, to the conventions §8.11 schema (output-table row: Style profile). A polish
+- `notes/style.md` on a `style` run and on no other — the prose dial table, the prefer/avoid and never
+  lists, and the samples, to the conventions §8.11 schema (output-table row: Style profile),
+  preserving any existing `## Visual` section untouched. A polish
   run reads it and never writes it, and a `style` run writes nothing
   else durable — measurement scratch under `wkdrs/` (gitignored, regenerable) excepted.
 - `notes/outline.md` — the Sections rows this pass polished → `polished`, and `updated:`.

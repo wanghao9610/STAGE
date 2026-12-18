@@ -46,6 +46,7 @@ my %FORBIDDEN_DIR_NAMES = map { $_ => 1 } ('.build', 'mates', 'notes', 'tasks', 
 my @FORBIDDEN_FILE_EXTS = (
     '.aux', '.log', '.fls', '.fdb_latexmk', '.synctex.gz',
     '.pptx', '.py', '.drawio', '.sources.md', '.render.yml',
+    '.html', '.htm', '.css', '.js', '.map.md',
 );
 my %FORBIDDEN_FILE_NAMES = map { $_ => 1 } ('.env', '.DS_Store');
 

@@ -1006,8 +1006,48 @@ sub resolve_poster_graphic {
 }
 
 # ==============================================================================
-# Pure-Perl XML/XHTML <word> bbox parser for pdftotext -bbox
+# Pure-Perl pdffonts and XML/XHTML <word> bbox parsers
 # ==============================================================================
+my $FONT_TYPE_RE = qr/(?:CID\s+Type\s+0C(?:\s+\(OT\))?|CID\s+Type\s+0|CID\s+TrueType(?:\s+\(OT\))?|Type\s+1C(?:\s+\(OT\))?|Type\s+1|Type\s+3|TrueType(?:\s+\(OT\))?)/;
+
+sub parse_pdffonts {
+    my ($text) = @_;
+    my @fonts;
+    my $seen_sep = 0;
+    for my $raw (split_lines($text)) {
+        my $line = $raw;
+        $line =~ s/\r\z//;
+        next if trim($line) eq '';
+        if (!$seen_sep) {
+            $seen_sep = 1 if $line =~ /\A-{3,}/;
+            next;
+        }
+        if ($line =~ /\A(.+?)\s+(yes|no)\s+(yes|no)\s+(yes|no)\s+\d+\s+\d+\s*\z/i) {
+            my ($prefix, $emb, $sub, $uni) = ($1, lc($2), lc($3), lc($4));
+            my ($name, $type, $enc);
+            if ($prefix =~ /\A(.*?)\s+($FONT_TYPE_RE)\s+(\S+)\z/i) {
+                ($name, $type, $enc) = (trim($1), trim($2), trim($3));
+            } elsif ($prefix =~ /\A(.*?)\s+(Type\s*3)\b(.*)$/i) {
+                ($name, $type, $enc) = (trim($1), 'Type 3', trim($3));
+            } else {
+                my @toks = split /\s+/, trim($prefix);
+                $name = @toks ? shift(@toks) : '[unknown]';
+                $enc  = @toks ? pop(@toks)   : '';
+                $type = @toks ? join(' ', @toks) : 'unknown';
+            }
+            push @fonts, {
+                name     => ($name ne '' ? $name : '[none]'),
+                type     => $type,
+                encoding => $enc,
+                emb      => $emb,
+                sub      => $sub,
+                uni      => $uni,
+            };
+        }
+    }
+    return @fonts;
+}
+
 sub decode_xml_entities {
     my ($s) = @_;
     $s =~ s{&(amp|lt|gt|quot|apos|#x[0-9a-fA-F]+|#[0-9]+);}{
@@ -1029,30 +1069,130 @@ sub is_finite_float {
     return defined($s) && $s =~ /\A[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\z/;
 }
 
-sub parse_bbox_words {
+sub parse_xml_attrs {
+    my ($attr_str) = @_;
+    my %attrs;
+    return \%attrs unless defined $attr_str;
+    while ($attr_str =~ /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g) {
+        $attrs{ lc($1) } = defined($2) ? $2 : $3;
+    }
+    return \%attrs;
+}
+
+sub parse_bbox_words_and_pages {
     my ($xml_text) = @_;
-    my $cleaned = $xml_text;
+    my $cleaned = $xml_text // '';
     $cleaned =~ s/<!DOCTYPE[^>]*>//i;
     $cleaned =~ s/<!--.*?-->//gs;
 
+    my %page_dims;
     my @words;
-    while ($cleaned =~ m{<(?:[A-Za-z_][\w.-]*:)?word\b((?:"[^"]*"|'[^']*'|[^>"'])*)>(.*?)</(?:[A-Za-z_][\w.-]*:)?word\s*>}gis) {
-        my ($attr_str, $body) = ($1, $2);
-        my $text = trim(decode_xml_entities($body));
-        next if $text eq '';
-        my %attrs;
-        while ($attr_str =~ /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g) {
-            $attrs{ lc($1) } = defined($2) ? $2 : $3;
+    my $has_explicit_lines = ($cleaned =~ /<(?:[A-Za-z_][\w.-]*:)?line\b/i) ? 1 : 0;
+    my $page_idx = 0;
+    my $line_seq = 0;
+    my $cur_line_id = 0;
+
+    my $tag_re = qr{
+        <(?:[A-Za-z_][\w.-]*:)?(page|line)\b((?:"[^"]*"|'[^']*'|[^>"'])*)/?>
+        | <(/?)(?:[A-Za-z_][\w.-]*:)?word\b((?:"[^"]*"|'[^']*'|[^>"'])*)>(.*?)</(?:[A-Za-z_][\w.-]*:)?word\s*>
+    }xis;
+
+    while ($cleaned =~ /$tag_re/g) {
+        if (defined $1) {
+            my ($tag, $astr) = (lc($1), $2);
+            if ($tag eq 'page') {
+                $page_idx++;
+                my $a = parse_xml_attrs($astr);
+                my $pw = (defined $a->{width}  && is_finite_float(trim($a->{width})))  ? (trim($a->{width})  + 0.0) : undef;
+                my $ph = (defined $a->{height} && is_finite_float(trim($a->{height}))) ? (trim($a->{height}) + 0.0) : undef;
+                $page_dims{$page_idx} = [ $pw, $ph ] if defined($pw) && defined($ph);
+            } elsif ($tag eq 'line') {
+                $line_seq++;
+                $cur_line_id = $line_seq;
+            }
+        } elsif (defined $4) {
+            my ($attr_str, $body) = ($4, $5);
+            my $text = trim(decode_xml_entities($body));
+            next if $text eq '';
+            my $a = parse_xml_attrs($attr_str);
+            next unless defined $a->{ymin} && defined $a->{ymax};
+            my $ymin_s = trim($a->{ymin});
+            my $ymax_s = trim($a->{ymax});
+            my $xmin_s = defined $a->{xmin} ? trim($a->{xmin}) : '0';
+            my $xmax_s = defined $a->{xmax} ? trim($a->{xmax}) : $xmin_s;
+            next unless is_finite_float($ymin_s) && is_finite_float($ymax_s)
+                     && is_finite_float($xmin_s) && is_finite_float($xmax_s);
+            my ($ymin, $ymax, $xmin, $xmax) = ($ymin_s + 0.0, $ymax_s + 0.0, $xmin_s + 0.0, $xmax_s + 0.0);
+            my $w = $xmax - $xmin;
+            my $h = $ymax - $ymin;
+            my $rotated = (length($text) >= 2 && $w > 0 && $h > 2.0 * $w) ? 1 : 0;
+            push @words, [
+                $h, $text, $xmin, $ymin, $xmax, $ymax,
+                ($page_idx > 0 ? $page_idx : 1),
+                ($has_explicit_lines ? $cur_line_id : 0),
+                $rotated,
+            ];
         }
-        next unless defined $attrs{ymin} && defined $attrs{ymax};
-        my $ymin_s = trim($attrs{ymin});
-        my $ymax_s = trim($attrs{ymax});
-        my $xmin_s = defined $attrs{xmin} ? trim($attrs{xmin}) : '0';
-        next unless is_finite_float($ymin_s) && is_finite_float($ymax_s) && is_finite_float($xmin_s);
-        my ($ymin, $ymax, $xmin) = ($ymin_s + 0.0, $ymax_s + 0.0, $xmin_s + 0.0);
-        push @words, [ $ymax - $ymin, $text, $xmin, $ymin ];
     }
-    return @words;
+
+    if (!$has_explicit_lines && @words) {
+        my $lid = 0;
+        my $prev;
+        for my $wd (@words) {
+            if (!defined $prev || $wd->[6] != $prev->[6] || $wd->[8] != $prev->[8]) {
+                $lid++;
+            } elsif (!$wd->[8]) {
+                my $yc_p = 0.5 * ($prev->[3] + $prev->[5]);
+                my $yc_c = 0.5 * ($wd->[3] + $wd->[5]);
+                my $min_h = $prev->[0] < $wd->[0] ? $prev->[0] : $wd->[0];
+                my $max_h = $prev->[0] > $wd->[0] ? $prev->[0] : $wd->[0];
+                my $same_band = ($min_h > 0 && abs($yc_c - $yc_p) <= 0.35 * $min_h && $max_h <= 1.5 * $min_h);
+                my $advances  = ($wd->[2] >= $prev->[4] - 2.0);
+                $lid++ if !$same_band || !$advances;
+            } else {
+                my $pw = $prev->[4] - $prev->[2];
+                my $cw = $wd->[4] - $wd->[2];
+                my $xc_p = 0.5 * ($prev->[2] + $prev->[4]);
+                my $xc_c = 0.5 * ($wd->[2] + $wd->[4]);
+                my $min_w = $pw < $cw ? $pw : $cw;
+                my $max_w = $pw > $cw ? $pw : $cw;
+                my $same_band = ($min_w > 0 && abs($xc_c - $xc_p) <= 0.35 * $min_w && $max_w <= 1.5 * $min_w);
+                $lid++ unless $same_band;
+            }
+            $wd->[7] = $lid;
+            $prev = $wd;
+        }
+    }
+
+    return (\%page_dims, \@words);
+}
+
+sub shrunk_word_ink_box {
+    my ($wd) = @_;
+    my ($x0, $y0, $x1, $y1, $rot) = ($wd->[2], $wd->[3], $wd->[4], $wd->[5], $wd->[8]);
+    if ($rot) {
+        my $w = $x1 - $x0;
+        return ($x0 + 0.20 * $w, $y0 + 0.3, $x1 - 0.20 * $w, $y1 - 0.3);
+    }
+    my $h = $y1 - $y0;
+    return ($x0 + 0.3, $y0 + 0.20 * $h, $x1 - 0.3, $y1 - 0.20 * $h);
+}
+
+sub rect_intersect_area {
+    my ($ax0, $ay0, $ax1, $ay1, $bx0, $by0, $bx1, $by1) = @_;
+    return 0.0 if $ax1 <= $ax0 || $ay1 <= $ay0 || $bx1 <= $bx0 || $by1 <= $by0;
+    my $ox0 = $ax0 > $bx0 ? $ax0 : $bx0;
+    my $oy0 = $ay0 > $by0 ? $ay0 : $by0;
+    my $ox1 = $ax1 < $bx1 ? $ax1 : $bx1;
+    my $oy1 = $ay1 < $by1 ? $ay1 : $by1;
+    return 0.0 if $ox1 <= $ox0 || $oy1 <= $oy0;
+    return ($ox1 - $ox0) * ($oy1 - $oy0);
+}
+
+sub is_halo_pair {
+    my ($ta, $tb) = @_;
+    return 1 if $ta eq $tb || index($ta, $tb) >= 0 || index($tb, $ta) >= 0;
+    return 0;
 }
 
 # ==============================================================================
@@ -1198,10 +1338,11 @@ sub run_poster_check {
         }
     }
 
-    # 3. Check compiled PDF via pdfinfo and pdftotext -bbox
+    # 3. Check compiled PDF via pdfinfo, pdffonts, and pdftotext -bbox
     my $pdf_info_summary = 'not checked';
     my @smallest_words;
     my $word_stats;
+    my ($pdf_w_pt, $pdf_h_pt);
 
     if (!path_exists_or_symlink($pdf_path)) {
         push @findings, "[pdf-missing] compiled poster PDF not found at $pdf_path";
@@ -1229,6 +1370,7 @@ sub run_poster_check {
                     if ($rot == 90 || $rot == 270) {
                         ($w_pt, $h_pt) = ($h_pt, $w_pt);
                     }
+                    ($pdf_w_pt, $pdf_h_pt) = ($w_pt, $h_pt);
                     my $w_mm = $w_pt * 25.4 / 72.0;
                     my $h_mm = $h_pt * 25.4 / 72.0;
                     $pdf_info_summary = sprintf(
@@ -1253,7 +1395,27 @@ sub run_poster_check {
             }
         }
 
-        # pdftotext -bbox check
+        # pdffonts check (embedding and Type 3 glyph programs)
+        my $pdffonts_bin = find_in_path('pdffonts');
+        if (!defined $pdffonts_bin) {
+            push @degraded, 'pdffonts not installed — font embedding and Type 3 glyph checks not verified';
+        } else {
+            my ($rc, $out, $err) = run_cmd([ $pdffonts_bin, $pdf_path ], timeout => 30);
+            if ($rc != 0) {
+                push @findings, "[pdffonts-error] pdffonts failed on $pdf_path: " . trim($err);
+            } else {
+                for my $f (parse_pdffonts($out)) {
+                    if ($f->{type} =~ /\AType\s*3\z/i) {
+                        push @findings, "[pdf-font-type3] Type 3 font '$f->{name}' in poster PDF";
+                    }
+                    if ($f->{emb} eq 'no') {
+                        push @findings, "[pdf-font-unembedded] font '$f->{name}' ($f->{type}) is not embedded (emb=no)";
+                    }
+                }
+            }
+        }
+
+        # pdftotext -bbox check (legibility, edge clipping, text-on-text overlap)
         my $pdftotext_bin = find_in_path('pdftotext');
         if (!defined $pdftotext_bin) {
             push @degraded, 'pdftotext not installed — text legibility (word bbox heights) not verified';
@@ -1262,17 +1424,62 @@ sub run_poster_check {
             if ($rc != 0) {
                 push @findings, "[pdftotext-error] pdftotext -bbox failed on $pdf_path: " . trim($err);
             } else {
-                my @words = parse_bbox_words($out);
-                if (!@words) {
+                my ($page_dims, $words_raw) = parse_bbox_words_and_pages($out);
+                if (!@$words_raw) {
                     push @degraded,
                         'pdftotext -bbox extracted 0 words (text may be outlined/rasterized — Legible degraded)';
                 } else {
-                    @words = sort {
+                    # Edge clipping check on parsed word bboxes
+                    for my $wd (@$words_raw) {
+                        my ($xmin, $ymin, $xmax, $ymax, $pg) = ($wd->[2], $wd->[3], $wd->[4], $wd->[5], $wd->[6]);
+                        my $dims = $page_dims->{$pg} || (defined($pdf_w_pt) && defined($pdf_h_pt) ? [ $pdf_w_pt, $pdf_h_pt ] : undef);
+                        if (defined $dims) {
+                            my ($pw, $ph) = @$dims;
+                            if ($xmin < -0.5 || $ymin < -0.5 || $xmax > $pw + 0.5 || $ymax > $ph + 0.5) {
+                                push @findings, sprintf(
+                                    "[pdf-text-clipped] word '%s' bbox (%.1f,%.1f,%.1f,%.1f) extends outside poster page (%.1f x %.1f pt)",
+                                    substr($wd->[1], 0, 40), $xmin, $ymin, $xmax, $ymax, $pw, $ph
+                                );
+                            }
+                        }
+                    }
+
+                    # Shrunk ink-box overlap check on parsed word bboxes
+                    my @boxes = map { [ shrunk_word_ink_box($_) ] } @$words_raw;
+                    my $nw = scalar @$words_raw;
+                    for (my $i = 0; $i < $nw; $i++) {
+                        my $wa = $words_raw->[$i];
+                        my $ba = $boxes[$i];
+                        for (my $j = $i + 1; $j < $nw; $j++) {
+                            my $wb = $words_raw->[$j];
+                            next if $wa->[6] != $wb->[6];
+                            next if $wa->[7] == $wb->[7];
+                            next if is_halo_pair($wa->[1], $wb->[1]);
+                            my $bb = $boxes[$j];
+                            my $area = rect_intersect_area(@$ba, @$bb);
+                            next if $area < 0.3;
+                            my $sa = substr($wa->[1], 0, 28);
+                            my $sb = substr($wb->[1], 0, 28);
+                            if ($area > 0.8) {
+                                push @findings, sprintf(
+                                    "[pdf-text-overlap] overlapping text: '%s' / '%s' (area %.2f pt^2)",
+                                    $sa, $sb, $area
+                                );
+                            } else {
+                                push @warnings, sprintf(
+                                    "[pdf-text-crowded] crowded text: '%s' / '%s' (area %.2f pt^2)",
+                                    $sa, $sb, $area
+                                );
+                            }
+                        }
+                    }
+
+                    my @words = sort {
                         $a->[0] <=> $b->[0]
                         || $a->[1] cmp $b->[1]
                         || $a->[3] <=> $b->[3]
                         || $a->[2] <=> $b->[2]
-                    } @words;
+                    } @$words_raw;
                     my $lim = @words < 10 ? $#words : 9;
                     @smallest_words = @words[0 .. $lim];
                     my @heights = map { $_->[0] } @words;

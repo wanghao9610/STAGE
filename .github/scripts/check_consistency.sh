@@ -1681,6 +1681,46 @@ for root in "${SKILL_ROOTS[@]}"; do
 done
 (( codex_fig_errors == 0 )) && note "the optional PPTX pipeline lives in references/pptx-pipeline.md; SKILL.md points to it without hardcoding pipeline-only markers; Codex UI links to it"
 
+# 20. Portable visual standards, HTML/SVG, plot-kit, studio & table references,
+#     plus section-level notes/style.md co-ownership and zero-Python visual scripts.
+section "Portable visual & table design references and co-ownership"
+visual_ref_errors=0
+for ref_pair in \
+    ".agents/skills/stage-figs-designer/SKILL.md|references/visual-standards.md" \
+    ".agents/skills/stage-figs-designer/SKILL.md|references/html-svg-pipeline.md" \
+    ".agents/skills/stage-figs-designer/SKILL.md|references/plot-kit.md" \
+    ".agents/skills/stage-figs-designer/SKILL.md|references/studio-workflow.md" \
+    ".agents/skills/stage-tabs-builder/SKILL.md|references/table-design.md"; do
+    skill_md="${ref_pair%%|*}"
+    rel_ref="${ref_pair#*|}"
+    ref_path="$(dirname "${skill_md}")/${rel_ref}"
+    if [[ ! -f "${ref_path}" ]]; then
+        fail "${ref_path} is missing"
+        visual_ref_errors=1
+    fi
+    if ! grep -qF -- "${rel_ref}" "${skill_md}" 2>/dev/null; then
+        fail "${skill_md} does not point to ${rel_ref}"
+        visual_ref_errors=1
+    fi
+done
+for vscript in \
+    .agents/skills/stage-figs-designer/scripts/fig_render.pl \
+    .agents/skills/stage-figs-designer/scripts/fig_check.pl; do
+    if [[ ! -x "${vscript}" ]]; then
+        fail "${vscript} is missing or not executable"
+        visual_ref_errors=1
+    fi
+done
+for coowner in \
+    .agents/skills/stage-copy-editor/SKILL.md \
+    .agents/skills/stage-copy-editor/references/style-profile.md; do
+    if ! grep -qF '## Visual' "${coowner}" 2>/dev/null; then
+        fail "${coowner} does not document preserving ## Visual in notes/style.md"
+        visual_ref_errors=1
+    fi
+done
+(( visual_ref_errors == 0 )) && note "portable visual/table references, fig_render.pl/fig_check.pl, and notes/style.md ## Visual co-ownership verified"
+
 
 # 21. The versioned memory store ships as its template. STAGE is the template
 #     every paper starts from — a clone or the GitHub template copies

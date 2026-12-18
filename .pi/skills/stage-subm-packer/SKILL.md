@@ -93,9 +93,9 @@ third-party file nobody here is allowed to edit.
    under an anonymized cycle, nothing lint's anon families flag. `wkdrs/` is never committed
    (§1); the durable record is the SUBMISSION file and the tag. Editable figure sources stay
    home too: from `manus/figs/srcs/` ships only each graphic referenced by `\includegraphics` in
-   `manus/` (`main.tex`, `secs/`, `tabs/`, `figs/*.tex`) — never a `.pptx`, plotting script,
-   `.drawio` file, `.sources.md`, `.render.yml`, or `.assets/` directory, which carry paths,
-   usernames, and machine names that the rendered graphic does not.
+   `manus/` (`main.tex`, `secs/`, `tabs/`, `figs/*.tex`) — never an `.html`/`.htm`/`.css`/`.js`,
+   `.pptx`, plotting script, `.drawio` file, `.sources.md`, `.map.md`, `.render.yml`, or `.assets/`
+   directory, which carry paths, usernames, and machine names that the rendered graphic does not.
 7. **The venue template is supplied, never synthesized.** A venue's class, style, and `.bst`
    files come from an official kit the user hands over, are copied byte-for-byte, and are never
    edited — not to fix a compile error, not to shave a margin. Never fetch a kit, never rebuild
@@ -127,7 +127,7 @@ third-party file nobody here is allowed to edit.
 
 ## Workflow
 
-1. **Load and resolve.** Read the conventions in full. Resolve the mode (`review`, `camera`, or
+1. **Load and resolve.** Read the required conventions sections (via the Section loading map). Resolve the mode (`review`, `camera`, or
    `convert`) from the argument and the active cycle per §5. **Reject `kit=<path>` without
    `convert` right here**: if `kit=<path>` is passed without `convert`, stop immediately and warn
    rather than ignoring it silently, routing to `stage-subm-packer convert kit=<path>`. Read
@@ -192,6 +192,14 @@ third-party file nobody here is allowed to edit.
      citations → `stage-cite-auditor` or `stage-refs-curator`; undefined references → the owner of
      the Tables or Figures row the label names while its file is missing, else `stage-sect-drafter`;
      over `page_limit_main` → `stage-copy-editor`; identity leak → name the file and line.
+   - **Figure PDF print-quality & provenance gate (`audit_figs.pl`).** Run
+     `perl .agents/skills/stage-figs-designer/scripts/audit_figs.pl` (shell; never pass
+     `--no-pdf-check` during packing). Any exit-2 hard PDF blocker on active figures (multi-page,
+     severe width mismatch, unembedded fonts, Type 3 fonts, tiny type, edge clipping, text-on-text
+     overlap, unbacked `strays` numbers), evidence-hash mismatch, render-hash mismatch, or orphan
+     graphic refuses the pack and routes to `stage-figs-designer <ID>`; warnings and degraded
+     Poppler notes (when `pdfinfo`/`pdffonts`/`pdftotext` are absent) are recorded honestly in the
+     SUBMISSION record.
    - **Claims ledger and audit hard blockers.** From `preflight.pl gate` and direct inspection of
      `notes/claims.md` and `tasks/claims_followups.md`:
      - Any claim with a non-empty `Stated in` at `unsourced` refuses the pack → route to
@@ -295,14 +303,23 @@ third-party file nobody here is allowed to edit.
    - **Verify the assembled package.** Run
      `perl .agents/skills/stage-subm-packer/scripts/preflight.pl verify-pkg wkdrs/builds/<cycle>_<date>/source [--anon] --compile`
      (shell, passing `--anon` whenever `ANON=true` / anonymous review pack). `verify-pkg` blocks
-     forbidden build/source files (`.build/`, `.aux`, `.log`, `.fls`, `.pptx`, `.py`, `.drawio`,
-     `.sources.md`, `.render.yml`, `.assets/`, `mates/`, `notes/`, `tasks/`, `.env`), `/Users/` or
+     forbidden build/source files (`.build/`, `.aux`, `.log`, `.fls`, `.html`, `.htm`, `.css`,
+     `.js`, `.pptx`, `.py`, `.drawio`, `.sources.md`, `.map.md`, `.render.yml`, `.assets/`,
+     `mates/`, `notes/`, `tasks/`, `.env`), `/Users/` or
      `/home/` path leaks, typeset anonymity leaks, and verifies clean standalone compilation in a
      temp copy with `TEXINPUTS="" BSTINPUTS=""` (proving arXiv/portal self-containment without
      polluting `source/`!). Any violation (exit 2) stops the pack. Surface any `--anon` comment
      warnings (`[anon-comment]` for commented-out identity lines, `[anon-src-comment]` for
      `% src: mates/...` lines in shipped `.tex`) so the user can decide whether to strip comments
      in the shipped copy before upload. List the package tree in the SUBMISSION record.
+   - **Main-body page-rhythm overview (4-up grid).** Render the packaged PDF's main-body pages into
+     a 4-up visual overview via
+     `perl .agents/skills/stage-figs-designer/scripts/fig_render.pl pages wkdrs/builds/<cycle>_<date>/main.pdf wkdrs/builds/layout_pages_<cycle>.png --per-row 4`
+     (shell; pass `--range 1-<page_limit_main>` when `page_limit_main` is confirmed and references
+     are outside the limit). Show `wkdrs/builds/layout_pages_<cycle>.png` before Step 9's freeze
+     confirmation so the author can spot crowded pages, consecutive display-free spreads, or
+     widowed floats; if Chrome/Poppler are unavailable, report the overview as degraded
+     (conventions §3.5) and continue.
 9. **Record, commit, tag.** Write `cycls/<cycle>/SUBMISSION_<date>.md` (shape below; real date
    per §4), quote it (§7.12), and ask once, at every involve level — the freeze is the decision
    this slash-only skill exists for (§7.7, §11.1) — whether to commit it and tag that commit.

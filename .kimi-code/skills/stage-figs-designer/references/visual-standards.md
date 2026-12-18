@@ -1,0 +1,1 @@
+../../../../.agents/skills/stage-figs-designer/references/visual-standards.md

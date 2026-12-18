@@ -1,0 +1,1 @@
+../../../../.agents/skills/stage-figs-designer/scripts/fig_render.pl

@@ -1,0 +1,1 @@
+../../../../.agents/skills/stage-tabs-builder/references/table-design.md

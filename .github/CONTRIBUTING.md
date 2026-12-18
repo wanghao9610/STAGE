@@ -55,9 +55,9 @@ Every hook, script, auditor, and test in STAGE runs with **zero Python** and **z
 - **Entrypoints & utilities** (`execs/`): `execs/` root is closed (`run.sh`, `update.sh`), and
   `execs/scpts/` is capped at strictly **4 scripts** (`inputs.sh`, `fmt.sh`, `lint.sh`, `import.sh`).
   `import.sh` reads `RESEARCH_HOME` (the retired pre-unification variable was removed; see `CHANGELOG.md`).
-- **Deterministic skill auditors** (`.agents/skills/*/scripts/*.pl`): **core Perl 5 only** (zero
+- **Deterministic skill auditors & visual helpers** (`.agents/skills/*/scripts/*.pl`): **core Perl 5 only** (zero
   CPAN modules, zero Python): `audit_inputs.pl`, `cite_check.pl`, `check_conservation.pl`,
-  `style_metrics.pl`, `audit_figs.pl`, `poster_check.pl`, `preflight.pl`.
+  `style_metrics.pl`, `audit_figs.pl`, `fig_render.pl`, `fig_check.pl`, `poster_check.pl`, `preflight.pl`.
 
 ## Running checks locally
 
