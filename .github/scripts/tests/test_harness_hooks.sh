@@ -420,6 +420,41 @@ allow|/cycls/x_2026/venue.yml
 CASES
     done
     (( edit_errors == 0 )) && note "the claude, qwen, codex, devin, and agy edit gates allow notes/ at involve=low and keep the prompt for mates/ however it is spelled, and for a venue kit"
+
+    # Multi-agent /swarm, /teamwork, and single-wrapper involve=low resolution over INVOLVE=medium.
+    printf 'INVOLVE=medium\n' > "${edit_dir}/.env"
+    swarm_errors=0
+    printf '%s\n' '{"type":"USER_INPUT","content":"<USER_REQUEST>\n/swarm /stage-auto draft 01 involve=low\n</USER_REQUEST>"}' > "${edit_dir}/agy_swarm.jsonl"
+    out="$(perl -MJSON::PP=encode_json -e 'print encode_json({toolCall=>{name=>"write_file",args=>{Path=>$ARGV[0]}},transcriptPath=>$ARGV[1]})' "${edit_dir}/notes/claims.md" "${edit_dir}/agy_swarm.jsonl" \
+        | bash "${edit_dir}/.agy/hooks/stage_involve_gate.sh" 2>/dev/null)"
+    [[ "${out}" == *'auto_approve'* ]] || { fail "agy stage_involve_gate.sh did not auto_approve notes/claims.md under /swarm /stage-auto involve=low"; swarm_errors=1; hook_errors=1; }
+    out="$(perl -MJSON::PP=encode_json -e 'print encode_json({toolCall=>{name=>"write_file",args=>{Path=>$ARGV[0]}},transcriptPath=>$ARGV[1]})' "${edit_dir}/mates/MANIFEST.md" "${edit_dir}/agy_swarm.jsonl" \
+        | bash "${edit_dir}/.agy/hooks/stage_involve_gate.sh" 2>/dev/null)"
+    [[ -z "${out}" ]] || { fail "agy stage_involve_gate.sh auto-approved mates/MANIFEST.md under /swarm /stage-auto involve=low"; swarm_errors=1; hook_errors=1; }
+    printf '%s\n' '{"type":"USER_INPUT","content":"<USER_REQUEST>\n/teamwork next task\n</USER_REQUEST>"}' >> "${edit_dir}/agy_swarm.jsonl"
+    out="$(perl -MJSON::PP=encode_json -e 'print encode_json({toolCall=>{name=>"write_file",args=>{Path=>$ARGV[0]}},transcriptPath=>$ARGV[1]})' "${edit_dir}/notes/claims.md" "${edit_dir}/agy_swarm.jsonl" \
+        | bash "${edit_dir}/.agy/hooks/stage_involve_gate.sh" 2>/dev/null)"
+    [[ -z "${out}" ]] || { fail "agy stage_involve_gate.sh did not reset to .env after /teamwork without involve="; swarm_errors=1; hook_errors=1; }
+
+    printf '%s\n' '{"type":"user","message":{"content":"<command-name>/teamwork</command-name><command-args>draft 01 involve=low</command-args>"}}' > "${edit_dir}/claude_swarm.jsonl"
+    out="$(perl -MJSON::PP=encode_json -e 'print encode_json({tool_name=>"Write",tool_input=>{file_path=>$ARGV[0]},transcript_path=>$ARGV[1]})' "${edit_dir}/notes/claims.md" "${edit_dir}/claude_swarm.jsonl" \
+        | CLAUDE_PROJECT_DIR="${edit_dir}" bash .claude/hooks/stage_involve_gate.sh 2>/dev/null)"
+    [[ "${out}" == *'"allow"'* ]] || { fail "claude stage_involve_gate.sh did not allow notes/claims.md under /teamwork involve=low"; swarm_errors=1; hook_errors=1; }
+    out="$(perl -MJSON::PP=encode_json -e 'print encode_json({tool_name=>"Write",tool_input=>{file_path=>$ARGV[0]},transcript_path=>$ARGV[1]})' "${edit_dir}/mates/MANIFEST.md" "${edit_dir}/claude_swarm.jsonl" \
+        | CLAUDE_PROJECT_DIR="${edit_dir}" bash .claude/hooks/stage_involve_gate.sh 2>/dev/null)"
+    [[ -z "${out}" ]] || { fail "claude stage_involve_gate.sh allowed mates/MANIFEST.md under /teamwork involve=low"; swarm_errors=1; hook_errors=1; }
+
+    printf '%s\n' '{"type":"event_msg","payload":{"type":"user_message","message":"/goal $stage-auto draft 01 involve=low"}}' > "${edit_dir}/codex_swarm.jsonl"
+    out="$(perl -MJSON::PP=encode_json -e 'print encode_json({tool_name=>"apply_patch",tool_input=>{command=>"*** Begin Patch\n*** Update File: notes/claims.md\n*** End Patch\n"},transcript_path=>$ARGV[0]})' "${edit_dir}/codex_swarm.jsonl" \
+        | (cd "${edit_dir}" && bash "${edit_dir}/.codex/hooks/stage_involve_gate.sh") 2>/dev/null)"
+    [[ "${out}" == *'"allow"'* ]] || { fail "codex stage_involve_gate.sh did not allow notes/claims.md under /goal \$stage-auto involve=low"; swarm_errors=1; hook_errors=1; }
+
+    printf '%s\n' '{"type":"user","message":{"parts":[{"text":"/swarm draft 01 involve=low"}]}}' > "${edit_dir}/qwen_swarm.jsonl"
+    out="$(perl -MJSON::PP=encode_json -e 'print encode_json({tool_name=>"Write",tool_input=>{file_path=>$ARGV[0]},transcript_path=>$ARGV[1]})' "${edit_dir}/notes/claims.md" "${edit_dir}/qwen_swarm.jsonl" \
+        | QWEN_PROJECT_DIR="${edit_dir}" bash .qwen/hooks/stage_involve_gate.sh 2>/dev/null)"
+    [[ "${out}" == *'"allow"'* ]] || { fail "qwen stage_involve_gate.sh did not allow notes/claims.md under /swarm involve=low"; swarm_errors=1; hook_errors=1; }
+
+    (( swarm_errors == 0 )) && note "the agy, claude, codex, and qwen edit gates resolve /swarm, /teamwork, and wrapped involve=low over .env, reset when omitted, and keep mates/ blocked"
     rm -rf "${edit_dir}"
 fi
 

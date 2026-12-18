@@ -237,3 +237,119 @@ test("stage_json_read and a(i) numeric coercion handle 10+ args, fallback chains
 	assert.equal(val, "ok");
 	assert.equal(miss, "");
 });
+
+test("stage_json_invocations parses /swarm, /teamwork, and single-wrapper forms across reverse and forward scans", () => {
+	const dir = mkdtempSync(join(tmpdir(), "stage-json-swarm-"));
+	const runBoth = (mode, lines) => {
+		const f = join(dir, `${mode}-${Math.random().toString(36).slice(2)}.jsonl`);
+		writeFileSync(f, lines.join("\n") + "\n");
+		const rev = spawnSync("bash", ["-c", 'set -euo pipefail; source "$1"; stage_json_invocations "$2" < "$3"', "_", helper, mode, f], { encoding: "utf8" });
+		const fwd = spawnSync("bash", ["-c", 'set -euo pipefail; source "$1"; STAGE_JSON_REV=none stage_json_invocations "$2" < "$3"', "_", helper, mode, f], { encoding: "utf8" });
+		const pipe = spawnSync("bash", ["-c", 'set -euo pipefail; source "$1"; cat "$3" | stage_json_invocations "$2"', "_", helper, mode, f], { encoding: "utf8" });
+		for (const r of [rev, fwd, pipe]) assert.equal(r.status, 0, r.stderr);
+		assert.equal(rev.stdout, fwd.stdout, `${mode}: rev vs fwd mismatch`);
+		assert.equal(rev.stdout, pipe.stdout, `${mode}: rev vs pipe mismatch`);
+		return rev.stdout;
+	};
+	try {
+		// Antigravity: standalone /swarm, /teamwork, wrapped /swarm /stage-auto, /goal /stage-auto, reset, and ignored prose/lookalikes.
+		assert.equal(
+			runBoth("agy", ['{"type":"USER_INPUT","content":"<USER_REQUEST>\\n/swarm draft 01 involve=low\\n</USER_REQUEST>"}']),
+			"T\tdraft 01 involve=low\n",
+		);
+		assert.equal(
+			runBoth("agy", ['{"type":"USER_INPUT","content":"<USER_REQUEST>\\n/teamwork audit claims involve=low\\n</USER_REQUEST>"}']),
+			"T\taudit claims involve=low\n",
+		);
+		assert.equal(
+			runBoth("agy", ['{"type":"USER_INPUT","content":"<USER_REQUEST>\\n/swarm /stage-auto draft 01 involve=low\\n</USER_REQUEST>"}']),
+			"T\tdraft 01 involve=low\n",
+		);
+		assert.equal(
+			runBoth("agy", ['{"type":"USER_INPUT","content":"<USER_REQUEST>\\n/goal /stage-auto draft 01 involve=low\\n</USER_REQUEST>"}']),
+			"T\tdraft 01 involve=low\n",
+		);
+		assert.equal(
+			runBoth("agy", [
+				'{"type":"USER_INPUT","content":"<USER_REQUEST>\\n/swarm draft 01 involve=low\\n</USER_REQUEST>"}',
+				'{"type":"USER_INPUT","content":"<USER_REQUEST>\\n/swarm fresh task\\n</USER_REQUEST>"}',
+			]),
+			"T\tfresh task\n",
+		);
+		assert.equal(
+			runBoth("agy", [
+				'{"type":"USER_INPUT","content":"<USER_REQUEST>\\nplease use swarm involve=low\\n</USER_REQUEST>"}',
+				'{"type":"USER_INPUT","content":"<USER_REQUEST>\\n/swarming draft 01 involve=low\\n</USER_REQUEST>"}',
+				'{"type":"USER_INPUT","content":"<USER_REQUEST>\\n/teamwork2 draft 01 involve=low\\n</USER_REQUEST>"}',
+			]),
+			"",
+		);
+
+		// Claude Code: XML <command-name> for /swarm, /teamwork, single wrapper /goal -> /stage-auto, and reset.
+		assert.equal(
+			runBoth("claude", ['{"type":"user","message":{"content":"<command-name>/swarm</command-name><command-args>draft 01 involve=low</command-args>"}}']),
+			"T\tdraft 01 involve=low\n",
+		);
+		assert.equal(
+			runBoth("claude", ['{"type":"user","message":{"content":"<command-name>/teamwork</command-name><command-args>audit involve=low</command-args>"}}']),
+			"T\taudit involve=low\n",
+		);
+		assert.equal(
+			runBoth("claude", ['{"type":"user","message":{"content":"<command-name>/goal</command-name><command-args>/stage-auto draft 01 involve=low</command-args>"}}']),
+			"T\t/stage-auto draft 01 involve=low\n",
+		);
+		assert.equal(
+			runBoth("claude", [
+				'{"type":"user","message":{"content":"<command-name>/swarm</command-name><command-args>draft 01 involve=low</command-args>"}}',
+				'{"type":"user","message":{"content":"<command-name>/teamwork</command-name><command-args>new task</command-args>"}}',
+			]),
+			"T\tnew task\n",
+		);
+		assert.equal(
+			runBoth("claude", ['{"type":"user","message":{"content":"please use /swarm involve=low"}}']),
+			"",
+		);
+
+		// Codex: /swarm, /teamwork, /swarm $stage-auto, /goal $stage-auto, and reset.
+		assert.equal(
+			runBoth("codex", ['{"type":"event_msg","payload":{"type":"user_message","message":"/swarm draft 01 involve=low"}}']),
+			"T\tdraft 01 involve=low\n",
+		);
+		assert.equal(
+			runBoth("codex", ['{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"/teamwork audit involve=low"}]}}']),
+			"T\taudit involve=low\n",
+		);
+		assert.equal(
+			runBoth("codex", ['{"type":"event_msg","payload":{"type":"user_message","message":"/swarm $stage-auto draft 01 involve=low"}}']),
+			"T\tdraft 01 involve=low\n",
+		);
+		assert.equal(
+			runBoth("codex", ['{"type":"event_msg","payload":{"type":"user_message","message":"/goal $stage-auto draft 01 involve=low"}}']),
+			"T\tdraft 01 involve=low\n",
+		);
+		assert.equal(
+			runBoth("codex", ['{"type":"event_msg","payload":{"type":"user_message","message":"please use swarm involve=low"}}']),
+			"",
+		);
+
+		// Qwen Code: plain text and XML for /swarm, /teamwork, wrapped forms, and ignored prose.
+		assert.equal(
+			runBoth("qwen", ['{"type":"user","message":{"parts":[{"text":"/swarm draft 01 involve=low"}]}}']),
+			"T\tdraft 01 involve=low\n",
+		);
+		assert.equal(
+			runBoth("qwen", ['{"type":"user","message":{"parts":[{"text":"<command-name>/teamwork</command-name><command-args>audit involve=low</command-args>"}]}}']),
+			"T\taudit involve=low\n",
+		);
+		assert.equal(
+			runBoth("qwen", ['{"type":"user","message":{"parts":[{"text":"/goal /stage-auto draft 01 involve=low"}]}}']),
+			"T\tdraft 01 involve=low\n",
+		);
+		assert.equal(
+			runBoth("qwen", ['{"type":"user","message":{"parts":[{"text":"please use teamwork involve=low"}]}}']),
+			"",
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

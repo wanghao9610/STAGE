@@ -16,4 +16,6 @@ Adapt only its invocation spelling for Codex:
 For an unmarked skill, load and follow that `stage-*` skill from the current project's available skills.
 For a skill marked †, this `$stage-auto` invocation grants starting it: announce one line first (what matched, which target), then dispatch one subagent that reads `.agents/skills/<name>/SKILL.md` in full and follows it with the resolved `involve=<level>` token (never passing the parent session's model-resolver command), and log `what matched → what ran → what it wrote` in the decisions record, as the shared file says. Spell any printed command as `$stage-<name> <argument>`.
 
+When multi-agent parallel dispatches (`spawn_agent`) are active or the goal splits across independent disjoint sections, figures, tables, references, or audits, coordinate workers under `writing-workflow-conventions.md` §6 and §13: keep shared ledgers, build/lint verification, mandatory confirmations, and the single commit with the coordinator, keep blind reviews/audits context-isolated, and have each worker resolve and `--check` its own rollout `model_id`.
+
 If `.agents/commands/stage-auto.md` is missing, report that the project does not contain the STAGE goal-run procedure instead of guessing from the plugin package.

@@ -14,4 +14,6 @@ Antigravity spells the shared file's invocations as written: `/stage-auto <goal>
 For an unmarked skill, load and follow that `stage-*` skill from the current project's `.agents/skills/`.
 For a skill marked †, this `/stage-auto` invocation grants starting it: announce one line first (what matched, which target), then dispatch one subagent (`invoke_subagent`) that reads `.agents/skills/<name>/SKILL.md` in full and follows it with the resolved `involve=<level>` token, and log `what matched → what ran → what it wrote` in the decisions record, as the shared file says.
 
+In an active `/swarm` or `/teamwork` session — or when the goal splits across independent disjoint sections, figures, tables, references, or audits — coordinate parallel workers under `writing-workflow-conventions.md` §6 and §13 (`workspace: "inherit"` by default so `run.sh`, `lint.sh`, and `mates/` work directly; land and verify any `share`/`branch` workspace before `kill`; keep shared ledgers and the single commit with the coordinator; use on-demand inline `run_workflow` only for schema-enforced bulk collection, per-host rate division, or context-isolated blind review without adding `.agy/workflows/*.py`).
+
 If `.agents/commands/stage-auto.md` is missing, report that the project does not contain the STAGE goal-run procedure instead of guessing from this wrapper.

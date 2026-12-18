@@ -341,6 +341,69 @@ hook_path devin involve_gate
 run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"session_id",string(a(2))); print json(r)' "$project/src/example.sh" devin-rec-1)" "$hook"
 assert_equal ''
 
+# Multi-agent /swarm, /teamwork, and single-wrapper involve= resolution across
+# Devin, Claude, Codex, Qwen, and Antigravity (including reset, stop= boundary,
+# ignored non-command prose, and protected paths mates/ / template/ / .env).
+write .env 'INVOLVE=high'
+for prompt_case in \
+    '/swarm draft 01 involve=low' \
+    '/teamwork audit claims involve=low' \
+    "/swarm /$p-auto draft 01 involve=low" \
+    "/goal /$p-auto draft 01 involve=low" \
+    '/swarm draft 01 involve=low stop=done trailing'; do
+    hook_path devin involve_record
+    case_ "Devin UserPromptSubmit records $prompt_case as low"
+    run 0 "$("${p}_json_object" prompt "$prompt_case" session_id devin-swarm-1)" "$hook"
+    hook_path devin involve_gate
+    run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"session_id",string(a(2))); print json(r)' "$project/src/example.sh" devin-swarm-1)" "$hook"
+    assert_json 'if(!equal(at(r,".decision"),parse("\"approve\""))) exit 1'
+    for prot in "$project/mates/MANIFEST.md" "$project/cycls/x_2026/template/k.cls" "$project/.env"; do
+        case_ "Devin edit gate still blocks $prot under $prompt_case"
+        run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"session_id",string(a(2))); print json(r)' "$prot" devin-swarm-1)" "$hook"
+        assert_equal ''
+    done
+    hook_path devin involve_record
+    case_ "Devin UserPromptSubmit bare /swarm resets session override back to .env after $prompt_case"
+    run 0 "$("${p}_json_object" prompt '/swarm new task without token' session_id devin-swarm-1)" "$hook"
+    hook_path devin involve_gate
+    run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"session_id",string(a(2))); print json(r)' "$project/src/example.sh" devin-swarm-1)" "$hook"
+    assert_equal ''
+done
+for ignored_case in \
+    'please use swarm involve=low' \
+    'please use /swarm involve=low' \
+    '/swarming draft 01 involve=low' \
+    '/swarm draft 01 stop=done involve=low trailing' \
+    '/swarm draft 01 stop=involve=low'; do
+    hook_path devin involve_record
+    case_ "Devin UserPromptSubmit does not grant low for: $ignored_case"
+    run 0 "$("${p}_json_object" prompt "$ignored_case" session_id devin-swarm-2)" "$hook"
+    hook_path devin involve_gate
+    run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"session_id",string(a(2))); print json(r)' "$project/src/example.sh" devin-swarm-2)" "$hook"
+    assert_equal ''
+done
+
+write claude-swarm.jsonl '{"type":"user","message":{"content":"<command-name>/swarm</command-name><command-args>draft 01 involve=low</command-args>"}}'
+case_ 'Claude involve level resolves /swarm involve=low'
+run 0 '' "$sandbox/level.sh" "$level_helper" "$("${p}_json_object" transcript_path "$project/claude-swarm.jsonl")" "$project"
+assert_equal low
+write claude-teamwork.jsonl '{"type":"user","message":{"content":"<command-name>/teamwork</command-name><command-args>audit involve=low</command-args>"}}'
+case_ 'Claude involve level resolves /teamwork involve=low'
+run 0 '' "$sandbox/level.sh" "$level_helper" "$("${p}_json_object" transcript_path "$project/claude-teamwork.jsonl")" "$project"
+assert_equal low
+write claude-wrapped.jsonl "{\"type\":\"user\",\"message\":{\"content\":\"<command-name>/goal</command-name><command-args>/$p-auto draft 01 involve=low</command-args>\"}}"
+case_ 'Claude involve level resolves /goal /stage-auto involve=low'
+run 0 '' "$sandbox/level.sh" "$level_helper" "$("${p}_json_object" transcript_path "$project/claude-wrapped.jsonl")" "$project"
+assert_equal low
+printf '%s\n' '{"type":"user","message":{"content":"<command-name>/swarm</command-name><command-args>new goal</command-args>"}}' >> "$project/claude-swarm.jsonl"
+case_ 'Claude involve level resets to .env on subsequent /swarm without involve='
+run 0 '' "$sandbox/level.sh" "$level_helper" "$("${p}_json_object" transcript_path "$project/claude-swarm.jsonl")" "$project"
+assert_equal high
+write claude-stop.jsonl '{"type":"user","message":{"content":"<command-name>/swarm</command-name><command-args>draft 01 stop=done involve=low trailing</command-args>"}}'
+case_ 'Claude involve level respects stop= boundary on /swarm'
+run 0 '' "$sandbox/level.sh" "$level_helper" "$("${p}_json_object" transcript_path "$project/claude-stop.jsonl")" "$project"
+assert_equal high
+
 # 4-harness transcript involve resolution: Codex and Qwen honor per-invocation involve=low.
 write .env 'INVOLVE=high'
 write codex-involve.jsonl "{\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"\$$p-auto draft 01 involve=low\"}}"
@@ -350,11 +413,37 @@ run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"command",string(a(1)));
 *** Update File: src/example.sh
 *** End Patch' "$project/codex-involve.jsonl")" "$hook"
 assert_json 'if(!equal(at(r,".hookSpecificOutput.decision.behavior"),parse("\"allow\""))) exit 1'
+write codex-swarm.jsonl '{"type":"event_msg","payload":{"type":"user_message","message":"/swarm draft 01 involve=low"}}'
+case_ 'Codex edit gate honors /swarm involve=low and blocks mates/'
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"command",string(a(1))); put(r,"tool_input",x); put(r,"transcript_path",string(a(2))); print json(r)' '*** Begin Patch
+*** Update File: src/example.sh
+*** End Patch' "$project/codex-swarm.jsonl")" "$hook"
+assert_json 'if(!equal(at(r,".hookSpecificOutput.decision.behavior"),parse("\"allow\""))) exit 1'
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"command",string(a(1))); put(r,"tool_input",x); put(r,"transcript_path",string(a(2))); print json(r)' '*** Begin Patch
+*** Update File: mates/MANIFEST.md
+*** End Patch' "$project/codex-swarm.jsonl")" "$hook"
+assert_equal ''
+printf '%s\n' '{"type":"event_msg","payload":{"type":"user_message","message":"/teamwork next task"}}' >> "$project/codex-swarm.jsonl"
+case_ 'Codex edit gate resets to .env after /teamwork without involve='
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"command",string(a(1))); put(r,"tool_input",x); put(r,"transcript_path",string(a(2))); print json(r)' '*** Begin Patch
+*** Update File: src/example.sh
+*** End Patch' "$project/codex-swarm.jsonl")" "$hook"
+assert_equal ''
 write qwen-involve.jsonl "{\"type\":\"user\",\"message\":{\"parts\":[{\"text\":\"/$p-sect-drafter 01 involve=low\"}]}}"
 hook_path qwen involve_gate
 case_ 'Qwen edit gate honors per-invocation involve=low from transcript_path'
 run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"transcript_path",string(a(2))); print json(r)' "$project/src/example.sh" "$project/qwen-involve.jsonl")" "$hook"
 assert_json 'if(!equal(at(r,".hookSpecificOutput.permissionDecision"),parse("\"allow\""))) exit 1'
+write qwen-swarm.jsonl '{"type":"user","message":{"parts":[{"text":"/teamwork draft 01 involve=low"}]}}'
+case_ 'Qwen edit gate honors /teamwork involve=low and blocks mates/'
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"transcript_path",string(a(2))); print json(r)' "$project/src/example.sh" "$project/qwen-swarm.jsonl")" "$hook"
+assert_json 'if(!equal(at(r,".hookSpecificOutput.permissionDecision"),parse("\"allow\""))) exit 1'
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"transcript_path",string(a(2))); print json(r)' "$project/mates/MANIFEST.md" "$project/qwen-swarm.jsonl")" "$hook"
+assert_equal ''
+printf '%s\n' '{"type":"user","message":{"parts":[{"text":"/swarm next task"}]}}' >> "$project/qwen-swarm.jsonl"
+case_ 'Qwen edit gate resets to .env after /swarm without involve='
+run 0 "$("${p}_json_new" 'r=object(); x=object(); put(x,"file_path",string(a(1))); put(r,"tool_input",x); put(r,"transcript_path",string(a(2))); print json(r)' "$project/src/example.sh" "$project/qwen-swarm.jsonl")" "$hook"
+assert_equal ''
 
 # Internal symlink escapes: dir symlink to outside, file symlink to .env/mates, broken symlink, symlink loop.
 write .env 'INVOLVE=low'
@@ -525,6 +614,36 @@ write agy-involve-reset.jsonl "{\"type\":\"USER_INPUT\",\"content\":\"<USER_REQU
 {\"type\":\"USER_INPUT\",\"content\":\"<USER_REQUEST>\n/$p-flow-status\n</USER_REQUEST>\"}"
 case_ 'Antigravity involve gate falls back to .env after a later bare command'
 payload=$("${p}_json_new" 'r=object(); tc=object(); args=object(); put(args,"Path",string(a(1))); put(tc,"args",args); put(r,"toolCall",tc); put(r,"transcriptPath",string(a(2))); print json(r)' "$project/src/example.sh" "$project/agy-involve-reset.jsonl")
+run 0 "$payload" "$hook"
+assert_equal ''
+for agy_prompt in \
+    '/swarm draft 01_intro involve=low' \
+    '/teamwork audit claims involve=low' \
+    "/swarm /$p-auto draft 01_intro involve=low" \
+    "/goal /$p-auto draft 01_intro involve=low"; do
+    write agy-swarm.jsonl "{\"type\":\"USER_INPUT\",\"content\":\"<USER_REQUEST>\n${agy_prompt}\n</USER_REQUEST>\"}"
+    case_ "Antigravity involve gate auto-approves under ${agy_prompt} and blocks mates/"
+    payload=$("${p}_json_new" 'r=object(); tc=object(); args=object(); put(args,"Path",string(a(1))); put(tc,"args",args); put(r,"toolCall",tc); put(r,"transcriptPath",string(a(2))); print json(r)' "$project/src/example.sh" "$project/agy-swarm.jsonl")
+    run 0 "$payload" "$hook"
+    assert_json 'if(!equal(at(r,".decision"),parse("\"auto_approve\""))) exit 1'
+    payload=$("${p}_json_new" 'r=object(); tc=object(); args=object(); put(args,"Path",string(a(1))); put(tc,"args",args); put(r,"toolCall",tc); put(r,"transcriptPath",string(a(2))); print json(r)' "$project/mates/MANIFEST.md" "$project/agy-swarm.jsonl")
+    run 0 "$payload" "$hook"
+    assert_equal ''
+done
+write agy-swarm-reset.jsonl '{"type":"USER_INPUT","content":"<USER_REQUEST>\n/swarm draft 01_intro involve=low\n</USER_REQUEST>"}
+{"type":"USER_INPUT","content":"<USER_REQUEST>\n/swarm new task\n</USER_REQUEST>"}'
+case_ 'Antigravity involve gate resets to .env on subsequent /swarm without involve='
+payload=$("${p}_json_new" 'r=object(); tc=object(); args=object(); put(args,"Path",string(a(1))); put(tc,"args",args); put(r,"toolCall",tc); put(r,"transcriptPath",string(a(2))); print json(r)' "$project/src/example.sh" "$project/agy-swarm-reset.jsonl")
+run 0 "$payload" "$hook"
+assert_equal ''
+write agy-swarm-prose.jsonl '{"type":"USER_INPUT","content":"<USER_REQUEST>\nplease use swarm involve=low\n</USER_REQUEST>"}'
+case_ 'Antigravity involve gate ignores non-command swarm prose'
+payload=$("${p}_json_new" 'r=object(); tc=object(); args=object(); put(args,"Path",string(a(1))); put(tc,"args",args); put(r,"toolCall",tc); put(r,"transcriptPath",string(a(2))); print json(r)' "$project/src/example.sh" "$project/agy-swarm-prose.jsonl")
+run 0 "$payload" "$hook"
+assert_equal ''
+write agy-swarm-stop.jsonl '{"type":"USER_INPUT","content":"<USER_REQUEST>\n/swarm draft 01_intro stop=done involve=low trailing\n</USER_REQUEST>"}'
+case_ 'Antigravity involve gate respects stop= boundary on /swarm'
+payload=$("${p}_json_new" 'r=object(); tc=object(); args=object(); put(args,"Path",string(a(1))); put(tc,"args",args); put(r,"toolCall",tc); put(r,"transcriptPath",string(a(2))); print json(r)' "$project/src/example.sh" "$project/agy-swarm-stop.jsonl")
 run 0 "$payload" "$hook"
 assert_equal ''
 write .env 'INVOLVE=low'

@@ -102,10 +102,12 @@ stage_involve_token() { # $1 = command-args text -> low | medium | high | empty
     printf '%s' "${found}"
 }
 
-# Parse a typed user prompt: exit 1 if not a leading /stage* command, else print
-# its involve token (or empty if none) and exit 0.
+# Parse a typed user prompt: exit 1 if not a leading /stage*, /swarm, or
+# /teamwork command (optionally preceded by a single /<wrapper> command), else
+# print its involve token (or empty if none) and exit 0.
 stage_involve_prompt_token() { # $1 = prompt text
-    local text="$1" args re='^/stage(-[a-z0-9-]+)?([[:space:]]|$)'
+    local text="$1" args
+    local re='^(/[a-z0-9_-]+[[:space:]]+)?/(stage(-[a-z0-9-]+)?|swarm|teamwork)([[:space:]]|$)'
     text="${text#"${text%%[![:space:]]*}"}"
     [[ "${text}" =~ ${re} ]] || return 1
     args="${text#"${BASH_REMATCH[0]}"}"

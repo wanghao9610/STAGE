@@ -1726,6 +1726,66 @@ for pl in .github/scripts/port/port.pl .agents/skills/*/scripts/*.pl .github/scr
 done
 (( layout_errors == 0 )) && note "zero tracked .py files; execs/scpts/ has 4 scripts; tests live in .github/scripts/tests/; all Perl auditors and entrypoints parse"
 
+section "Multi-agent guardrails, adapter boundary, and /swarm hooks"
+ma_errors=0
+MA_HARNESS_RE='Antigravity|Claude Code|Codex|Cursor|Devin|DSH|Kimi Code|Qwen Code|Agent Teams|AgentSwarm|run_workflow|invoke_subagent|stage_subagent|/swarm|/teamwork|(^|[^[:alnum:]_-])agy([^[:alnum:]_-]|$)'
+grep -qF 'collaborative multi-agent' AGENTS.md || {
+    fail "AGENTS.md is missing its collaborative multi-agent guardrails"
+    ma_errors=1
+}
+grep -qF 'Single-writer shared ledgers' AGENTS.md || {
+    fail "AGENTS.md is missing its single-writer shared ledgers guardrail"
+    ma_errors=1
+}
+for neutral_file in AGENTS.md "${AUTO_PROCEDURE}"; do
+    if grep -qE "${MA_HARNESS_RE}" "${neutral_file}"; then
+        fail "${neutral_file} leaks harness-specific names or multi-agent commands across the adapter boundary"
+        ma_errors=1
+    fi
+done
+grep -qFx '## Parallel and multi-agent coordination' "${AUTO_PROCEDURE}" || {
+    fail "${AUTO_PROCEDURE} is missing '## Parallel and multi-agent coordination'"
+    ma_errors=1
+}
+conv_sec6="$(awk '/^## 6\. / { on = 1; next } on && /^## / { exit } on { print }' "${CONV_EN}")"
+if ! grep -qFx '### Collaborative multi-agent sessions' <<< "${conv_sec6}"; then
+    fail "${CONV_EN}: §6 is missing '### Collaborative multi-agent sessions'"
+    ma_errors=1
+fi
+if grep -qE "${MA_HARNESS_RE}" <<< "${conv_sec6}"; then
+    fail "${CONV_EN}: §6 leaks harness-specific names or commands before §13"
+    ma_errors=1
+fi
+conv_sec13="$(awk '/^## 13\. / { on = 1; next } on && /^## / { exit } on { print }' "${CONV_EN}")"
+if ! grep -qFx '### Multi-agent adapters' <<< "${conv_sec13}"; then
+    fail "${CONV_EN}: §13 is missing '### Multi-agent adapters'"
+    ma_errors=1
+fi
+for adapter_marker in 'Antigravity' 'Claude Code' 'Codex' 'Kimi Code' 'Pi' 'cursor' 'devin' 'dsh' 'qwen' '/swarm' '/teamwork' 'run_workflow' 'Agent Teams' 'AgentSwarm' 'stage_subagent'; do
+    grep -qF -- "${adapter_marker}" <<< "${conv_sec13}" || {
+        fail "${CONV_EN}: §13 Multi-agent adapters omits '${adapter_marker}'"
+        ma_errors=1
+    }
+done
+for hook_core in .agents/scripts/involve.sh .agents/scripts/json.sh; do
+    grep -qF 'swarm|teamwork' "${hook_core}" || {
+        fail "${hook_core} does not recognize /swarm and /teamwork invocations"
+        ma_errors=1
+    }
+done
+for ma_wrapper in .agy/skills/stage-auto/SKILL.md .claude/commands/stage-auto.md \
+                  "${CODEX_AUTO_SKILL}" "${KIMI_AUTO_SKILL}" .pi/prompts/stage-auto.md; do
+    grep -qF 'writing-workflow-conventions.md` §6 and §13' "${ma_wrapper}" || {
+        fail "${ma_wrapper} is missing its §6 and §13 multi-agent coordination note"
+        ma_errors=1
+    }
+done
+if [[ -e .agy/workflows ]]; then
+    fail ".agy/workflows must not exist; Antigravity run_workflow stays inline on demand"
+    ma_errors=1
+fi
+(( ma_errors == 0 )) && note "multi-agent guardrails, adapter boundary, /swarm+/teamwork hook markers, and 9-harness adapters verified"
+
 if (( FAILURES > 0 )); then
     printf '%d check(s) failed.\n' "${FAILURES}"
     exit 1
