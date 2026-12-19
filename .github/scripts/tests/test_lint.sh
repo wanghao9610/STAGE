@@ -150,6 +150,20 @@ We acknowledge that the benchmark has limits.
 \section*{Acknowledgments}
 Code at \url{https://github.com/facebookresearch/detectron2}.
 Funded work.\thanks{Supported by grant 42.}
+\paperlogo{lab_logo}
+\paperfooter{Lab Copyright}
+\model{https://hf.co/lab/m}
+\video{https://youtu.be/lab}
+\blog{https://lab.org/blog}
+\paper{https://lab.org/paper}
+\slides{https://lab.org/slides}
+\paperlogo[0.40cm]{anonymous_logo}
+\paperfooter{Anonymous Preprint.}
+\model{https://anonymous.example.com/model}
+\video{https://anonymous.example.com/video}
+\blog{https://anonymous.example.com/blog}
+\paper{https://anonymous.example.com/paper}
+\slides{https://anonymous.example.com/slides}
 EOF
 
 if ANON_TEST_OUT="$(cd "${ANON_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2>&1)"; then
@@ -157,9 +171,12 @@ if ANON_TEST_OUT="$(cd "${ANON_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 
     anon_lint_errors=1
 fi
 for marker in \
-    'FAIL: ANON=true and 6 possible identity leak(s):' \
+    'FAIL: ANON=true and 13 possible identity leak(s):' \
     'manus/secs/01_anon.tex:3:' 'manus/secs/01_anon.tex:4:' 'manus/secs/01_anon.tex:5:' \
     'manus/secs/01_anon.tex:10:' 'manus/secs/01_anon.tex:12:' \
+    'manus/secs/01_anon.tex:13:' 'manus/secs/01_anon.tex:14:' 'manus/secs/01_anon.tex:15:' \
+    'manus/secs/01_anon.tex:16:' 'manus/secs/01_anon.tex:17:' 'manus/secs/01_anon.tex:18:' \
+    'manus/secs/01_anon.tex:19:' \
     'manus/main.tex:1: \documentclass without the anon option' \
     'warn: ANON=true and 1 github.com link(s)' 'manus/secs/01_anon.tex:11:'; do
     grep -qF -- "${marker}" <<< "${ANON_TEST_OUT}" || {
@@ -167,13 +184,30 @@ for marker in \
         anon_lint_errors=1
     }
 done
-for ignored in 1 2 6 7 8 9; do
+for ignored in 1 2 6 7 8 9 20 21 22 23 24 25 26; do
     if grep -qF -- "manus/secs/01_anon.tex:${ignored}:" <<< "${ANON_TEST_OUT}"; then
         fail "identity-leak lint flagged a line it must pass: manus/secs/01_anon.tex:${ignored}"
         anon_lint_errors=1
     fi
 done
 (( anon_lint_errors == 0 )) || printf '%s\n' "${ANON_TEST_OUT}" | sed 's/^/      /'
+cat > "${ANON_TEST_DIR}/manus/main.tex" <<'EOF'
+\documentclass[onecolumn,anon]{stys/stage}
+\paperlogo[0.40cm]{anonymous_logo}
+\paperfooter{Anonymous Preprint.}
+\model{https://anonymous.example.com/model}
+\video{https://anonymous.example.com/video}
+\blog{https://anonymous.example.com/blog}
+\paper{https://anonymous.example.com/paper}
+\slides{https://anonymous.example.com/slides}
+EOF
+: > "${ANON_TEST_DIR}/manus/secs/01_anon.tex"
+if ! ANON_CLEAN_OUT="$(cd "${ANON_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2>&1)" ||
+   ! grep -qF 'ok: ANON=true and no identity leaks found.' <<< "${ANON_CLEAN_OUT}"; then
+    fail "identity-leak lint failed on anonymous placeholders for paperlogo/paperfooter/link macros"
+    printf '%s\n' "${ANON_CLEAN_OUT}" | sed 's/^/      /'
+    anon_lint_errors=1
+fi
 printf '%s\n' 'ANON=true  # double-blind cycle' > "${ANON_TEST_DIR}/.env"
 ANON_VALUE_OUT="$(cd "${ANON_TEST_DIR}" && env -u ANON bash execs/scpts/lint.sh 2>&1)" && anon_value_rc=0 || anon_value_rc=$?
 if [[ "${anon_value_rc}" != 1 ]] ||

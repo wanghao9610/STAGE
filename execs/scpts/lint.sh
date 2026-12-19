@@ -953,14 +953,14 @@ if [[ "${ANON}" == "true" ]]; then
                 } else {
                     if (tolower(body) !~ /anonymous/) return 1
                 }
-                if (body ~ /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|metadata)([^[:alpha:]]|$)/) {
+                if (body ~ /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|model|video|blog|paper|slides|paperlogo|paperfooter|metadata)([^[:alpha:]]|$)/) {
                     leak = scan_inline_macros(body)
                     if (leak) return 1
                 }
                 return 0
             }
             function scan_inline_macros(str,   m, kind, pos, rest, len, j, d, ch, arg) {
-                while (match(str, /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|metadata)([^[:alpha:]]|$)/)) {
+                while (match(str, /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|model|video|blog|paper|slides|paperlogo|paperfooter|metadata)([^[:alpha:]]|$)/)) {
                     m = substr(str, RSTART, RLENGTH)
                     kind = m; sub(/^\\/, "", kind); sub(/[^[:alpha:]].*$/, "", kind)
                     pos = RSTART + 1 + length(kind)
@@ -1034,7 +1034,7 @@ if [[ "${ANON}" == "true" ]]; then
                         print "H " in_file ":" in_start ":" in_start_line
                         in_kind = ""; in_wait_brace = 0
                     }
-                    if (!match(str, /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|metadata)([^[:alpha:]]|$)/)) {
+                    if (!match(str, /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|model|video|blog|paper|slides|paperlogo|paperfooter|metadata)([^[:alpha:]]|$)/)) {
                         return
                     }
                     m = substr(str, RSTART, RLENGTH)

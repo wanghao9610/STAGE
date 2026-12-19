@@ -107,22 +107,19 @@ my @COMPAT_PACKAGE_RULES = (
         'siunitx',
     ],
     [
-        'tcolorbox',
-        qr/\\begin\s*\{tcolorbox\}|\\(?:tcbox|newtcolorbox|tcbset|tcblower)(?![A-Za-z])/,
-        'tcolorbox',
-    ],
-    [
         'url',
         qr/\\(?:url|nolinkurl)(?![A-Za-z])\s*\{/,
         'url',
     ],
 );
 
-my $STAGE_CLS_ONLY_RE = qr/\\(affiliation|contribution|keywords|code|demo|project|dataset|correspondence|email|paperdate|paperstyle|papercolor|papertheme|beginappendix|metadata|abstract)(?![A-Za-z])/;
+my $STAGE_CLS_ONLY_RE = qr/\\(shorttitle|paperlogo|paperfooter|affiliation|contribution|keywords|code|demo|project|dataset|model|video|blog|paper|slides|correspondence|email|paperdate|papercolor|beginappendix|metadata|abstract)(?![A-Za-z])/;
 
 my %ANON_ID_MACROS = map { $_ => 1 } (
     'author', 'affiliation', 'contribution', 'correspondence',
-    'email', 'code', 'project', 'dataset', 'demo', 'metadata',
+    'email', 'code', 'project', 'dataset', 'demo', 'model',
+    'video', 'blog', 'paper', 'slides', 'paperlogo', 'paperfooter',
+    'metadata',
 );
 
 my %ANON_ACK_HEADINGS = map { $_ => 1 } (

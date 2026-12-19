@@ -152,9 +152,7 @@ none of them. `compat.sty` closes exactly that gap:
 | `hyperref` (only if the venue class does not already load it; load before `cleveref`) | `\href{}`, `\autoref{}`, `\hypersetup{}` |
 | `cleveref` (load after `amsmath` and `hyperref`) | `\cref{}`, `\Cref{}` |
 | `placeins` | `\FloatBarrier` |
-| `tcolorbox` | `\begin{tcolorbox}` |
 | `textcomp` | `\textdegree`, `\textcelsius`, `\textmu` |
-| `hyphenat` | `\nohyphens`, `\hyp` |
 | `setspace` | `\setstretch`, `\onehalfspacing`, `\doublespacing` |
 | `etoolbox` | `\ifdefempty`, `\gappto`, `\ifblank`, `\AtBeginEnvironment` |
 
@@ -166,7 +164,7 @@ expands to `Algorithm~\ref{alg:x}.\ref{ln:y}`). Redefining `\theALG@line` to inc
 let `stage.sty`'s built-in `\algref` handle both forms cleanly.
 
 **Add only what the copied body files actually use.** Start from `preflight.pl convert-scan`'s
-needed-package list (plus checking `textcomp`, `hyphenat`, `setspace`, `etoolbox` if used) and
+needed-package list (plus checking `textcomp`, `setspace`, `etoolbox` if used) and
 include each package only on a hit — and never duplicate a package the venue class already loads
 with options (especially `natbib`, `hyperref`, `geometry`, `caption`). Copying `stage.cls`'s
 whole `\RequirePackage` list into `compat.sty` is how option clashes get manufactured.
@@ -230,17 +228,20 @@ Every command below is defined by `stys/stage.cls` and by nothing else. Under a
 venue class each one is either re-expressed through a native equivalent or dropped
 — left as-is, it is an undefined control sequence and the copy does not compile.
 
-| `stage.cls` command | Line | Becomes |
+| `stage.cls` command | Role | Becomes |
 |---|---|---|
-| `\affiliation[key]{...}` | 357 | the venue's affiliation macro |
-| `\contribution[mark]{...}` | 362 | the venue's equal-contribution / corresponding-author note, or a `\thanks` |
-| `\keywords{...}` | 368 | the venue's keywords macro, or dropped when it has none |
-| `\code` `\demo` `\project` `\dataset` | 378–381 | a links line in the venue's own idiom, or dropped; redacted under anonymity |
-| `\correspondence{...}`, `\email{...}` | 382, 377 | the venue's corresponding-author note; dropped under anonymity |
-| `\paperdate{...}` | 383 | dropped — venue classes date the proceedings themselves |
-| `\paperstyle{...}` `\papercolor{...}` `\papertheme{...}` | 386, 157, 164 | **dropped.** These drive `stage.cls`'s title panel and have no venue equivalent |
-| `\beginappendix` | 643 | the venue's appendix mechanism (usually `\appendix`), with `\label{stage@appx}` |
-| `\metadata[label]{value}` | 369 | a links line, or dropped; redacted under anonymity |
+| `\shorttitle{...}` | Running header (pages 2+) | the venue's running-title macro (e.g., `\titlerunning`), or dropped when it has none |
+| `\paperlogo[height]{file}` | Page-1 top-left logo | **dropped** (also suppressed under anonymity) — venue classes own header chrome |
+| `\paperfooter{...}` | Page-1 bottom-left note | **dropped** (also suppressed under anonymity) — venue classes own the footer/notice |
+| `\affiliation[key]{...}` | Title header | the venue's affiliation macro |
+| `\contribution[mark]{...}` | Title header | the venue's equal-contribution / corresponding-author note, or a `\thanks` |
+| `\keywords{...}` | Abstract block | the venue's keywords macro, or dropped when it has none |
+| `\code` `\project` `\dataset` `\model` `\demo` `\video` `\blog` `\paper` `\slides` | Links row | a links line in the venue's own idiom, or dropped; redacted under anonymity |
+| `\correspondence{...}`, `\email{...}` | Links row | the venue's corresponding-author note; dropped under anonymity |
+| `\paperdate{...}` | Page-1 top-right date | dropped — venue classes date the proceedings themselves |
+| `\papercolor{...}` | Link/citation accent | **dropped.** Drives `stage.cls`'s link/citation accent theme and has no venue equivalent |
+| `\beginappendix` | Appendix divider | the venue's appendix mechanism (usually `\appendix`), with `\label{stage@appx}` |
+| `\metadata[label]{value}` | Links row | a links line, or dropped; redacted under anonymity |
 
 ### The abstract moves
 
@@ -264,7 +265,7 @@ Not a separate mode — it follows what the run is already doing:
 
 | `.env` `ANON` | The copy |
 |---|---|
-| `true` | anonymous: authors "Anonymous Author(s)", affiliations "Anonymous Institution", `\code`/`\demo`/`\project`/`\dataset` and bare `\metadata` URLs replaced with "Link redacted for review", `\correspondence`/`\email` dropped, the kit's anonymity switch on |
+| `true` | anonymous: authors "Anonymous Author(s)", affiliations "Anonymous Institution", `\code`/`\project`/`\dataset`/`\model`/`\demo`/`\video`/`\blog`/`\paper`/`\slides` and bare `\metadata` URLs replaced with "Link redacted for review", `\correspondence`/`\email`/`\paperlogo`/`\paperfooter` dropped, the kit's anonymity switch on |
 | `false` | full metadata, the kit's final-copy switch on |
 
 Step 1 of the main workflow has already matched `ANON` to the mode, so the copy
@@ -346,8 +347,9 @@ list the user has already worked through.
   confirmation state
 - what was mapped: the class and options, the title-metadata macros used, the
   bibliography style, the anonymity switch, what `compat.sty` had to add
-- what was **dropped**, one line each — `\paperstyle`, `\papercolor`, `\papertheme`, `\paperdate`
-  and anything else with no venue equivalent
+- what was **dropped**, one line each — `\papercolor`, `\paperdate`, `\paperlogo`,
+  `\paperfooter`, `\shorttitle` (when the venue has no running-title macro), and
+  anything else with no venue equivalent
 - what needs a human: a venue rule the conversion does not automate, a package the
   kit does not provide that the content needs, anything that could not be mapped
   one-to-one, the appendix ordering choice

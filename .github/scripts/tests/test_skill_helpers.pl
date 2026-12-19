@@ -1244,14 +1244,13 @@ sub preflight_test_convert_scan_all_packages_and_graphics {
     fx_write_bytes($fx, 'manus/figs/srcs/00_teaser.pdf', "%PDF-1.4\n");
     fx_write_bytes($fx, 'manus/figs/srcs/03_arch.png',   "\x89PNG\r\n\x1a\n");
     fx_write($fx, 'manus/main.tex',
-        "\\documentclass{stys/stage}\n\\paperstyle{fancy}\\keywords{vision}\n\\begin{document}\n\\includegraphics{00_teaser}\n\\end{document}\n");
+        "\\documentclass{stys/stage}\n\\papercolor{blue}\\shorttitle{Short}\\paperlogo{00_teaser}\\paperfooter{Preprint.}\\model{https://example.org/m}\\keywords{vision}\n\\begin{document}\n\\includegraphics{00_teaser}\n\\end{document}\n");
     fx_write($fx, 'manus/secs/01_intro.tex', <<'TEX');
 % \FloatBarrier commented out should not trigger if absent elsewhere
 Cite \citep{k1}, link \href{https://example.org}{site} and \url{https://example.org}.
 Math $x \coloneqq \bm{w}$ and \cref{fig:arch}.
 \begin{itemize}[leftmargin=*]\item A\end{itemize}
 \begin{algorithm}\State $x \leftarrow 1$\end{algorithm}
-\begin{tcolorbox}Box\end{tcolorbox}
 \FloatBarrier
 TEX
     fx_write($fx, 'manus/tabs/04_main.tex', "\\begin{NiceTabular}{cc}\\SI{12}{ms} & \\num{1000}\\end{NiceTabular}\n");
@@ -1259,8 +1258,12 @@ TEX
 
     my $res = fx_run_pl($fx, $PREFLIGHT, ['convert-scan']);
     assert_num_eq($res->{rc}, 0, $res->{stdout} . $res->{stderr});
-    for my $pkg (qw(algorithm bm cleveref enumitem hyperref mathtools natbib nicematrix placeins siunitx tcolorbox url)) {
+    for my $pkg (qw(algorithm bm cleveref enumitem hyperref mathtools natbib nicematrix placeins siunitx url)) {
         assert_in("- $pkg:", $res->{stdout});
+    }
+    assert_not_in('- tcolorbox:', $res->{stdout});
+    for my $cmd (qw(keywords model papercolor paperfooter paperlogo shorttitle)) {
+        assert_in("- \\$cmd: lines 2", $res->{stdout});
     }
     assert_in('- manus/figs/srcs/00_teaser.pdf', $res->{stdout});
     assert_in('- manus/figs/srcs/03_arch.png',   $res->{stdout});
@@ -1289,7 +1292,9 @@ sub preflight_test_verify_pkg_forbidden_leaks_and_anon {
     for my $bf (qw(a.aux a.log a.fls f.pptx f.py f.drawio f.sources.md f.render.yml)) {
         write_text("$pkg/$bf", "bad\n");
     }
-    write_text("$pkg/secs/01.tex", "\\author{Real Person}\nPath /Users/alice/secret and /home/bob/data.\n");
+    write_text("$pkg/secs/01.tex",
+        "\\author{Real Person}\nPath /Users/alice/secret and /home/bob/data.\n"
+      . "\\paperlogo{lab_logo}\n\\paperfooter{My Lab}\n\\model{https://hf.co/lab/m}\n");
 
     my $bad = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
     assert_num_eq($bad->{rc}, 2, $bad->{stdout} . $bad->{stderr});
@@ -1306,6 +1311,9 @@ sub preflight_test_verify_pkg_forbidden_leaks_and_anon {
         '[forbidden-file] f.render.yml',
         "[path-leak] secs/01.tex:2: local path '/Users/alice/secret'",
         '[anon-leak] secs/01.tex:1:',
+        "[anon-leak] secs/01.tex:3: typeset \\paperlogo without 'anonymous'",
+        "[anon-leak] secs/01.tex:4: typeset \\paperfooter without 'anonymous'",
+        "[anon-leak] secs/01.tex:5: typeset \\model without 'anonymous'",
     ) {
         assert_in($m, $bad->{stdout});
     }
