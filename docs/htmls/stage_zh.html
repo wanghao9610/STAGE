@@ -134,7 +134,11 @@
       <div class="card reveal" style="--card-glow: rgba(255,216,107,0.14); --card-c: #ffd86b">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>
         <h3>一致的手稿布局</h3>
-        <p>章节、带源文件的图、表格、参考文献、会议样式，在 <code>manus/</code> 下各有唯一、可预期的位置，且开箱即可编译。</p>
+        <p>章节、带源文件的图、表格、参考文献、会议样式，在 <code>manus/</code> 下各有唯一、可预期的位置，支持单栏与双栏版式，开箱即可编译。</p>
+        <div class="family-links">
+          <a href="./exmps/stage-one.pdf" target="_blank" rel="noopener">单栏示例 PDF ↗</a>
+          <a href="./exmps/stage-two.pdf" target="_blank" rel="noopener">双栏示例 PDF ↗</a>
+        </div>
       </div>
       <div class="card reveal" style="--card-glow: rgba(139,147,255,0.16); --card-c: #8b93ff">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg></div>
@@ -204,7 +208,7 @@
 │   ├── <span class="file">run.sh</span>    <span class="cm"># ← 唯一的构建入口</span>
 │   ├── <span class="file">update.sh</span> <span class="cm"># 同步技能；--adopt 安装骨架</span>
 │   └── <span class="dir">scpts/</span>   <span class="cm"># import.sh · lint.sh · fmt.sh</span>
-├── <span class="dir">docs/</span>        <span class="cm"># 工作流规约、指南与落地页</span>
+├── <span class="dir">docs/</span>        <span class="cm"># 工作流规约、指南、落地页与 exmps/ 模板示例</span>
 ├── <span class="file">.env</span>         <span class="cm"># 本机配置（绝不提交）</span>
 └── <span class="file">AGENTS.md</span>    <span class="cm"># 人与代理共用的指令</span></div>
       </div>
@@ -216,7 +220,7 @@
         <div class="legend-row"><code>tasks/</code><span><strong>Tasks</strong> —— 修改草稿、承诺勾选框与会议跟进项</span></div>
         <div class="legend-row"><code>wkdrs/</code><span><strong>Work directories</strong> —— 构建与临时报告，绝不提交</span></div>
         <div class="legend-row"><code>execs/</code><span><strong>Executables</strong> —— 构建入口、更新脚本与 <code>scpts/</code> 工具脚本</span></div>
-        <div class="legend-row"><code>docs/</code><span><strong>Documentation</strong> —— 工作流规约、技能指南与流程图</span></div>
+        <div class="legend-row"><code>docs/</code><span><strong>Documentation</strong> —— 工作流规约、技能指南、流程图与 <code>exmps/</code> 模板示例</span></div>
       </div>
     </div>
   </div>
@@ -359,6 +363,11 @@
 <span class="p">❯</span> <span class="cmd">/stage-auto <span class="str">&lt;目标&gt;</span></span>   <span class="c"># 或者自主推进一个目标</span>
 <span class="p">❯</span> <span class="cursor-blink"></span></div>
     </div>
+    <p class="flow-note reveal">
+      想在克隆前先看 STAGE LaTeX 模板的成稿效果？直接预览由 <code>docs/exmps/main.tex</code> 编译的自述式示例论文：
+      <a class="inline-link" href="./exmps/stage-one.pdf" target="_blank" rel="noopener">单栏 PDF ↗</a> ·
+      <a class="inline-link" href="./exmps/stage-two.pdf" target="_blank" rel="noopener">双栏 PDF ↗</a>。
+    </p>
   </div>
 </section>
 

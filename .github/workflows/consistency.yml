@@ -97,3 +97,49 @@ jobs:
             echo "the fresh build had extra hard failures or warnings beyond the one demonstration todo"
             exit 1
           }
+      - name: Build example manuscript in one-column and two-column layouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          one_dir="wkdrs/builds/exmps_onecol"
+          two_dir="wkdrs/builds/exmps_twocol"
+          rm -rf "${one_dir}" "${two_dir}"
+
+          bash execs/run.sh --main docs/exmps/main.tex --outdir "${one_dir}"
+          bash execs/run.sh --main docs/exmps/main.tex --outdir "${two_dir}" \
+            -usepretex='\PassOptionsToClass{twocolumn}{stys/stage}'
+
+          for pair in "onecolumn:${one_dir}" "twocolumn:${two_dir}"; do
+            label="${pair%%:*}"
+            dir="${pair#*:}"
+            pdf="${dir}/main.pdf"
+            log="${dir}/main.log"
+            blg="${dir}/main.blg"
+
+            test -s "${pdf}" || {
+              echo "example (${label}) did not produce a non-empty PDF at ${pdf}" >&2
+              exit 1
+            }
+            test -r "${log}" || {
+              echo "example (${label}) missing build log ${log}" >&2
+              exit 1
+            }
+            if LC_ALL=C grep -a -E '(LaTeX|Package natbib|Package biblatex) Warning: (Citation|Reference) .* undefined|There were undefined|undefined citations' "${log}"; then
+              echo "example (${label}) has undefined citations or references in ${log}" >&2
+              exit 1
+            fi
+            test -f "${blg}" || {
+              echo "example (${label}) missing bibliography log ${blg}" >&2
+              exit 1
+            }
+            if LC_ALL=C grep -a -Ei 'There (was|were) [0-9]+ error message|^ERROR -|ERRORS: [1-9]|I couldn'\''t open database|I couldn'\''t open style|Repeated entry|I found no \\citation|I found no \\bibdata' "${blg}"; then
+              echo "example (${label}) bibliography log ${blg} reports error(s)" >&2
+              exit 1
+            fi
+            pages="$(LC_ALL=C pdfinfo "${pdf}" | LC_ALL=C awk '/^Pages:/ {print $2}')"
+            test -n "${pages}" && [ "${pages}" -gt 0 ] || {
+              echo "example (${label}) PDF ${pdf} has invalid page count '${pages}'" >&2
+              exit 1
+            }
+            echo "ok: docs/exmps/main.tex (${label}) built cleanly (${pages} pages)"
+          done

@@ -135,7 +135,11 @@
       <div class="card reveal" style="--card-glow: rgba(255,216,107,0.14); --card-c: #ffd86b">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>
         <h3>A consistent manuscript layout</h3>
-        <p>Sections, figures with their sources, tables, bibliography, and venue styles each have one predictable home under <code>manus/</code> — and it compiles out of the box.</p>
+        <p>Sections, figures with their sources, tables, bibliography, and venue styles each have one predictable home under <code>manus/</code> — and the template compiles out of the box in one- or two-column layouts.</p>
+        <div class="family-links">
+          <a href="./exmps/stage-one.pdf" target="_blank" rel="noopener">1-col PDF ↗</a>
+          <a href="./exmps/stage-two.pdf" target="_blank" rel="noopener">2-col PDF ↗</a>
+        </div>
       </div>
       <div class="card reveal" style="--card-glow: rgba(139,147,255,0.16); --card-c: #8b93ff">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg></div>
@@ -205,7 +209,7 @@
 │   ├── <span class="file">run.sh</span>    <span class="cm"># ← the single build entrypoint</span>
 │   ├── <span class="file">update.sh</span> <span class="cm"># sync skills; --adopt installs the skeleton</span>
 │   └── <span class="dir">scpts/</span>   <span class="cm"># import.sh · lint.sh · fmt.sh</span>
-├── <span class="dir">docs/</span>        <span class="cm"># workflow conventions, guides &amp; landing pages</span>
+├── <span class="dir">docs/</span>        <span class="cm"># workflow guides, landing pages &amp; exmps/ template PDFs</span>
 ├── <span class="file">.env</span>         <span class="cm"># machine-local config (never committed)</span>
 └── <span class="file">AGENTS.md</span>    <span class="cm"># shared human + agent instructions</span></div>
       </div>
@@ -217,7 +221,7 @@
         <div class="legend-row"><code>tasks/</code><span><strong>Tasks</strong> — revision scratch, promise checkboxes, and venue follow-ups</span></div>
         <div class="legend-row"><code>wkdrs/</code><span><strong>Work directories</strong> — builds and ephemeral reports, never committed</span></div>
         <div class="legend-row"><code>execs/</code><span><strong>Executables</strong> — build entrypoint, updater, and <code>scpts/</code> utilities</span></div>
-        <div class="legend-row"><code>docs/</code><span><strong>Documentation</strong> — workflow conventions, skill guides, and diagrams</span></div>
+        <div class="legend-row"><code>docs/</code><span><strong>Documentation</strong> — workflow conventions, skill guides, diagrams, and <code>exmps/</code> example PDFs</span></div>
       </div>
     </div>
   </div>
@@ -360,6 +364,11 @@
 <span class="p">❯</span> <span class="cmd">/stage-auto <span class="str">&lt;goal&gt;</span></span>   <span class="c"># or pursue a goal autonomously</span>
 <span class="p">❯</span> <span class="cursor-blink"></span></div>
     </div>
+    <p class="flow-note reveal">
+      Want to inspect the STAGE LaTeX template before cloning? Preview the self-documenting example paper compiled from <code>docs/exmps/main.tex</code>:
+      <a class="inline-link" href="./exmps/stage-one.pdf" target="_blank" rel="noopener">one-column PDF ↗</a> ·
+      <a class="inline-link" href="./exmps/stage-two.pdf" target="_blank" rel="noopener">two-column PDF ↗</a>.
+    </p>
   </div>
 </section>
 
