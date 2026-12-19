@@ -164,6 +164,7 @@ Funded work.\thanks{Supported by grant 42.}
 \blog{https://anonymous.example.com/blog}
 \paper{https://anonymous.example.com/paper}
 \slides{https://anonymous.example.com/slides}
+We evaluate \model{ResNet-50} on \dataset{ImageNet} in \paper{Section 3} using \code{x = 1}.
 EOF
 
 if ANON_TEST_OUT="$(cd "${ANON_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2>&1)"; then
@@ -177,14 +178,14 @@ for marker in \
     'manus/secs/01_anon.tex:13:' 'manus/secs/01_anon.tex:14:' 'manus/secs/01_anon.tex:15:' \
     'manus/secs/01_anon.tex:16:' 'manus/secs/01_anon.tex:17:' 'manus/secs/01_anon.tex:18:' \
     'manus/secs/01_anon.tex:19:' \
-    'manus/main.tex:1: \documentclass without the anon option' \
+    'manus/main.tex:1: \documentclass without the anon option, so the title header prints what anon hides' \
     'warn: ANON=true and 1 github.com link(s)' 'manus/secs/01_anon.tex:11:'; do
     grep -qF -- "${marker}" <<< "${ANON_TEST_OUT}" || {
         fail "identity-leak lint missed expected output: ${marker}"
         anon_lint_errors=1
     }
 done
-for ignored in 1 2 6 7 8 9 20 21 22 23 24 25 26; do
+for ignored in 1 2 6 7 8 9 20 21 22 23 24 25 26 27; do
     if grep -qF -- "manus/secs/01_anon.tex:${ignored}:" <<< "${ANON_TEST_OUT}"; then
         fail "identity-leak lint flagged a line it must pass: manus/secs/01_anon.tex:${ignored}"
         anon_lint_errors=1
@@ -200,12 +201,27 @@ cat > "${ANON_TEST_DIR}/manus/main.tex" <<'EOF'
 \blog{https://anonymous.example.com/blog}
 \paper{https://anonymous.example.com/paper}
 \slides{https://anonymous.example.com/slides}
+\begin{document}
+Body uses \model{ResNet-50} and \paper{our method}.
+\end{document}
 EOF
 : > "${ANON_TEST_DIR}/manus/secs/01_anon.tex"
 if ! ANON_CLEAN_OUT="$(cd "${ANON_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2>&1)" ||
    ! grep -qF 'ok: ANON=true and no identity leaks found.' <<< "${ANON_CLEAN_OUT}"; then
-    fail "identity-leak lint failed on anonymous placeholders for paperlogo/paperfooter/link macros"
+    fail "identity-leak lint failed on anonymous placeholders or non-URL body macros"
     printf '%s\n' "${ANON_CLEAN_OUT}" | sed 's/^/      /'
+    anon_lint_errors=1
+fi
+cat > "${ANON_TEST_DIR}/manus/main.tex" <<'EOF'
+\documentclass[anon]{stys/stage}
+\model{MyLabModel}
+\begin{document}
+\end{document}
+EOF
+if ANON_PRE_OUT="$(cd "${ANON_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2>&1)" ||
+   ! grep -qF 'manus/main.tex:2:\model{MyLabModel}' <<< "${ANON_PRE_OUT}"; then
+    fail "identity-leak lint missed non-anonymous \\model in main.tex preamble"
+    printf '%s\n' "${ANON_PRE_OUT}" | sed 's/^/      /'
     anon_lint_errors=1
 fi
 printf '%s\n' 'ANON=true  # double-blind cycle' > "${ANON_TEST_DIR}/.env"

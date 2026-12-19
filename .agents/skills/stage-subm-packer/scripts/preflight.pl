@@ -107,19 +107,28 @@ my @COMPAT_PACKAGE_RULES = (
         'siunitx',
     ],
     [
+        'tcolorbox',
+        qr/\\begin\s*\{tcolorbox\}|\\(?:tcbox|newtcolorbox|tcbset|tcblower)(?![A-Za-z])/,
+        'tcolorbox',
+    ],
+    [
         'url',
-        qr/\\(?:url|nolinkurl)(?![A-Za-z])\s*\{/,
+        qr/\\(?:url|nolinkurl|path)(?![A-Za-z])\s*\{/,
         'url',
     ],
 );
 
-my $STAGE_CLS_ONLY_RE = qr/\\(shorttitle|paperlogo|paperfooter|affiliation|contribution|keywords|code|demo|project|dataset|model|video|blog|paper|slides|correspondence|email|paperdate|papercolor|beginappendix|metadata|abstract)(?![A-Za-z])/;
+my $STAGE_CLS_ONLY_RE = qr/\\(shorttitle|paperlogo|paperfooter|affiliation|contribution|keywords|code|demo|project|dataset|model|video|blog|paper|slides|correspondence|email|paperdate|papercolor|paperstyle|papertheme|beginappendix|metadata|abstract)(?![A-Za-z])/;
+
+my %ANON_LINK_MACROS = map { $_ => 1 } (
+    'code', 'project', 'dataset', 'demo', 'model',
+    'video', 'blog', 'paper', 'slides',
+);
 
 my %ANON_ID_MACROS = map { $_ => 1 } (
     'author', 'affiliation', 'contribution', 'correspondence',
-    'email', 'code', 'project', 'dataset', 'demo', 'model',
-    'video', 'blog', 'paper', 'slides', 'paperlogo', 'paperfooter',
-    'metadata',
+    'email', 'paperlogo', 'paperfooter', 'metadata',
+    keys %ANON_LINK_MACROS,
 );
 
 my %ANON_ACK_HEADINGS = map { $_ => 1 } (
@@ -889,9 +898,14 @@ sub check_camera_main_tex {
     $masked =~ s/\\\\/\x01\x01/g;
     my @blockers;
 
-    if ($masked =~ /\\title\s*\{\s*Untitled\s+STAGE\s+Manuscript\s*\}/) {
+    if ($masked =~ /\\title\s*\{\s*(Untitled\s+STAGE\s+Manuscript|Paper\s+Title)\s*\}/) {
         my $lno = offset_to_line($line_starts, $-[0]);
-        push @blockers, "[camera-placeholder] manus/main.tex:$lno: still carries placeholder \\title{Untitled STAGE Manuscript}";
+        push @blockers, "[camera-placeholder] manus/main.tex:$lno: still carries placeholder \\title{$1}";
+    }
+
+    if ($masked =~ /\\abstract\s*\{\s*(Abstract\s+placeholder\.?)\s*\}/i) {
+        my $lno = offset_to_line($line_starts, $-[0]);
+        push @blockers, "[camera-placeholder] manus/main.tex:$lno: still carries placeholder \\abstract{$1}";
     }
 
     if ($masked =~ /\\author(?:\[[^\]]*\])?\s*\{\s*Anonymous\s+Authors?\s*\}/i) {
@@ -1202,7 +1216,7 @@ sub extract_includegraphics_targets {
             $i++;
         }
         my $cmd = $name_start <= $i - 1 ? join('', @ch[$name_start .. $i - 1]) : '';
-        next unless $cmd eq 'includegraphics';
+        next unless $cmd eq 'includegraphics' || $cmd eq 'paperlogo';
         my $pos = $i;
         if ($pos < $n && $ch[$pos] eq '*') {
             $pos++;
@@ -1224,7 +1238,10 @@ sub extract_includegraphics_targets {
         my $lno = offset_to_line($line_starts, $cmd_start);
         my $tgt = $arg;
         $tgt =~ s/\s+/ /g;
-        push @targets, [ $lno, trim($tgt) ];
+        $tgt = trim($tgt);
+        if ($tgt ne '') {
+            push @targets, [ $lno, $tgt ];
+        }
         $i = $end_pos;
     }
     return @targets;
@@ -1234,20 +1251,25 @@ sub resolve_manus_graphic {
     my ($root, $target) = @_;
     my $t = $target;
     $t =~ s{\A[./]+}{};
-    my $base;
+    my @bases;
     if (index($t, 'figs/srcs/') == 0) {
-        $base = join_path($root, 'manus', $t);
+        @bases = (join_path($root, 'manus', $t));
     } elsif (index($t, '/') < 0) {
-        $base = join_path($root, 'manus/figs/srcs', $t);
+        @bases = (join_path($root, 'manus/figs/srcs', $t));
     } else {
-        $base = join_path($root, 'manus', $t);
+        @bases = (
+            join_path($root, 'manus', $t),
+            join_path($root, 'manus/figs/srcs', $t),
+        );
     }
-    my $has_ext    = $GRAPHIC_EXT_SET{ lc(posix_suffix($base)) } ? 1 : 0;
-    my @candidates = $has_ext ? ($base) : map { $base . $_ } @GRAPHIC_EXTS;
-    for my $cand (@candidates) {
-        if (path_exists_or_symlink($cand)) {
-            my $resolved = ensure_regular_file($cand, $root);
-            return rel_to_root($resolved, $root);
+    for my $base (@bases) {
+        my $has_ext    = $GRAPHIC_EXT_SET{ lc(posix_suffix($base)) } ? 1 : 0;
+        my @candidates = $has_ext ? ($base) : map { $base . $_ } @GRAPHIC_EXTS;
+        for my $cand (@candidates) {
+            if (path_exists_or_symlink($cand)) {
+                my $resolved = ensure_regular_file($cand, $root);
+                return rel_to_root($resolved, $root);
+            }
         }
     }
     return undef;
@@ -1438,13 +1460,24 @@ sub scan_anon_tex {
     my $masked_stream = $stream;
     $masked_stream =~ s/\\\\/\x01\x01/g;
 
+    my $is_main = (posix_name($rel) eq 'main.tex') ? 1 : 0;
+    my $doc_begin_off = -1;
+    if ($is_main) {
+        $doc_begin_off = ($masked_stream =~ /\\begin\s*\{\s*document\s*\}/) ? $-[0] : length($stream);
+    }
+
     my %target_macros = (%ANON_ID_MACROS, %ANON_ACK_HEADINGS, thanks => 1, acks => 1, begin => 1);
     for my $hit (extract_macros_with_args($stream, \%target_macros)) {
         my ($off, $cmd, $arg) = @$hit;
         my $lno = offset_to_line($line_starts, $off);
+        my $in_preamble = ($is_main && $off < $doc_begin_off) ? 1 : 0;
         if ($cmd eq 'author') {
             if (!defined($arg) || index(lc($arg), 'anonymous') < 0) {
                 push @violations, "[anon-leak] $rel:$lno: typeset \\author without 'anonymous'";
+            }
+        } elsif ($ANON_LINK_MACROS{$cmd}) {
+            if (defined($arg) && ($in_preamble || $arg =~ /https?:\/\/|www\./i) && index(lc($arg), 'anonymous') < 0) {
+                push @violations, "[anon-leak] $rel:$lno: typeset \\$cmd without 'anonymous'";
             }
         } elsif ($ANON_ID_MACROS{$cmd}) {
             if (defined($arg) && index(lc($arg), 'anonymous') < 0) {
@@ -1468,11 +1501,16 @@ sub scan_anon_tex {
     }
 
     my $lno = 0;
+    my $line_in_preamble = $is_main ? 1 : 0;
     for my $raw (split_lines($text)) {
         $lno++;
         my $line = $raw;
         $line =~ s/\r\z//;
         my ($code, $comment) = strip_tex_comment($line);
+
+        if ($line_in_preamble && $code =~ /\\begin\s*\{\s*document\s*\}/) {
+            $line_in_preamble = 0;
+        }
 
         if (trim($code) ne '') {
             for my $addr (find_real_emails($code, 0)) {
@@ -1487,10 +1525,14 @@ sub scan_anon_tex {
                 my $flagged_comment = 0;
                 for my $chit (extract_macros_with_args($comment, \%target_macros)) {
                     my (undef, $cmd, $arg) = @$chit;
-                    if ($ANON_ID_MACROS{$cmd}) {
+                    if ($ANON_LINK_MACROS{$cmd}) {
+                        if (defined($arg) && ($line_in_preamble || $arg =~ /https?:\/\/|www\./i)) {
+                            $flagged_comment = 1 if index(lc($arg), 'anonymous') < 0;
+                        }
+                    } elsif ($ANON_ID_MACROS{$cmd}) {
                         if (defined $arg) {
                             $flagged_comment = 1 if index(lc($arg), 'anonymous') < 0;
-                        } elsif (index(lc($comment), 'anonymous') < 0) {
+                        } elsif ($cmd eq 'author' && index(lc($comment), 'anonymous') < 0) {
                             $flagged_comment = 1;
                         }
                     } elsif ($cmd eq 'thanks' || $cmd eq 'acks') {

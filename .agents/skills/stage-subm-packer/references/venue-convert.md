@@ -155,6 +155,7 @@ none of them. `compat.sty` closes exactly that gap:
 | `textcomp` | `\textdegree`, `\textcelsius`, `\textmu` |
 | `setspace` | `\setstretch`, `\onehalfspacing`, `\doublespacing` |
 | `etoolbox` | `\ifdefempty`, `\gappto`, `\ifblank`, `\AtBeginEnvironment` |
+| `tcolorbox`, `hyphenat` *(legacy pre-editorial `stage.cls`)* | `\begin{tcolorbox}`, `\nohyphens`, `\hyp` (still scanned for older repos updated via `execs/update.sh`) |
 
 **Do NOT redefine `\theALG@line` in `compat.sty` alongside `stage.sty`'s `\algref`.** `stage.sty`
 already ships both one-argument `\algref{alg:x}` and two-argument `\algref{alg:x}{ln:y}` (which
@@ -239,7 +240,7 @@ venue class each one is either re-expressed through a native equivalent or dropp
 | `\code` `\project` `\dataset` `\model` `\demo` `\video` `\blog` `\paper` `\slides` | Links row | a links line in the venue's own idiom, or dropped; redacted under anonymity |
 | `\correspondence{...}`, `\email{...}` | Links row | the venue's corresponding-author note; dropped under anonymity |
 | `\paperdate{...}` | Page-1 top-right date | dropped — venue classes date the proceedings themselves |
-| `\papercolor{...}` | Link/citation accent | **dropped.** Drives `stage.cls`'s link/citation accent theme and has no venue equivalent |
+| `\papercolor{...}` *(legacy: `\paperstyle{...}`, `\papertheme{...}`)* | Link/citation accent (or legacy panel style/theme) | **dropped.** Drives `stage.cls`'s accent/panel look and has no venue equivalent |
 | `\beginappendix` | Appendix divider | the venue's appendix mechanism (usually `\appendix`), with `\label{stage@appx}` |
 | `\metadata[label]{value}` | Links row | a links line, or dropped; redacted under anonymity |
 

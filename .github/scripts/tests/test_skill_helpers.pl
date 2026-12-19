@@ -1241,20 +1241,23 @@ MD
 
 sub preflight_test_convert_scan_all_packages_and_graphics {
     my $fx = new_fx();
-    fx_write_bytes($fx, 'manus/figs/srcs/00_teaser.pdf', "%PDF-1.4\n");
-    fx_write_bytes($fx, 'manus/figs/srcs/03_arch.png',   "\x89PNG\r\n\x1a\n");
+    fx_write_bytes($fx, 'manus/figs/srcs/00_teaser.pdf',          "%PDF-1.4\n");
+    fx_write_bytes($fx, 'manus/figs/srcs/00_lab-logo.pdf',        "%PDF-1.4\n");
+    fx_write_bytes($fx, 'manus/figs/srcs/03_arch.png',            "\x89PNG\r\n\x1a\n");
+    fx_write_bytes($fx, 'manus/figs/srcs/03_panels/panel-a.pdf',  "%PDF-1.4\n");
     fx_write($fx, 'manus/main.tex',
-        "\\documentclass{stys/stage}\n\\papercolor{blue}\\shorttitle{Short}\\paperlogo{00_teaser}\\paperfooter{Preprint.}\\model{https://example.org/m}\\keywords{vision}\n\\begin{document}\n\\includegraphics{00_teaser}\n\\end{document}\n");
+        "\\documentclass{stys/stage}\n\\papercolor{blue}\\shorttitle{Short}\\paperlogo[0.40cm]{00_lab-logo}\\paperfooter{Preprint.}\\model{https://example.org/m}\\keywords{vision}\n\\begin{document}\n\\includegraphics{00_teaser}\n\\end{document}\n");
     fx_write($fx, 'manus/secs/01_intro.tex', <<'TEX');
 % \FloatBarrier commented out should not trigger if absent elsewhere
-Cite \citep{k1}, link \href{https://example.org}{site} and \url{https://example.org}.
+Cite \citep{k1}, link \href{https://example.org}{site} and \path{stys/stage.cls}.
 Math $x \coloneqq \bm{w}$ and \cref{fig:arch}.
 \begin{itemize}[leftmargin=*]\item A\end{itemize}
 \begin{algorithm}\State $x \leftarrow 1$\end{algorithm}
 \FloatBarrier
 TEX
     fx_write($fx, 'manus/tabs/04_main.tex', "\\begin{NiceTabular}{cc}\\SI{12}{ms} & \\num{1000}\\end{NiceTabular}\n");
-    fx_write($fx, 'manus/figs/03_arch.tex', "\\begin{figure}\\includegraphics[width=\\linewidth]{figs/srcs/03_arch}\\end{figure}\n");
+    fx_write($fx, 'manus/figs/03_arch.tex',
+        "\\begin{figure}\\includegraphics[width=\\linewidth]{figs/srcs/03_arch}\\includegraphics{03_panels/panel-a}\\end{figure}\n");
 
     my $res = fx_run_pl($fx, $PREFLIGHT, ['convert-scan']);
     assert_num_eq($res->{rc}, 0, $res->{stdout} . $res->{stderr});
@@ -1265,8 +1268,21 @@ TEX
     for my $cmd (qw(keywords model papercolor paperfooter paperlogo shorttitle)) {
         assert_in("- \\$cmd: lines 2", $res->{stdout});
     }
-    assert_in('- manus/figs/srcs/00_teaser.pdf', $res->{stdout});
-    assert_in('- manus/figs/srcs/03_arch.png',   $res->{stdout});
+    assert_in('- manus/figs/srcs/00_teaser.pdf',         $res->{stdout});
+    assert_in('- manus/figs/srcs/00_lab-logo.pdf',       $res->{stdout});
+    assert_in('- manus/figs/srcs/03_arch.png',           $res->{stdout});
+    assert_in('- manus/figs/srcs/03_panels/panel-a.pdf', $res->{stdout});
+
+    # Backwards compatibility: pre-editorial STAGE repos updated via execs/update.sh
+    # still have \paperstyle/\papertheme and tcolorbox detected cleanly.
+    fx_write($fx, 'manus/main.tex',
+        "\\documentclass{stys/stage}\n\\paperstyle{fancy}\\papertheme{green}\n\\begin{document}\n\\end{document}\n");
+    fx_write($fx, 'manus/secs/02_box.tex', "\\begin{tcolorbox}Legacy box\\end{tcolorbox}\n");
+    my $legacy = fx_run_pl($fx, $PREFLIGHT, ['convert-scan']);
+    assert_num_eq($legacy->{rc}, 0, $legacy->{stdout} . $legacy->{stderr});
+    assert_in('- tcolorbox:', $legacy->{stdout});
+    assert_in('- \paperstyle: lines 2', $legacy->{stdout});
+    assert_in('- \papertheme: lines 2', $legacy->{stdout});
 
     fx_write($fx, 'manus/figs/04_missing.tex', "\\includegraphics{figs/srcs/04_missing}\n");
     my $res2 = fx_run_pl($fx, $PREFLIGHT, ['convert-scan']);
@@ -1336,6 +1352,14 @@ sub preflight_test_gate_camera_placeholders_manifest_tamper_and_template {
     for my $m ('[camera-placeholder]', '[camera-anon-option]', '[manifest-tampered]', '[template-missing]') {
         assert_in($m, $res->{stdout});
     }
+
+    # New stock main.tex placeholders (\title{Paper Title}, \abstract{Abstract placeholder.})
+    fx_write($fx, 'manus/main.tex',
+        "\\documentclass{stys/stage}\n\\title{Paper Title}\n\\author{Ada Lovelace}\n\\abstract{Abstract placeholder.}\n\\begin{document}\\end{document}\n");
+    my $res_new = fx_run_pl($fx, $PREFLIGHT, ['gate', '--mode', 'camera']);
+    assert_num_eq($res_new->{rc}, 2, $res_new->{stdout} . $res_new->{stderr});
+    assert_in('placeholder \title{Paper Title}', $res_new->{stdout});
+    assert_in('placeholder \abstract{Abstract placeholder.}', $res_new->{stdout});
 }
 
 sub preflight_test_verify_pkg_anon_no_false_positives_and_fifo {
@@ -1343,10 +1367,18 @@ sub preflight_test_verify_pkg_anon_no_false_positives_and_fifo {
     my $pkg = "$fx->{base}/pkg_anon_ok";
     make_path($pkg);
     write_text("$pkg/main.tex",
-        "\\documentclass[anon]{stys/stage}\n% \\author{Anonymous Authors}\n\\begin{document}\n\\includegraphics{figs/srcs/01_teaser\@2x.png}\n\\end{document}\n");
+        "\\documentclass[anon]{stys/stage}\n% \\author{Anonymous Authors}\n% \\newcommand{\\model}{MyNet}\n\\begin{document}\n\\includegraphics{figs/srcs/01_teaser\@2x.png}\n\\model{ResNet-50} and \\paper{our method}\n\\end{document}\n");
+    write_text("$pkg/secs/01_body.tex",
+        "We evaluate \\model{ResNet-50} and \\dataset{ImageNet} in \\paper{Section 3} with \\code{x = 1}.\n% \\model is defined in main.tex\n");
     my $ok = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
     assert_num_eq($ok->{rc}, 0, $ok->{stdout} . $ok->{stderr});
     assert_not_in('WARN', $ok->{stdout});
+
+    write_text("$pkg/main.tex",
+        "\\documentclass[anon]{stys/stage}\n\\model{MyLabModel}\n\\begin{document}\nHi\n\\end{document}\n");
+    my $bad_pre = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
+    assert_num_eq($bad_pre->{rc}, 2, $bad_pre->{stdout} . $bad_pre->{stderr});
+    assert_in("[anon-leak] main.tex:2: typeset \\model without 'anonymous'", $bad_pre->{stdout});
 
     write_text("$pkg/main.tex", "\\documentclass[twocolumn]{stys/stage}\n\\begin{document}Hi\\end{document}\n");
     my $bad_doc = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
@@ -1801,6 +1833,21 @@ sub audit_html_test_clean_hash_drift_and_missing_render_yml {
     my $r_ok = fx_run_pl($fx, $AUDIT_FIGS, [], env => $env);
     assert_num_eq($r_ok->{rc}, 0, $r_ok->{stdout} . $r_ok->{stderr});
     assert_in('0 finding(s)', $r_ok->{stdout});
+
+    # \paperlogo graphic under manus/figs/srcs/ without an outline row or editable source
+    # is exempt from orphan/unplanned findings, while an unreferenced graphic is still flagged.
+    fx_write($fx, 'manus/main.tex', "\\paperlogo[0.40cm]{00_lab-logo}\n\\input{secs/03_method}\n");
+    fx_write_bytes($fx, 'manus/figs/srcs/00_lab-logo.pdf', "%PDF-1.4 logo\n");
+    my $r_logo = fx_run_pl($fx, $AUDIT_FIGS, [], env => $env);
+    assert_num_eq($r_logo->{rc}, 0, $r_logo->{stdout} . $r_logo->{stderr});
+    assert_in('0 finding(s)', $r_logo->{stdout});
+
+    fx_write_bytes($fx, 'manus/figs/srcs/00_stray.pdf', "%PDF-1.4 stray\n");
+    my $r_stray = fx_run_pl($fx, $AUDIT_FIGS, [], env => $env);
+    assert_num_eq($r_stray->{rc}, 2, $r_stray->{stdout} . $r_stray->{stderr});
+    assert_in('[orphan-graphic] manus/figs/srcs/00_stray.pdf', $r_stray->{stdout});
+    assert_in('[unplanned-graphic] manus/figs/srcs/00_stray.pdf', $r_stray->{stdout});
+    unlink "$fx->{paper}/manus/figs/srcs/00_stray.pdf";
 
     # Mutate HTML -> hash mismatch against .render.yml
     fx_write($fx, 'manus/figs/srcs/03_arch.html', "<html><body>edited</body></html>\n");

@@ -110,7 +110,7 @@
 %% ---------------------------------------------------------------------------
 %% Load amsmath/amsfonts/amssymb before font/math packages so newtxmath
 %% integrates cleanly; load bm after newtxmath so bold math binds to it.
-\RequirePackage{amsmath,amsfonts,amssymb,mathtools}
+\RequirePackage{amsmath,amsfonts,amssymb,mathtools,amsthm}
 
 \ifPDFTeX
   \RequirePackage[utf8]{inputenc}
@@ -131,6 +131,7 @@
     \renewcommand*\ttdefault{cmvtt}%
   }%
 \else
+  \RequirePackage{lmodern}
   \IfFileExists{XCharter.sty}{%
     \RequirePackage{XCharter}%
     \@ifpackageloaded{fontspec}{%
@@ -144,9 +145,7 @@
         ]%
       }{}%
     }{}%
-  }{%
-    \RequirePackage{lmodern}%
-  }%
+  }{}%
 \fi
 
 \RequirePackage{bm}
@@ -227,7 +226,7 @@
 }
 \papercolor{black}
 
-\AtBeginDocument{\color{inkfg}}
+\color{inkfg}
 
 %% ---------------------------------------------------------------------------
 %% Links, bibliography, algorithms, cleveref, and lint page hooks
@@ -302,6 +301,7 @@
 %% ---------------------------------------------------------------------------
 \RequirePackage{fancyhdr}
 
+\newsavebox{\sa@headbox}
 \newcommand{\sa@shorttitle}{}
 \newcommand{\shorttitle}[1]{\gdef\sa@shorttitle{#1}}
 \newcommand{\sa@runningtitle}{%
@@ -309,6 +309,14 @@
     \def\\{ }%
     \ifdefempty{\sa@shorttitle}{\sa@title}{\sa@shorttitle}%
   \endgroup
+}
+\newcommand{\sa@printrunningtitle}{%
+  \sbox{\sa@headbox}{\footnotesize\textcolor{headerfg}{\sa@runningtitle}}%
+  \ifdim\wd\sa@headbox>\headwidth
+    \resizebox{\headwidth}{!}{\usebox{\sa@headbox}}%
+  \else
+    \usebox{\sa@headbox}%
+  \fi
 }
 \newcommand{\sa@setrules}{%
   \renewcommand{\headrulewidth}{0.45pt}%
@@ -325,7 +333,7 @@
 
 \fancypagestyle{stage@body}{%
   \fancyhf{}%
-  \fancyhead[C]{\footnotesize\textcolor{headerfg}{\sa@runningtitle}}%
+  \fancyhead[C]{\sa@printrunningtitle}%
   \fancyfoot[R]{\footnotesize\textcolor{headerfg}{\thepage}}%
   \sa@setrules
 }
@@ -480,11 +488,20 @@
   \newcommand{\sa@contactprefix}{Contact:}
 }
 
+\newsavebox{\sa@metaitembox}
 \newcommand{\sa@metadataformat}[2][]{%
-  \mbox{%
+  \sbox{\sa@metaitembox}{%
     \ifblank{#1}{}{{\fontsize{8.1}{10.5}\selectfont\textcolor{iconfg}{#1}}\hspace{0.38em}}%
     {\fontsize{8.4}{11}\selectfont\textcolor{accentcolor}{#2}}%
   }%
+  \ifdim\wd\sa@metaitembox>\linewidth
+    {%
+      \ifblank{#1}{}{\mbox{\fontsize{8.1}{10.5}\selectfont\textcolor{iconfg}{#1}}\nobreak\hspace{0.38em}\nobreak}%
+      {\fontsize{8.4}{11}\selectfont\textcolor{accentcolor}{#2}}%
+    }%
+  \else
+    \usebox{\sa@metaitembox}%
+  \fi
 }
 
 \newcommand{\sa@authorsep}{,\hspace{0.42em}}
@@ -526,13 +543,23 @@
     {\gappto\sa@metadatalist{\sa@metadatasep\sa@metadataformat[#1]{#2}}}%
 }
 
-%% Visually strip http(s):// in printed links while keeping full href targets.
+%% Visually strip leading http(s):// in printed links while keeping full href targets.
 \ExplSyntaxOn
+\cs_generate_variant:Nn \str_replace_all:Nnn { Nee }
 \cs_new_protected:Npn \sa@displayurl #1
   {
     \str_set:Nn \l_tmpa_str {#1}
-    \str_remove_once:Nn \l_tmpa_str { https:// }
-    \str_remove_once:Nn \l_tmpa_str { http:// }
+    \str_if_eq:eeTF { \str_range:Nnn \l_tmpa_str { 1 } { 8 } } { https:// }
+      { \str_set:Ne \l_tmpa_str { \str_range:Nnn \l_tmpa_str { 9 } { -1 } } }
+      {
+        \str_if_eq:eeTF { \str_range:Nnn \l_tmpa_str { 1 } { 7 } } { http:// }
+          { \str_set:Ne \l_tmpa_str { \str_range:Nnn \l_tmpa_str { 8 } { -1 } } }
+          { }
+      }
+    \str_replace_all:Nee \l_tmpa_str { \c_backslash_str \c_hash_str } { \c_hash_str }
+    \str_replace_all:Nee \l_tmpa_str { \c_backslash_str \c_percent_str } { \c_percent_str }
+    \str_replace_all:Nee \l_tmpa_str { \c_backslash_str _ } { _ }
+    \str_replace_all:Nee \l_tmpa_str { \c_backslash_str & } { & }
     \exp_args:NV \nolinkurl \l_tmpa_str
   }
 \ExplSyntaxOff
@@ -629,12 +656,12 @@
       \vspace{5pt}%
       {\if@twocolumn\fontsize{9.4}{13.2}\else\fontsize{10.2}{15.0}\fi\selectfont
        \color{inkfg}\sa@abstract\par}%
-      \ifdefempty{\sa@keywords}{}{%
-        \vspace{6.5pt}%
-        {\fontsize{9.0}{12}\selectfont
-          {\bfseries\textcolor{mutedfg}{Keywords:}}\hspace{0.45em}%
-          {\textcolor{inkfg}{\sa@keywords}}\par}%
-      }%
+    }%
+    \ifdefempty{\sa@keywords}{}{%
+      \ifdefempty{\sa@abstract}{\vspace{12pt}}{\vspace{6.5pt}}%
+      {\fontsize{9.0}{12}\selectfont
+        {\bfseries\textcolor{mutedfg}{Keywords:}}\hspace{0.45em}%
+        {\textcolor{inkfg}{\sa@keywords}}\par}%
     }%
   \endgroup
   \FloatBarrier

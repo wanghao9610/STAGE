@@ -175,7 +175,7 @@ STAGE/
 
 `manus/` 永不被编辑，副本每次运行都从头重新生成，模板也绝不去抓、绝不凭记忆写：官方模板包是唯一来源。转换替你做不了的事，会落成 `tasks/<cycle>_venue.md` 里的一行 `- [ ]`，点名由哪个 skill 来修——是一份被跟踪的清单，而不是聊天窗口里的一句话。压页数期间想跑多少次 `convert` 就跑多少次——它跳过所有冻结关口，所以在手稿里还有 `\todo` 时照样能用。
 
-**class 选项**——默认 `\documentclass[onecolumn]{stys/stage}`：支持 `onecolumn` | `twocolumn`、`anon`，默认 `a4paper`、`11pt`（单栏）/ `10pt`（双栏），以及 `article` 支持的其他选项。导言区中，`\papercolor{black|blue|green}` 仅控制链接与引用的点缀色（默认炭灰 `black`）。
+**class 选项**——默认 `\documentclass{stys/stage}`（默认为 `onecolumn`）：支持 `onecolumn` | `twocolumn`、`anon`，默认 `a4paper`、`11pt`（单栏）/ `10pt`（双栏），以及 `article` 支持的其他选项。导言区中，`\papercolor{black|blue|green}` 仅控制链接与引用的点缀色（默认炭灰 `black`）。
 
 **标题区**——在导言区收集，由 `\maketitle` 一次排版：
 
@@ -196,7 +196,7 @@ STAGE/
 
 **匿名有两半，两半都要。** class 的 `anon` 选项负责 PDF 那一半：标题区只印 "Anonymous Authors"，并隐去单位、贡献说明、链接行以及第 1 页的 Logo、日期与页脚标注。`.env` 里的 `ANON=true` 负责源文件那一半：`lint.sh` 会对 `manus/` 下排版出来的身份信息、以及不带 `anon` 的 `\documentclass` 行报错，并对每个 `github.com/` 链接给出警告；注释不在扫描之列，但上传源码时注释会一起交上去，注释里的真实姓名要你自己删掉。仓库自带的 `main.tex` 连占位符都是匿名的，所以新仓库只要在 `\documentclass` 行加上 `anon`，就能通过源文件这一半。
 
-**模板示例。** [`docs/exmps/main.tex`](docs/exmps/main.tex) 是一篇自述式会议风格示例论文，沿用相同的模块化布局（`main.tex`、`secs/`、`figs/`、`tabs/`、`bibs/`，以及指向 `manus/stys` 的 `stys/`），完整展示标题区、正文色带表与附录开放表、矢量插图、参考文献排版以及一处演示用 `\todo{}` 标记。仓库已内置两种版式的预构建 PDF——[单栏 PDF](docs/exmps/stage-one.pdf)（[网页预览](https://wanghao9610.github.io/STAGE/exmps/stage-one.pdf)）与[双栏 PDF](docs/exmps/stage-two.pdf)（[网页预览](https://wanghao9610.github.io/STAGE/exmps/stage-two.pdf)）——也可以随时用 `execs/run.sh` 在本地重新编译：
+**模板示例。** [`docs/exmps/main.tex`](docs/exmps/main.tex) 是一篇自述式会议风格示例论文，沿用相同的模块化布局（`main.tex`、`secs/`、`figs/`、`tabs/`、`bibs/`，直接复用 `manus/stys/`），完整展示标题区、正文色带表与附录开放表、矢量插图、参考文献排版以及一处演示用 `\todo{}` 标记。仓库已内置两种版式的预构建 PDF——[单栏 PDF](docs/exmps/stage-one.pdf)（[网页预览](https://wanghao9610.github.io/STAGE/exmps/stage-one.pdf)）与[双栏 PDF](docs/exmps/stage-two.pdf)（[网页预览](https://wanghao9610.github.io/STAGE/exmps/stage-two.pdf)）——也可以随时用 `execs/run.sh` 在本地重新编译：
 
 ```bash
 # 默认单栏预印本版式

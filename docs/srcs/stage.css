@@ -401,6 +401,7 @@ h2 {
   grid-template-columns: repeat(6, 1fr);
   gap: 1rem;
 }
+.bento .card { display: flex; flex-direction: column; }
 .card {
   grid-column: span 2;
   padding: 1.6rem;

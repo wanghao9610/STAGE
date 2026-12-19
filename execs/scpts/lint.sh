@@ -937,29 +937,41 @@ if [[ "${ANON}" == "true" ]]; then
                 }
                 return found ? 0 : 1
             }
+            function is_link_macro(kind) {
+                return (kind ~ /^(code|project|dataset|demo|model|video|blog|paper|slides)$/)
+            }
+            function has_url_like(s) {
+                return (tolower(s) ~ /(https?:\/\/|www\.)/)
+            }
             function flush_unclosed() {
                 if (in_kind != "") {
                     if (in_kind == "author") {
                         if (in_wait_brace || author_text_leaks(in_buf)) print "H " in_file ":" in_start ":" in_start_line
+                    } else if (is_link_macro(in_kind)) {
+                        if (in_wait_brace || ((in_pre || has_url_like(in_buf)) && tolower(in_buf) !~ /anonymous/)) {
+                            print "H " in_file ":" in_start ":" in_start_line
+                        }
                     } else if (in_wait_brace || tolower(in_buf) !~ /anonymous/) {
                         print "H " in_file ":" in_start ":" in_start_line
                     }
                 }
-                in_kind = ""; in_depth = 0; in_wait_brace = 0; in_buf = ""
+                in_kind = ""; in_depth = 0; in_wait_brace = 0; in_pre = 0; in_buf = ""
             }
-            function check_macro_body(kind, body,   leak) {
+            function check_macro_body(kind, body, macro_pre,   leak) {
                 if (kind == "author") {
                     if (author_text_leaks(body)) return 1
+                } else if (is_link_macro(kind)) {
+                    if ((macro_pre || has_url_like(body)) && tolower(body) !~ /anonymous/) return 1
                 } else {
                     if (tolower(body) !~ /anonymous/) return 1
                 }
                 if (body ~ /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|model|video|blog|paper|slides|paperlogo|paperfooter|metadata)([^[:alpha:]]|$)/) {
-                    leak = scan_inline_macros(body)
+                    leak = scan_inline_macros(body, macro_pre)
                     if (leak) return 1
                 }
                 return 0
             }
-            function scan_inline_macros(str,   m, kind, pos, rest, len, j, d, ch, arg) {
+            function scan_inline_macros(str, macro_pre,   m, kind, pos, rest, len, j, d, ch, arg) {
                 while (match(str, /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|model|video|blog|paper|slides|paperlogo|paperfooter|metadata)([^[:alpha:]]|$)/)) {
                     m = substr(str, RSTART, RLENGTH)
                     kind = m; sub(/^\\/, "", kind); sub(/[^[:alpha:]].*$/, "", kind)
@@ -978,7 +990,7 @@ if [[ "${ANON}" == "true" ]]; then
                             } else arg = arg ch
                         }
                         if (d == 0) {
-                            if (check_macro_body(kind, arg)) return 1
+                            if (check_macro_body(kind, arg, macro_pre)) return 1
                             str = substr(rest, j + 1)
                         } else {
                             return 1
@@ -989,7 +1001,7 @@ if [[ "${ANON}" == "true" ]]; then
                 }
                 return 0
             }
-            function scan_macro_arg(str,   len, j, ch, body, kind, rem) {
+            function scan_macro_arg(str, cur_pre,   len, j, ch, body, kind, rem, macro_pre) {
                 len = length(str)
                 for (j = 1; j <= len; j++) {
                     ch = substr(str, j, 1)
@@ -999,13 +1011,13 @@ if [[ "${ANON}" == "true" ]]; then
                     } else if (ch == "}") {
                         in_depth--
                         if (in_depth == 0) {
-                            body = in_buf; kind = in_kind
-                            in_kind = ""; in_buf = ""
+                            body = in_buf; kind = in_kind; macro_pre = in_pre
+                            in_kind = ""; in_pre = 0; in_buf = ""
                             rem = substr(str, j + 1)
-                            if (check_macro_body(kind, body)) {
+                            if (check_macro_body(kind, body, macro_pre)) {
                                 print "H " in_file ":" in_start ":" in_start_line
                             }
-                            scan_line_macros(rem)
+                            scan_line_macros(rem, cur_pre)
                             return
                         } else {
                             in_buf = in_buf ch
@@ -1016,10 +1028,10 @@ if [[ "${ANON}" == "true" ]]; then
                 }
                 in_buf = in_buf "\n"
             }
-            function scan_line_macros(str,   m, kind, pos, rest) {
+            function scan_line_macros(str, cur_pre,   m, kind, pos, rest) {
                 while (1) {
                     if (in_depth > 0) {
-                        scan_macro_arg(str)
+                        scan_macro_arg(str, cur_pre)
                         return
                     }
                     if (in_wait_brace) {
@@ -1027,12 +1039,12 @@ if [[ "${ANON}" == "true" ]]; then
                             in_wait_brace = 0
                             in_depth = 1
                             in_buf = ""
-                            scan_macro_arg(substr(str, RSTART + RLENGTH))
+                            scan_macro_arg(substr(str, RSTART + RLENGTH), cur_pre)
                             return
                         }
                         if (str ~ /^[[:space:]]*$/) return
                         print "H " in_file ":" in_start ":" in_start_line
-                        in_kind = ""; in_wait_brace = 0
+                        in_kind = ""; in_wait_brace = 0; in_pre = 0
                     }
                     if (!match(str, /\\(author|affiliation|contribution|correspondence|email|code|project|dataset|demo|model|video|blog|paper|slides|paperlogo|paperfooter|metadata)([^[:alpha:]]|$)/)) {
                         return
@@ -1043,14 +1055,14 @@ if [[ "${ANON}" == "true" ]]; then
                     rest = substr(str, pos)
                     if (match(rest, /^[[:space:]]*(\[[^]]*\][[:space:]]*)*\{/)) {
                         in_kind = kind; in_file = FILENAME; in_start = FNR; in_start_line = $0
-                        in_depth = 1; in_buf = ""
-                        scan_macro_arg(substr(rest, RSTART + RLENGTH))
+                        in_depth = 1; in_pre = cur_pre; in_buf = ""
+                        scan_macro_arg(substr(rest, RSTART + RLENGTH), cur_pre)
                         return
                     }
                     if (kind == "author") {
                         if (rest ~ /^[[:space:]]*(\[[^]]*\][[:space:]]*)*$/) {
                             in_kind = "author"; in_file = FILENAME; in_start = FNR; in_start_line = $0
-                            in_wait_brace = 1
+                            in_wait_brace = 1; in_pre = cur_pre
                             return
                         }
                         if (tolower(rest) !~ /anonymous/) {
@@ -1063,7 +1075,9 @@ if [[ "${ANON}" == "true" ]]; then
             }
             FNR == 1 {
                 if (NR > 1) flush_unclosed()
-                in_kind = ""; in_depth = 0; in_wait_brace = 0; in_buf = ""
+                in_kind = ""; in_depth = 0; in_wait_brace = 0; in_pre = 0; in_buf = ""
+                is_main = (FILENAME ~ /(^|\/)main\.tex$/)
+                in_body = 0
             }
             {
                 code = tex_code($0)
@@ -1073,7 +1087,13 @@ if [[ "${ANON}" == "true" ]]; then
                 gsub(/\\\}/, "\003", masked)
                 low = tolower(masked)
                 loc = FILENAME ":" FNR ":"
-                scan_line_macros(masked)
+                if (is_main && !in_body && match(masked, /\\begin[[:space:]]*\{[[:space:]]*document[[:space:]]*\}/)) {
+                    scan_line_macros(substr(masked, 1, RSTART - 1), 1)
+                    in_body = 1
+                    scan_line_macros(substr(masked, RSTART + RLENGTH), 0)
+                } else {
+                    scan_line_macros(masked, (is_main && !in_body) ? 1 : 0)
+                }
                 if (has_non_anon_addr(code)) print "H " loc $0
                 else if (masked ~ /\\thanks[[:space:]]*\{/) print "H " loc $0
                 else if (low ~ /\\((sub)*section|paragraph|parahead)\*?[[:space:]]*\{[^}]*acknowledg/ || low ~ /\\begin\{ack/ || low ~ /\\acks/) print "H " loc $0
@@ -1108,7 +1128,7 @@ if [[ "${ANON}" == "true" ]]; then
                 DOC_OPTS="${BASH_REMATCH[1]}"
             fi
             if ! printf ',%s,' "${DOC_OPTS}" | tr -d ' \t' | grep -qF ',anon,'; then
-                append_lines LEAKS "${MANU_DIR}/main.tex:${DOC_LINE}: \\documentclass without the anon option, so the title panel prints what anon hides"
+                append_lines LEAKS "${MANU_DIR}/main.tex:${DOC_LINE}: \\documentclass without the anon option, so the title header prints what anon hides"
             fi
         fi
     fi

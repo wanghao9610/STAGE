@@ -817,6 +817,56 @@ sub extract_tex_commands {
     return (\@inputs, \@graphics, $has_inline);
 }
 
+sub extract_paperlogo_targets {
+    my ($text) = @_;
+    my ($stream, $line_starts) = build_tex_stream($text);
+    my @logos;
+    my @ch = split //, $stream;
+    my $n  = scalar @ch;
+    my $i  = 0;
+    while ($i < $n) {
+        if ($ch[$i] ne '\\') {
+            $i++;
+            next;
+        }
+        my $bs_start = $i;
+        while ($i < $n && $ch[$i] eq '\\') {
+            $i++;
+        }
+        next if (($i - $bs_start) % 2) == 0;
+        my $cmd_start  = $i - 1;
+        my $name_start = $i;
+        while ($i < $n && $ch[$i] =~ /\p{Alpha}/) {
+            $i++;
+        }
+        my $cmd = $name_start <= $i - 1 ? join('', @ch[$name_start .. $i - 1]) : '';
+        next unless $cmd eq 'paperlogo';
+        my $pos = $i;
+        while (1) {
+            my $p2 = skip_ws_chars(\@ch, $pos);
+            if ($p2 < $n && $ch[$p2] eq '[') {
+                my ($opt, $p3) = consume_balanced_chars(\@ch, $p2, '[', ']');
+                last unless defined $opt;
+                $pos = $p3;
+            } else {
+                last;
+            }
+        }
+        my $p2 = skip_ws_chars(\@ch, $pos);
+        next if $p2 >= $n || $ch[$p2] ne '{';
+        my ($arg, $end_pos) = consume_balanced_chars(\@ch, $p2, '{', '}');
+        next unless defined $arg;
+        my $target = $arg;
+        $target =~ s/\s+/ /g;
+        $target = trim($target);
+        if ($target ne '') {
+            push @logos, [ offset_to_line($line_starts, $cmd_start), $target ];
+        }
+        $i = $end_pos;
+    }
+    return @logos;
+}
+
 # ==============================================================================
 # Section/owner key resolution and path normalizers
 # ==============================================================================
@@ -1408,6 +1458,28 @@ sub run_audit {
         }
     }
 
+    # Collect \paperlogo{...} graphic stems from manus/main.tex so header-logo
+    # assets under manus/figs/srcs/ are not flagged as orphan/unplanned figures.
+    my %paperlogo_stems;
+    my $main_tex = join_path($root, $CFG{main_tex});
+    if (path_exists_or_symlink($main_tex)) {
+        ensure_regular_file($main_tex, $root);
+        my $main_text = safe_read_text($main_tex, $root);
+        for my $lg (extract_paperlogo_targets($main_text)) {
+            my (undef, $target) = @$lg;
+            my $t = $target;
+            $t =~ s{\A[./]+}{};
+            my $base = posix_name($t);
+            my ($lstem) = split /\./, $base, 2;
+            $paperlogo_stems{$lstem} = 1 if defined($lstem) && $lstem ne '';
+            my $resolved = resolve_graphic_target($root, $target);
+            if (defined $resolved) {
+                my ($rstem) = split /\./, posix_name($resolved), 2;
+                $paperlogo_stems{$rstem} = 1 if defined($rstem) && $rstem ne '';
+            }
+        }
+    }
+
     # 5. Scan disk manus/figs/srcs/ for orphan graphics and unaudited source maps
     my @disk_graphics;
     my %disk_editables_by_stem;
@@ -1446,6 +1518,7 @@ sub run_audit {
 
             if (endswith_any($low, \@GRAPHIC_EXTS)) {
                 push @disk_graphics, $rel;
+                next if $paperlogo_stems{$stem};
                 my $has_local_origin = $disk_editables_by_stem{$stem} ? 1 : 0;
                 my $has_mates_origin = ($mates_origin_stems{$stem} || $manifest_basenames{$name}) ? 1 : 0;
                 if (!$has_local_origin && !$has_mates_origin) {
@@ -1463,9 +1536,7 @@ sub run_audit {
 
     # 6. Scan manus/main.tex and manus/secs/*.tex for unplanned \input{figs/...} and \includegraphics
     my @scan_tex;
-    my $main_tex = join_path($root, $CFG{main_tex});
     if (path_exists_or_symlink($main_tex)) {
-        ensure_regular_file($main_tex, $root);
         push @scan_tex, [ $CFG{main_tex}, $CFG{main_owner_key} ];
     }
     my $secs_dir = join_path($root, $CFG{secs_dir});

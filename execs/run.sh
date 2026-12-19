@@ -260,8 +260,13 @@ _prepend_kpath() {
         *)  printf '%s:%s:' "${prefix}" "${current}" ;;
     esac
 }
-TEXINPUTS="$(_prepend_kpath ".:${MAIN_DIR}/stys//" "${TEXINPUTS:-}")"
-BSTINPUTS="$(_prepend_kpath ".:${MAIN_DIR}/stys//" "${BSTINPUTS:-}")"
+if [[ "${MAIN_DIR}" == "${ROOT_DIR}/docs/exmps" || "${MAIN_DIR}" == "${ROOT_DIR}/docs/exmps/"* ]]; then
+    TEXINPUTS="$(_prepend_kpath ".:${MAIN_DIR}/stys//:${ROOT_DIR}/manus:${ROOT_DIR}/manus/stys//" "${TEXINPUTS:-}")"
+    BSTINPUTS="$(_prepend_kpath ".:${MAIN_DIR}/stys//:${ROOT_DIR}/manus/stys//" "${BSTINPUTS:-}")"
+else
+    TEXINPUTS="$(_prepend_kpath ".:${MAIN_DIR}/stys//" "${TEXINPUTS:-}")"
+    BSTINPUTS="$(_prepend_kpath ".:${MAIN_DIR}/stys//" "${BSTINPUTS:-}")"
+fi
 export TEXINPUTS BSTINPUTS
 
 log "Main: ${MAIN_TEX}; engine: ${LATEX_ENGINE}; output: ${BUILD_DIR}"
