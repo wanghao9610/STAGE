@@ -1411,8 +1411,10 @@ while IFS= read -r zhfile; do
         [[ -n "${hit}" ]] || continue
         fail "${zhfile}:${hit} — space between two Chinese characters"
         zh_space_errors=1
+    # Use strict \p{Script=Han} rather than bare \p{Han} (which aliases
+    # Script_Extensions=Han and started matching U+00B7 '·' in Unicode 16+/Perl 5.40+).
     done < <(perl -CSD -Mutf8 -ne '
-        BEGIN { $CJK = qr/[\p{Han}\p{Block=CJK_Symbols_and_Punctuation}\p{Block=Halfwidth_and_Fullwidth_Forms}]/ }
+        BEGIN { $CJK = qr/[\p{Script=Han}\p{Block=CJK_Symbols_and_Punctuation}\p{Block=Halfwidth_and_Fullwidth_Forms}]/ }
         my $line = $_;
         $line =~ s/ 中文要点摘要 //g;
         print "$.: $&\n" while $line =~ /$CJK $CJK/g;
