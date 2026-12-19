@@ -1,0 +1,26 @@
+% Main-body Banded table style (table-design.md).
+% In a research manuscript, each data row carries a trailing `% src: mates/<...>#<anchor>` comment.
+\begin{table*}[t]
+\tablestyle{4.5pt}{1.12}
+\setlength{\aboverulesep}{0pt}
+\setlength{\belowrulesep}{0pt}
+\caption{Comparison of STAGE template layers and manuscript files across ownership, responsibilities, and survival during venue conversion.
+Only \texttt{stage.cls} and \texttt{stage.bst} are swapped by a conference kit; \texttt{stage.sty}, project macros, and all content sources carry over unchanged.}
+\label{tab:feature-matrix}
+\begin{tabularx}{\linewidth}{l y{88} >{\raggedright\arraybackslash}X x{44} x{54}}
+\toprule
+\rowcolor{LightBlue}
+\rule{0pt}{1.12em}\textbf{Layer} & \textbf{File} & \textbf{Primary responsibility} & \textbf{Custom} & \textbf{Swap-safe}\rule[-0.42em]{0pt}{0pt} \\
+\midrule
+\rule{0pt}{1.12em}The look & \texttt{stys/stage.cls} & Geometry, fonts, header, captions, floats & \xmark & \xmark \\
+\rowcolor{LightGray}
+References & \texttt{stys/stage.bst} & Author-sorted \texttt{[1]} list; hides DOI/URL & \xmark & \xmark \\
+Authoring & \texttt{stys/stage.sty} & \texttt{\textbackslash todo}, \texttt{\textbackslash parahead}, tables, \texttt{\textbackslash figref} & \xmark & \cmark \\
+\rowcolor{LightGray}
+User macros & \texttt{main.tex} & Paper-specific shorthands (\texttt{\textbackslash method}) & \cmark & \cmark\rule[-0.42em]{0pt}{0pt} \\
+\midrule
+\rowcolor{LightCyan}
+\rule{0pt}{1.12em}\textbf{Content} & \texttt{secs/, figs/, tabs/} & Prose, figures, tables, \texttt{reference.bib} & \cmark & \cmark\rule[-0.42em]{0pt}{0pt} \\
+\bottomrule
+\end{tabularx}
+\end{table*}

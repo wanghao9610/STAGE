@@ -1,0 +1,125 @@
+\documentclass[border=2pt]{standalone}
+\usepackage[T1]{fontenc}
+\IfFileExists{XCharter.sty}{%
+  \usepackage{XCharter}%
+  \IfFileExists{newtxmath.sty}{%
+    \usepackage[xcharter,vvarbb]{newtxmath}%
+  }{}%
+}{%
+  \usepackage{lmodern}%
+}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+%% STAGE editorial palette
+\definecolor{inkfg}{HTML}{111111}
+\definecolor{charcoal}{HTML}{18181B}
+\definecolor{mutedfg}{HTML}{52525B}
+\definecolor{iconfg}{HTML}{71717A}
+\definecolor{rulelight}{HTML}{D4D4D8}
+\definecolor{gridc}{HTML}{ECECEF}
+\definecolor{stageblue}{HTML}{1E4B7A}
+\definecolor{LightBlue}{HTML}{EAF1FB}
+
+\begin{document}
+\begin{tikzpicture}
+  \begin{axis}[
+    at={(0,0)},
+    anchor=south west,
+    width=6.65cm,
+    height=4.05cm,
+    scale only axis,
+    axis lines*=left,
+    axis line style={rulelight, line width=0.65pt},
+    tick style={rulelight, line width=0.55pt},
+    tick label style={font=\fontsize{7.8}{9.2}\selectfont, color=mutedfg},
+    label style={font=\fontsize{8.6}{10.2}\selectfont, color=charcoal},
+    title style={
+      font=\fontsize{9.0}{10.8}\selectfont\bfseries,
+      color=inkfg,
+      yshift=2pt
+    },
+    title={Synthetic Quality vs.\ Resource Budget},
+    xlabel={Relative Budget (\%)},
+    ylabel={Illustrative Score (\%)},
+    xmin=5, xmax=104,
+    ymin=48, ymax=99,
+    xtick={10,20,40,60,80,100},
+    ytick={50,60,70,80,90},
+    ymajorgrids=true,
+    grid style={gridc, line width=0.5pt},
+    legend pos=south east,
+    legend style={
+      draw=none,
+      fill=white,
+      fill opacity=0.92,
+      text opacity=1,
+      font=\fontsize{7.8}{9.2}\selectfont,
+      cells={anchor=west},
+      row sep=0.8pt,
+      inner sep=2.2pt
+    },
+  ]
+    %% Reference ceiling line (synthetic)
+    \addplot[mutedfg, dotted, line width=0.85pt, domain=5:104, forget plot] {92.0};
+    \node[
+      anchor=south east,
+      font=\fontsize{7.8}{9.2}\selectfont\itshape,
+      text=mutedfg
+    ] at (axis cs:102, 92.6) {Reference ceiling};
+
+    %% Subtle uncertainty band for Method C (synthetic)
+    \addplot[
+      fill=LightBlue,
+      draw=none,
+      fill opacity=0.90,
+      forget plot
+    ] coordinates {
+      (10,83.2) (20,88.1) (40,91.0) (60,92.1) (80,92.6) (100,92.8)
+      (100,91.2) (80,91.0) (60,90.3) (40,88.8) (20,85.3) (10,79.6)
+    } -- cycle;
+
+    %% Primary series: Method C (deep slate blue, solid, circle)
+    \addplot[
+      stageblue,
+      solid,
+      line width=1.35pt,
+      mark=*,
+      mark size=1.65pt,
+      mark options={fill=stageblue, draw=stageblue}
+    ] coordinates {
+      (10,81.4) (20,86.7) (40,89.9) (60,91.2) (80,91.8) (100,92.0)
+    };
+    \addlegendentry{Method C}
+
+    %% Secondary series: Method B (charcoal, dashed, square)
+    \addplot[
+      charcoal,
+      dashed,
+      line width=1.0pt,
+      mark=square*,
+      mark size=1.45pt,
+      mark options={fill=charcoal, draw=charcoal}
+    ] coordinates {
+      (10,69.5) (20,76.8) (40,82.6) (60,86.4) (80,89.5) (100,92.0)
+    };
+    \addlegendentry{Method B}
+
+    %% Tertiary series: Method A (muted slate, dashdotted, triangle)
+    \addplot[
+      iconfg,
+      dashdotted,
+      line width=0.95pt,
+      mark=triangle*,
+      mark size=1.75pt,
+      mark options={fill=iconfg, draw=iconfg}
+    ] coordinates {
+      (10,54.0) (20,62.3) (40,71.5) (60,79.2) (80,86.0) (100,92.0)
+    };
+    \addlegendentry{Method A}
+  \end{axis}
+  %% Unified bounding box matching panel-b exactly for subfigure baseline alignment
+  \path (-1.34, -1.16) rectangle (6.92, 4.94);
+\end{tikzpicture}
+\end{document}

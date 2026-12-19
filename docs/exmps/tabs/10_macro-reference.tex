@@ -1,0 +1,36 @@
+% Appendix Open table style (table-design.md): pure booktabs, @{} flush edges, zero \rowcolor.
+\begin{table}[!htb]
+\tablestyle{4pt}{1.05}
+\caption{Compact reference of \texttt{stage.cls} options, header commands, and portable \texttt{stage.sty} macros.}
+\label{tab:macro-reference}
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{0.40\columnwidth}@{\hspace{10pt}}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Command or option} & \textbf{Role and default behavior} \\
+\midrule
+\multicolumn{2}{@{}l@{}}{\textbf{Class options and accent palette (\texttt{stage.cls})}} \\
+\cmidrule(l{0pt}r{0pt}){1-2}
+\texttt{onecolumn} $|$ \texttt{twocolumn} & Default 11\,pt (2.45\,cm); 2-col 10\,pt (1.80\,cm) \\
+\texttt{anon} & Anonymizes header; hides affiliations and links \\
+\texttt{10pt}--\texttt{12pt}, \texttt{a4} $|$ \texttt{letter} & Font and paper size (default \texttt{a4paper}) \\
+\texttt{\textbackslash papercolor\{c\}} & Link accent (\texttt{black}, \texttt{blue}, \texttt{green}); headings ink \\
+\addlinespace[5pt]
+\multicolumn{2}{@{}l@{}}{\textbf{Title header and structure (\texttt{stage.cls})}} \\
+\cmidrule(l{0pt}r{0pt}){1-2}
+\texttt{\textbackslash title}, \texttt{\textbackslash shorttitle} & Auto-compacting title and pages~2+ header \\
+\texttt{\textbackslash author}, \texttt{\textbackslash affiliation} & Keyed superscripts, affiliations, \texttt{\textbackslash contribution} \\
+\texttt{\textbackslash paperlogo}, \texttt{\textbackslash paperdate} & Page-1 logo (0.40\,cm), date, \texttt{\textbackslash paperfooter} \\
+\texttt{\textbackslash abstract}, \texttt{\textbackslash keywords} & Preamble abstract command and keyword list \\
+\texttt{\textbackslash code}, \texttt{\textbackslash project}, \ldots, \texttt{\textbackslash metadata} & Icon links row; strips \texttt{http(s)://} visually \\
+\texttt{\textbackslash beginappendix} & Page break, \texttt{\textbackslash appendix}, \texttt{stage@appx} marker \\
+\addlinespace[5pt]
+\multicolumn{2}{@{}l@{}}{\textbf{Portable authoring macros (\texttt{stage.sty})}} \\
+\cmidrule(l{0pt}r{0pt}){1-2}
+\texttt{\textbackslash todo\{msg\}} & Red unsourced-value gate counted by \texttt{lint.sh} \\
+\texttt{\textbackslash parahead}, \texttt{\textbackslash headbf} & Run-in bold serif heading and inline lead-in \\
+\texttt{\textbackslash tablestyle}, \texttt{\textbackslash cmark}, \texttt{\textbackslash xmark} & Compact table spacing and check/cross marks \\
+\texttt{x\{\}}, \texttt{y\{\}}, \texttt{z\{\}}, \texttt{P\{\}}, \texttt{Y} & Fixed-width and centered \texttt{tabularx} columns \\
+\texttt{Light*} tints & Seven portable \texttt{\textbackslash rowcolor} tints for Banded tables \\
+\texttt{\textbackslash figref}, \texttt{\textbackslash tabref}, \texttt{\textbackslash eqnref}, \texttt{\textbackslash algref} & Uniform citations; two-arg \texttt{\textbackslash algref} cites \texttt{<alg>.\@<line>} \\
+\bottomrule
+\end{tabularx}
+\end{table}

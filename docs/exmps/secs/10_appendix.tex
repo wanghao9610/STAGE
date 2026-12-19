@@ -1,0 +1,30 @@
+\section{Appendix Conventions}
+\label{app:conventions}
+
+Appendix sections use keys \texttt{10}--\texttt{19} (\path{secs/10_appendix.tex}) and pass that \texttt{1x} prefix to their floats (\path{tabs/10_macro-reference.tex}).
+Unlike shaded main-body tables, appendix tables use STAGE's Open style: pure \texttt{booktabs} with \texttt{@\{\}} flush edges, no \texttt{\textbackslash rowcolor}, and \texttt{\textbackslash cmidrule} dividers (\tabref{tab:macro-reference}).
+
+Calling \texttt{\textbackslash beginappendix} inserts a page break, switches to alphabetic numbering, prints the Appendix divider, and writes \texttt{stage@appx} into \path{main.aux}.
+Preprints place \texttt{\textbackslash beginappendix} after the reference list, while \texttt{/stage-subm-packer} follows each venue kit's ordering (after references, before them, or separate) and \path{lint.sh} reads \texttt{stage@bodyend}, \texttt{stage@refs}, and \texttt{stage@appx} against \texttt{page\_limit\_main}.
+
+\subsection{Build and Lint Recipes}
+\label{app:build-lint}
+
+\begin{itemize}
+\item \headbf{Single- and two-column builds.}
+Compile the default layout via \texttt{bash}~\path{execs/run.sh} \texttt{-{}-main} \path{docs/exmps/main.tex}, or pass \texttt{-usepretex} (see \path{main.tex}) into \path{wkdrs/builds/} for two columns.
+\item \headbf{Formatting and preflight lint.}
+Run \texttt{bash}~\path{execs/scpts/fmt.sh} \texttt{-{}-check} for sentence-per-line style and \texttt{bash}~\path{execs/scpts/lint.sh} to gate refs, \texttt{\textbackslash todo\{msg\}}, leaks, and page limits.
+\end{itemize}
+
+\input{tabs/10_macro-reference}
+
+\subsection{Venue Conversion Checklist}
+\label{app:conversion}
+
+\begin{itemize}
+\item \headbf{Kit unpack and build.}
+Unpack the kit in \path{cycls/<cycle>/template/}, run \texttt{/stage-subm-packer convert} into \path{wkdrs/} with \path{stage.sty} and \path{compat.sty}, and test via \path{execs/run.sh} \texttt{-{}-main}.
+\item \headbf{Stable labels across re-keying.}
+Pair each wrapper \path{figs/<nn>_<slug>.tex} with assets in \path{figs/srcs/}; when sections move, update filename keys while leaving slug-only \texttt{\textbackslash label} keys intact.
+\end{itemize}

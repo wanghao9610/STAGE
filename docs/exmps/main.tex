@@ -1,0 +1,60 @@
+% !LW recipe = PdfLaTeX
+% Default layout is onecolumn (11pt, a4paper). Omitting [onecolumn] here lets
+% latexmk build the twocolumn variant cleanly via -usepretex without editing main.tex:
+%   bash execs/run.sh --main docs/exmps/main.tex --outdir wkdrs/builds/exmps_twocol \
+%     -usepretex='\PassOptionsToClass{twocolumn}{stys/stage}'
+% Common class option combinations:
+%   \documentclass[twocolumn]{stys/stage}
+%   \documentclass[onecolumn,anon]{stys/stage}
+%   \documentclass[twocolumn,anon]{stys/stage}
+\documentclass{stys/stage}
+\usepackage{stys/stage}
+
+% Top-align float-only columns (e.g., Appendix macro reference in twocolumn).
+\makeatletter\setlength{\@fptop}{0pt}\makeatother
+
+% Link and citation accent color: black (default) | blue | green
+% \papercolor{blue}
+% \papercolor{green}
+
+\title{Formatting Instructions and Author Guide for STAGE Manuscripts}
+\shorttitle{STAGE Manuscript Template Guide}
+\paperlogo{00_stage-logo}
+\paperfooter{Preprint. Formatted with the STAGE template.}
+
+\author[1,\ast]{First Author}
+\author[1,\ast]{Second Author}
+\author[2]{Third Author}
+\author[1,2,\dagger]{Fourth Author}
+
+\affiliation[1]{Department of Computer Science, Example University}
+\affiliation[2]{Institute for Research Systems}
+
+\contribution[\ast]{Equal contribution}
+\contribution[\dagger]{Corresponding author}
+
+\paperdate{December 2026}
+
+\code{https://example.org/stage-example}
+\project{https://example.org/stage-project}
+\correspondence{\email{first.author@example.org}}
+\keywords{LaTeX template, academic preprint, reproducible writing, STAGE}
+
+% \abstract{...} is a preamble command in stage.cls, so 00_abstract is loaded before \begin{document}.
+\input{secs/00_abstract}
+
+\begin{document}
+\maketitle
+
+\input{secs/01_overview}
+\input{secs/02_prose-math}
+\input{secs/03_floats-refs}
+\input{secs/04_workflow}
+
+\bibliographystyle{stage}
+\bibliography{bibs/reference}
+
+\beginappendix
+\input{secs/10_appendix}
+
+\end{document}

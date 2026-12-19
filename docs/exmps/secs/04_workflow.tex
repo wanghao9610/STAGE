@@ -1,0 +1,19 @@
+\section{STAGE Authoring Conventions in Practice}
+\label{sec:workflow}
+
+\parahead{Section-keyed file naming}
+Sources in \path{secs/}, \path{figs/}, \path{figs/srcs/}, and \path{tabs/} use \texttt{<nn>\_<slug>.\@<ext>}, where the first digit marks main body (\texttt{0}) or appendix (\texttt{1}), \texttt{00} marks \path{main.tex} assets, and figures/tables inherit their owning section's key while \texttt{\textbackslash label} uses only the slug.
+
+\parahead{One sentence per line}
+Prose and captions place one sentence per line for clean diffs and fixed provenance boundaries; \texttt{bash}~\path{execs/scpts/fmt.sh} formats files via \texttt{latexindent} and \path{.latexindent.yaml} (refusing any typeset change), and \texttt{-{}-check} verifies compliance in CI.
+
+\parahead{Read-only evidence, provenance comments, and the todo gate}
+Experimental outputs live under read-only \path{mates/} with \path{mates/MANIFEST.md} fingerprints; every empirical value traces to \path{mates/} via \texttt{\% src: mates/<path>\#<anchor>} or stays marked with \texttt{\textbackslash todo\{msg\}}.
+For example, an unimported metric prints in red as \todo{replace with a value traced to mates/}, and \path{execs/scpts/lint.sh} flags any typeset \texttt{\textbackslash todo\{msg\}} outside comments or verbatim blocks as a hard error.
+
+\parahead{Double-blind anonymity in two halves}
+The \texttt{anon} option handles the PDF half (``Anonymous Authors'' with affiliations, links, logo, date, and footer hidden), while \texttt{ANON=true} in \path{.env} enables the source half so \path{lint.sh} fails on leaks or a missing \texttt{anon} option and warns on \texttt{github.com/} links.
+
+\parahead{Non-destructive conversion to conference kits}
+\path{manus/main.tex} stays the preprint source while an official kit unpacks untouched into \path{cycls/<cycle>/template/}.
+Running \texttt{/stage-subm-packer convert} writes a standalone copy under \path{wkdrs/} pairing the venue class and \texttt{.bst} with \path{stage.sty} verbatim, a minimal \path{compat.sty}, a re-emitted \path{main.tex} moving \texttt{\textbackslash abstract\{text\}} into the body, and untouched content, built via \path{execs/run.sh} \texttt{-{}-main} for the true page count.

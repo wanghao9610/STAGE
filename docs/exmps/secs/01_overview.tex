@@ -1,0 +1,42 @@
+\section{Template Architecture and Layout}
+\label{sec:overview}
+
+STAGE ships an editorial, all-serif preprint template split into three files under \path{stys/}; two govern appearance and are swapped during venue conversion, while the third holds authoring macros and survives every swap:
+
+\begin{itemize}
+\item \headbf{The look (\path{stys/stage.cls}).}
+Sets geometry, XCharter serif and Inconsolata monospace fonts, the open title header, running rules, headings, captions, floats, and \texttt{natbib}/\texttt{cleveref} defaults.
+\item \headbf{The reference list (\path{stys/stage.bst}).}
+Adapts \texttt{plainnat.bst} to sort by author, number citations as \texttt{[1]}, and silence \texttt{doi}, \texttt{url}, \texttt{isbn}, and \texttt{issn} on published entries while retaining them in \path{bibs/reference.bib}.
+\item \headbf{The authoring layer (\path{stys/stage.sty}).}
+Loaded via \texttt{\textbackslash usepackage\{stys/stage\}}, supplies \texttt{\textbackslash todo}, \texttt{\textbackslash parahead}, \texttt{\textbackslash headbf}, \texttt{\textbackslash cmark}/\texttt{\textbackslash xmark}, \texttt{\textbackslash tablestyle}, column types, \texttt{Light*} tints, and cross-reference macros.
+\end{itemize}
+
+\input{figs/01_template-layers}
+
+\figref{fig:template-layers} maps these layers across drafting and conversion; paper-specific macros such as \texttt{\textbackslash method} belong in \path{main.tex}, never in \path{stys/}.
+
+\subsection{Class Options and Accent Palette}
+\label{sec:options}
+
+The class exposes layout, anonymity, font, and paper options and forwards unrecognized options to \texttt{article}:
+
+\begin{itemize}
+\item \headbf{Columns (\texttt{onecolumn} or \texttt{twocolumn}).}
+Defaults to single-column (A4, 11\,pt, 2.45\,cm margins, \texttt{parskip}); \texttt{twocolumn} sets 10\,pt type, 1.80\,cm margins, a 0.68\,cm gutter, and 1\,em indentation.
+\item \headbf{Anonymity (\texttt{anon}).}
+Prints ``Anonymous Authors'' and suppresses affiliations, notes, links, logo, date, and footer.
+\item \headbf{Sizing (\texttt{10pt}--\texttt{12pt}, \texttt{a4paper} or \texttt{letterpaper}).}
+Overrides default paper (\texttt{a4paper}) and type size (11\,pt single-column, 10\,pt two-column).
+\end{itemize}
+
+Omitting \texttt{[onecolumn]} keeps the default active so \texttt{latexmk} can inject \texttt{twocolumn} via \texttt{-usepretex}.
+In the preamble, \texttt{\textbackslash papercolor\{blue\}} or \texttt{\textbackslash papercolor\{green\}} changes the link and citation accent from default charcoal \texttt{black}, leaving headings and prose editorial ink.
+
+\subsection{Title Header and Metadata Commands}
+\label{sec:header}
+
+Front-matter macros live in the preamble and render once at \texttt{\textbackslash maketitle}: \texttt{\textbackslash title\{text\}} steps down one size past two lines, \texttt{\textbackslash shorttitle\{text\}} sets the pages~2+ header, and page~1 takes \texttt{\textbackslash paperlogo[h]\{file\}} (0.40\,cm default), \texttt{\textbackslash paperdate\{date\}}, and \texttt{\textbackslash paperfooter\{note\}}.
+Author blocks combine repeatable \texttt{\textbackslash author[1,\textbackslash ast]\{Name\}}, \texttt{\textbackslash affiliation[1]\{Org\}}, and \texttt{\textbackslash contribution[\textbackslash ast]\{Note\}}, joining affiliations via disappearing middot leaders.
+The links row accepts \texttt{\textbackslash code}, \texttt{\textbackslash project}, \texttt{\textbackslash dataset}, \texttt{\textbackslash model}, \texttt{\textbackslash demo}, \texttt{\textbackslash video}, \texttt{\textbackslash blog}, \texttt{\textbackslash paper}, \texttt{\textbackslash slides}, \texttt{\textbackslash correspondence}, \texttt{\textbackslash email}, and \texttt{\textbackslash metadata[lbl]\{val\}}, visually stripping \texttt{http(s)://} while preserving targets.
+Since \texttt{\textbackslash abstract} is a preamble \emph{command}, \path{main.tex} loads \path{secs/00_abstract.tex} before \texttt{\textbackslash begin\{document\}} alongside optional \texttt{\textbackslash keywords}.

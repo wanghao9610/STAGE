@@ -1,0 +1,71 @@
+\section{Prose Hierarchy, Mathematics, and Algorithms}
+\label{sec:prose-math}
+
+Clear sectioning, lists, display equations, and self-locating algorithm references keep manuscripts legible in both layouts.
+
+\subsection{Headings, Lists, and Footnotes}
+\label{sec:headings-lists}
+
+Numbered headings span \texttt{\textbackslash section}, \texttt{\textbackslash subsection}, and \texttt{\textbackslash subsubsection} in bold serif ink; deeper divisions use run-in headings.
+
+\subsubsection{Run-In Headings and Inline Emphasis}
+\label{sec:runin}
+
+\parahead{Run-in paragraph headings}
+\texttt{\textbackslash parahead\{title\}} starts an unindented paragraph with a bold serif lead-in followed by a period and thin space, while \headbf{inline lead-ins} via \texttt{\textbackslash headbf\{text\}} mark short labels inside prose or lists.
+
+Ordered lists via \texttt{enumitem} keep sequential checks compact:
+
+\begin{enumerate}
+\item Maintain one notation sheet so symbol definitions stay consistent across sections.
+\item Reserve footnotes for brief remarks rather than core claims.\footnote{Footnotes in \texttt{stage.cls} sit beneath a 30\%-width hairline rule.}
+\item Reference every numbered figure, table, equation, and algorithm explicitly in prose.
+\end{enumerate}
+
+\subsection{Numbered Equations and Cross-References}
+\label{sec:equations}
+
+\path{stage.cls} pairs \texttt{amsmath}, \texttt{mathtools}, and \texttt{bm} with XCharter math (\texttt{newtxmath}).
+Given $N$ examples $\{(\bm{x}_i, y_i)\}_{i=1}^{N}$, parameters $\bm{\theta} \in \mathbb{R}^{d}$, and decay $\lambda > 0$, the regularized objective is
+\begin{equation}
+\label{eq:objective}
+\mathcal{L}(\bm{\theta})
+  = \frac{1}{N} \sum_{i=1}^{N} \ell\!\left(f_{\bm{\theta}}(\bm{x}_i), y_i\right)
+  + \frac{\lambda}{2} \lVert \bm{\theta} \rVert_2^2.
+\end{equation}
+Optimizing \eqnref{eq:objective} with decoupled weight decay, step size $\eta_t > 0$, and clipped gradient $\bm{g}^{(t)}$ yields the compact update
+\begin{equation}
+\label{eq:update}
+\bm{\theta}^{(t+1)}
+  = (1 - \eta_t \lambda)\bm{\theta}^{(t)}
+  - \eta_t \bm{g}^{(t)}.
+\end{equation}
+
+\subsection{Algorithms and Cross-Reference Conventions}
+\label{sec:algorithms}
+
+Pseudocode uses \texttt{algorithm} and \texttt{algpseudocode}, where \texttt{\textbackslash Require} and \texttt{\textbackslash Ensure} render \textbf{Input:} and \textbf{Output:}, and \path{stage.cls} formats line references as \texttt{<alg>.\@<line>}.
+
+%\begin{noindent}
+\begin{algorithm}[t]
+\caption{Decoupled weight-decay step with gradient clipping.}
+\label{alg:opt}
+\begin{algorithmic}[1]
+\Require Initial weights $\bm{\theta}^{(0)}$, steps $T$, decay $\lambda$, clip $\tau$.
+\Ensure Updated parameters $\bm{\theta}^{(T)}$.
+\For{$t = 0$ \textbf{to} $T - 1$}
+  \State Sample batch $\mathcal{B}_t$; compute gradient $\tilde{\bm{g}}^{(t)}$. \label{ln:grad}
+  \If{$\lVert \tilde{\bm{g}}^{(t)} \rVert_2 > \tau$} \label{ln:clip-cond}
+    \State $\bm{g}^{(t)} \gets (\tau / \lVert \tilde{\bm{g}}^{(t)} \rVert_2)\,\tilde{\bm{g}}^{(t)}$ \label{ln:clip}
+  \Else
+    \State $\bm{g}^{(t)} \gets \tilde{\bm{g}}^{(t)}$
+  \EndIf
+  \State $\bm{\theta}^{(t+1)} \gets (1 - \eta_t \lambda)\bm{\theta}^{(t)} - \eta_t \bm{g}^{(t)}$ \label{ln:step}
+\EndFor
+\State \Return $\bm{\theta}^{(T)}$
+\end{algorithmic}
+\end{algorithm}
+%\end{noindent}
+
+\texttt{\textbackslash algref} supports one- and two-argument calls: \algref{alg:opt} cites the routine, while passing a line label targets a single step, such as clipping at \algref{alg:opt}{ln:clip} before the update at \algref{alg:opt}{ln:step} (with a portable fallback in \path{stage.sty}).
+Similarly, \texttt{\textbackslash figref}, \texttt{\textbackslash tabref}, \texttt{\textbackslash eqnref}, and \texttt{\textbackslash autoref} (as in \autoref{sec:headings-lists}) enforce capitalized nouns, while \texttt{cleveref} (\texttt{capitalise,noabbrev,nameinlink}) handles groups such as \cref{sec:overview,sec:prose-math} and \Cref{eq:objective,eq:update}.

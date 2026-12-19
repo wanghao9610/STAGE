@@ -1,0 +1,28 @@
+\documentclass[border={0.5pt 1pt 0.5pt 1pt}]{standalone}
+\usepackage[T1]{fontenc}
+\IfFileExists{XCharter.sty}{%
+  \usepackage{XCharter}%
+}{%
+  \usepackage{lmodern}%
+}
+\usepackage{xcolor}
+\usepackage{tikz}
+
+\definecolor{logofg}{HTML}{18181B}
+\definecolor{logomuted}{HTML}{71717A}
+
+\begin{document}
+\begin{tikzpicture}[baseline=-0.5ex]
+  %% Minimalist geometric emblem (two interlocked architectural diamonds)
+  \draw[logomuted, line width=0.95pt, line join=miter]
+    (0.16,0) -- (0.36,0.20) -- (0.56,0) -- (0.36,-0.20) -- cycle;
+  \draw[logofg, line width=1.15pt, line join=miter]
+    (0,0) -- (0.20,0.20) -- (0.40,0) -- (0.20,-0.20) -- cycle;
+  \node[
+    anchor=west,
+    font=\bfseries\fontsize{12.5}{14}\selectfont,
+    text=logofg,
+    inner sep=0pt
+  ] at (0.72, 0.0) {STAGE};
+\end{tikzpicture}
+\end{document}

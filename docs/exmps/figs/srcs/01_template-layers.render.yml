@@ -1,0 +1,5 @@
+source_sha256: c0b42c614501291f4f7777a6e1c71e5fc7375e69b6ed0548c3937ba9e7d6bc48
+output_sha256: 46c0d58641fe4cedc7e2d47fc2d544623608d0b59becab8047f93e50e75ffea2
+renderer: chrome-headless
+rendered: 2026-12-19
+target_width_pt: 458.09

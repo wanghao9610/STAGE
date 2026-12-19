@@ -1,0 +1,28 @@
+\section{Figures, Tables, and References}
+\label{sec:floats-refs}
+
+\input{figs/03_figure-showcase}
+\input{tabs/03_feature-matrix}
+
+STAGE standardizes figure wrappers, Banded and Open table styles, and compact bibliographies so floats transfer cleanly to venue kits.
+
+\subsection{Vector Figures and Subfigures}
+\label{sec:figures}
+
+Each figure pairs a wrapper under \path{figs/<nn>_<slug>.tex} with vector assets and sources in \path{figs/srcs/}, resolved via \path{stage.sty}'s \texttt{\textbackslash graphicspath}; multi-panel figures store panels under \path{figs/srcs/<nn>_<slug>/}.
+\figref{fig:showcase} uses \texttt{figure*} with two \texttt{subcaption} panels, spanning full width in both layouts while enabling references to \figref{fig:showcase-a} and \figref{fig:showcase-b} beneath small serif bar-separated captions.
+
+\subsection{Banded Main-Body Tables}
+\label{sec:tables}
+
+Main-body tables (\texttt{0x\_*}) use STAGE's Banded style: horizontal \texttt{booktabs} rules only, a tinted header, alternating bands, and a highlighted summary row (\tabref{tab:feature-matrix}).
+
+Zero \texttt{\textbackslash aboverulesep} and \texttt{\textbackslash belowrulesep} locally without \texttt{@\{\}} edges so \texttt{\textbackslash rowcolor} meets every rule cleanly, insert plain-cell top (\texttt{\textbackslash rule\{0pt\}\{1.12em\}}) and bottom (\texttt{\textbackslash rule[-0.42em]\{0pt\}\{0pt\}}) struts, draw \texttt{Light*} tints from \path{stage.sty}, and size columns via \texttt{\textbackslash tablestyle}, \texttt{tabularx}, and \texttt{x\{\}}, \texttt{y\{\}}, \texttt{z\{\}}, \texttt{P\{\}}, \texttt{Y} rather than \texttt{\textbackslash resizebox}.
+Appendix tables use the unshaded Open style shown in \tabref{tab:macro-reference} (\autoref{app:conventions}).
+
+\subsection{Bibliography Style and Citations}
+\label{sec:bibliography}
+
+Citations use \texttt{natbib} (\texttt{numbers,sort\&compress}) with \texttt{\textbackslash citep\{key\}} and \texttt{\textbackslash citet\{key\}}.
+Classic typesetting texts \citep{knuth1984texbook,lamport1994latex,mittelbach2023companion} underpin scientific writing: \citet{knuth1984texbook} defined TeX, \citet{lamport1994latex} introduced LaTeX, and \citet{mittelbach2023companion} cataloged modern packages, while \citet{peng2011reproducible} framed computational reproducibility and canonical papers \citep{he2016deep,vaswani2017attention} illustrate compact proceedings entries.
+All entries in \path{bibs/reference.bib} store real \texttt{doi}, \texttt{url}, \texttt{isbn}, or \texttt{issn} metadata, which \path{stage.bst} (from \texttt{plainnat.bst}) hides on published types while sorting by author and numbering \texttt{[1]}--\texttt{[6]}.
