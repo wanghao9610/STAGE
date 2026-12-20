@@ -1975,7 +1975,8 @@ TEX
     assert_num_eq($built_bst->{rc}, 0, $built_bst->{stdout} . $built_bst->{stderr});
     my $bbl = read_text("$fx->{paper}/wkdrs/builds/main.bbl");
     assert_in('URL \url{https://example.org/tool}', $bbl);
-    assert_in('arXiv preprint arXiv:2601.12345 [cs.CV]', $bbl);
+    assert_in('arXiv:2601.12345 [cs.CV]', $bbl);
+    assert_not_in('arXiv preprint ', $bbl);
     assert_not_in('arXiv:arXiv:', $bbl);
     assert_not_in('https://arxiv.org/abs/2601.12345', $bbl);
     assert_in('arXiv:2602.00001', $bbl);
