@@ -437,7 +437,7 @@ natural_key_ties() {
             s = substr(s, RSTART + RLENGTH)
         }
         k = k s
-        if (k in seen) { print seen[k] "\t" $0; exit }
+        if (!found && (k in seen)) { print seen[k] "\t" $0; found = 1 }
         seen[k] = $0
     }'
 }
@@ -495,8 +495,10 @@ check_file_names() {
         byte="$(printf '%s\n' "${names}" | LC_ALL=C sort)"
         nat="$(printf '%s\n' "${names}" | LC_ALL=C natural_key_sort)"
         if [[ "${byte}" != "${nat}" ]]; then
+            # Drain paste's stdout instead of exiting early from awk, avoiding SIGPIPE
+            # ("paste: Broken pipe") under set -o pipefail on GNU paste.
             pair="$(paste -d '\t' <(printf '%s\n' "${byte}") <(printf '%s\n' "${nat}") |
-                LC_ALL=C awk -F '\t' '$1 != $2 { print $1 "\t" $2; exit }')"
+                LC_ALL=C awk -F '\t' '!found && $1 != $2 { print $1 "\t" $2; found = 1 }')"
             warn "manus/${rel} lists in a different order in git and ls than in VS Code, Overleaf, and Finder: ${pair%%$'\t'*} comes before ${pair#*$'\t'} in byte order but after it in natural order — use one key width and pad digit runs inside slugs (conventions §10.6)."
         else
             pair="$(printf '%s\n' "${byte}" | LC_ALL=C natural_key_ties)"
