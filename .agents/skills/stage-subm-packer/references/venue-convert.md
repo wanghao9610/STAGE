@@ -130,7 +130,15 @@ Copy in, byte-for-byte and unedited:
 - `manus/bibs/reference.bib` → the copy's `bibs/`
 
 A venue needing a different citation style is a `\bibliographystyle{...}` change in
-the generated `main.tex`, never an edit to `reference.bib`.
+the generated `main.tex`, never an edit to `manus/bibs/reference.bib`.
+
+- **Optional copy-only venue abbreviation** (when a tight page limit calls for it):
+  transform only the **copied** `<copy>/bibs/reference.bib` using a deterministic
+  mapping (e.g., standard IEEE abbreviations for `CVPR`/`ICCV`/`ECCV`/`NeurIPS`/
+  `ICML`/`ICLR`/`ACL`/`EMNLP`/`TPAMI`/`IJCV`, and stripping leading duplicate
+  years such as `2025 IEEE/CVF ...` and conference `publisher` fields). Keep
+  `manus/bibs/reference.bib` verbatim and lossless for `stage-refs-curator`
+  `verify`/`score`.
 
 ## 4. Generate `compat.sty`
 
@@ -219,6 +227,21 @@ Carried over:
 - **The `\input{secs/...}` order**, exactly as `manus/main.tex` fixes it — the
   `<nn>_` prefix is load-bearing (conventions §5.5).
 - **`\bibliographystyle{...}`** set to the kit's style; `\bibliography{bibs/reference}`.
+  - **For `IEEEtran` + `IEEEtran.bst`**: keep the official `.bst`/`.cls` untouched and
+    inject `@IEEEtranBSTCTL` through `<copy>/bibs/ieee_ctl.bib` (aligned with
+    `stage.bst`'s `> 6` → `1` + `et~al.` rule):
+
+    ```bibtex
+    @IEEEtranBSTCTL{IEEEexample:BSTcontrol,
+      CTLuse_forced_etal       = "yes",
+      CTLmax_names_forced_etal = "6",
+      CTLnames_show_etal       = "1",
+      CTLdash_repeated_names   = "yes"
+    }
+    ```
+
+    Emit `\bstctlcite{IEEEexample:BSTcontrol}` at the start of `\begin{document}`
+    and set `\bibliography{bibs/ieee_ctl,bibs/reference}`.
 - **The appendix**, if `manus/main.tex` has one, as the venue's own appendix
   mechanism. Venues differ on whether the appendix precedes or follows the
   references; follow the kit's example, and say in the report which order was used.

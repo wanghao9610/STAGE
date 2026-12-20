@@ -2,7 +2,7 @@
 %%
 %% A derived work of `plainnat.bst' (Patrick W Daly, 1993-2007), redistributed
 %% under the LaTeX Project Public License, which is what permits the derivation
-%% provided the file is renamed and the changes recorded. Two changes, both of
+%% provided the file is renamed and the changes recorded. Five changes, all of
 %% them marked below and nowhere else in the file:
 %%
 %%   1. `format.doi', `format.isbn' and `format.issn' return the empty string,
@@ -21,6 +21,20 @@
 %%      Leading `<prefix>:' (such as `arXiv:') is deduplicated, and non-arXiv
 %%      `archiveprefix' values format as `<archiveprefix>:<id>' without forcing
 %%      `preprint'.
+%%
+%%   3. `format.names' abbreviates given names to initials and truncates author
+%%      lists longer than `bib.max.names' (default 6) to `bib.min.names'
+%%      (default 1) + `et~al.', matching IEEE TPAMI defaults while keeping
+%%      manus/bibs/reference.bib lossless. `format.full.names' applies the same
+%%      truncation so `.bbl' `\bibitem[...]' labels stay bounded on large
+%%      multi-author papers.
+%%
+%%   4. `inproceedings' omits redundant `organization' and `publisher' output;
+%%      both fields stay legal in ENTRY and in manus/bibs/reference.bib.
+%%
+%%   5. `format.eprint' renders arXiv identifiers consistently as `arXiv:<id>'
+%%      (with optional ` [<primaryclass>]') across `article', `misc', and
+%%      `unpublished', dropping the verbose `arXiv preprint ' prefix.
 %%
 %% Numbering is plainnat's: entries sorted by author, cited as [3] through the
 %% `numbers' option manus/stys/stage.cls passes to natbib. A venue's own style
@@ -243,25 +257,38 @@ FUNCTION {emphasize}
   if$
 }
 
+%% STAGE change 3: abbreviate given names to initials and truncate author lists
+%% longer than `bib.max.names` to `bib.min.names` + `et~al.`, matching IEEE
+%% TPAMI compact style while keeping manus/bibs/reference.bib lossless.
+FUNCTION {bib.max.names} { #6 }
+FUNCTION {bib.min.names} { #1 }
+
 INTEGERS { nameptr namesleft numnames }
 
 FUNCTION {format.names}
 { 's :=
   #1 'nameptr :=
   s num.names$ 'numnames :=
-  numnames 'namesleft :=
+  numnames bib.max.names >
+    { bib.min.names 'namesleft := }
+    { numnames 'namesleft := }
+  if$
     { namesleft #0 > }
-    { s nameptr "{ff~}{vv~}{ll}{, jj}" format.name$ 't :=
+    { s nameptr "{f.~}{vv~}{ll}{, jj}" format.name$ 't :=
       nameptr #1 >
         { namesleft #1 >
             { ", " * t * }
-            { numnames #2 >
-                { "," * }
-                'skip$
-              if$
-              t "others" =
-                { " et~al." * }
-                { " and " * t * }
+            { numnames bib.max.names >
+                { ", " * t * }
+                { numnames #2 >
+                    { "," * }
+                    'skip$
+                  if$
+                  t "others" =
+                    { " et~al." * }
+                    { " and " * t * }
+                  if$
+                }
               if$
             }
           if$
@@ -272,6 +299,14 @@ FUNCTION {format.names}
       namesleft #1 - 'namesleft :=
     }
   while$
+  numnames bib.max.names >
+    { bib.min.names #1 >
+        { ", et~al." * }
+        { " et~al." * }
+      if$
+    }
+    'skip$
+  if$
 }
 
 FUNCTION {format.key}
@@ -370,12 +405,9 @@ FUNCTION {format.eprint}
         { eprint eprint.prefix.len #1 + global.max$ substring$ }
         { eprint }
       if$
+      %% STAGE change 5: unify arXiv prefix to `arXiv:` across entry types.
       s "l" change.case$ "arxiv" =
-        { type$ "article" =
-            { "arXiv:" swap$ * }
-            { "arXiv preprint arXiv:" swap$ * }
-          if$
-        }
+        { "arXiv:" swap$ * }
         { s ":" * swap$ * }
       if$
       primaryclass empty$
@@ -393,11 +425,16 @@ FUNCTION {format.title}
   if$
 }
 
+%% STAGE change 3: mirror `bib.max.names'/`bib.min.names' truncation in
+%% `format.full.names' so `.bbl' `\bibitem[...]' labels stay bounded.
 FUNCTION {format.full.names}
 {'s :=
   #1 'nameptr :=
   s num.names$ 'numnames :=
-  numnames 'namesleft :=
+  numnames bib.max.names >
+    { bib.min.names 'namesleft := }
+    { numnames 'namesleft := }
+  if$
     { namesleft #0 > }
     { s nameptr
       "{vv~}{ll}" format.name$ 't :=
@@ -406,13 +443,18 @@ FUNCTION {format.full.names}
           namesleft #1 >
             { ", " * t * }
             {
-              numnames #2 >
-                { "," * }
-                'skip$
-              if$
-              t "others" =
-                { " et~al." * }
-                { " and " * t * }
+              numnames bib.max.names >
+                { ", " * t * }
+                {
+                  numnames #2 >
+                    { "," * }
+                    'skip$
+                  if$
+                  t "others" =
+                    { " et~al." * }
+                    { " and " * t * }
+                  if$
+                }
               if$
             }
           if$
@@ -423,6 +465,14 @@ FUNCTION {format.full.names}
       namesleft #1 - 'namesleft :=
     }
   while$
+  numnames bib.max.names >
+    { bib.min.names #1 >
+        { ", et~al." * }
+        { " et~al." * }
+      if$
+    }
+    'skip$
+  if$
 }
 
 FUNCTION {author.editor.full}
@@ -953,17 +1003,12 @@ FUNCTION {inproceedings}
       format.bvolume output
       format.number.series output
       format.pages output
+      %% STAGE change 4: omit redundant `organization' and `publisher' on
+      %% conference proceedings; fields stay legal in ENTRY and in `.bib'.
       address empty$
-        { organization publisher new.sentence.checkb
-          organization output
-          publisher output
-          format.date "year" output.check
-        }
+        { format.date "year" output.check }
         { address output.nonnull
           format.date "year" output.check
-          new.sentence
-          organization output
-          publisher output
         }
       if$
     }

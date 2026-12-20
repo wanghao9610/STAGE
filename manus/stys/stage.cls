@@ -17,9 +17,11 @@
 %%                           notes, logo, footer, date, and links are suppressed
 %%   10pt | 11pt | 12pt      base font size (default 11pt onecolumn, 10pt twocolumn)
 %%   a4paper | letterpaper   paper size (default a4paper)
+%%   compactbib              use \footnotesize and tight \bibsep in onecolumn too
+%%                           (twocolumn enables this automatically)
 %%   everything else         forwarded to article unchanged
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{stys/stage}[2026/12/19 STAGE minimalist editorial preprint class]
+\ProvidesClass{stys/stage}[2026/12/20 STAGE minimalist editorial preprint class]
 
 %% ---------------------------------------------------------------------------
 %% Options
@@ -28,14 +30,17 @@
 \newif\ifsa@twocol
 \newif\ifsa@fontsize
 \newif\ifsa@papersize
+\newif\ifsa@compactbib
 \sa@anonfalse
 \sa@twocolfalse
 \sa@fontsizefalse
 \sa@papersizefalse
+\sa@compactbibfalse
 
 \DeclareOption{anon}{\sa@anontrue}
 \DeclareOption{twocolumn}{\sa@twocoltrue\PassOptionsToClass{twocolumn}{article}}
 \DeclareOption{onecolumn}{\sa@twocolfalse\PassOptionsToClass{onecolumn}{article}}
+\DeclareOption{compactbib}{\sa@compactbibtrue}
 \DeclareOption{10pt}{\sa@fontsizetrue\PassOptionsToClass{10pt}{article}}
 \DeclareOption{11pt}{\sa@fontsizetrue\PassOptionsToClass{11pt}{article}}
 \DeclareOption{12pt}{\sa@fontsizetrue\PassOptionsToClass{12pt}{article}}
@@ -286,8 +291,18 @@
   urlcolor=accentcolor
 }
 
-\def\bibfont{\small}
-\setlength{\bibsep}{3.5pt plus 1pt minus 0.5pt}
+\if@twocolumn
+  \def\bibfont{\footnotesize}
+  \setlength{\bibsep}{1.5pt plus 0.5pt minus 0.5pt}
+\else
+  \ifsa@compactbib
+    \def\bibfont{\footnotesize}
+    \setlength{\bibsep}{1.5pt plus 0.5pt minus 0.5pt}
+  \else
+    \def\bibfont{\small}
+    \setlength{\bibsep}{2.5pt plus 1pt minus 0.5pt}
+  \fi
+\fi
 
 %% Subtle footnote rule matching editorial hairlines.
 \renewcommand{\footnoterule}{%

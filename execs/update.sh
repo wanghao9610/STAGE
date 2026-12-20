@@ -9,6 +9,7 @@ ADOPT=false
 DIFF=false
 FORCE=false
 PRUNE_RETIRED=false
+UPDATE_STYS=false
 HARNESSES_ARG=""
 CODEX_HOOKS_CHANGED=false
 CODEX_PLUGINS_STATE=""
@@ -715,8 +716,8 @@ emit_harness_post_notices() {
 
 usage() {
     cat <<'EOF'
-Usage: bash execs/update.sh [REF | --ref REF] [--harnesses LIST] [--skill NAME] [--force] [--prune-retired]
-       bash execs/update.sh --diff|--dry-run [REF | --ref REF] [--harnesses LIST] [--skill NAME] [--force] [--prune-retired]
+Usage: bash execs/update.sh [REF | --ref REF] [--harnesses LIST] [--skill NAME] [--stys] [--force] [--prune-retired]
+       bash execs/update.sh --diff|--dry-run [REF | --ref REF] [--harnesses LIST] [--skill NAME] [--stys] [--force] [--prune-retired]
        bash update.sh [REF | --ref REF] [--harnesses LIST] --adopt
 
 Overwrite STAGE-managed content — AGENTS.md and .cursor/rules/agent-instructions.mdc,
@@ -753,6 +754,9 @@ matches, 2 when an update would change files, 1 on error.
 
 --prune-retired removes known retired STAGE artifacts absent from the target upstream ref.
 Without it, retired paths are reported without deleting them.
+
+--stys opts into syncing manus/stys/stage.{cls,sty,bst} from upstream (default updates leave
+manus/stys/ untouched to protect local customizations). Pair with --diff to preview first.
 
 --force overwrites uncommitted edits under synced paths and replaces kept hook/project/LaTeX
 configs. Local-only files upstream does not ship are still kept.
@@ -831,6 +835,9 @@ while (( $# > 0 )); do
             ;;
         --prune-retired)
             PRUNE_RETIRED=true
+            ;;
+        --stys)
+            UPDATE_STYS=true
             ;;
         -*)
             fail "Unknown option: $1"
@@ -1007,6 +1014,7 @@ if [[ "${ADOPT}" == true ]]; then
     [[ "${DIFF}" == false ]] || fail "--adopt cannot be combined with --diff/--dry-run."
     [[ "${FORCE}" == false ]] || fail "--adopt cannot be combined with --force."
     [[ "${PRUNE_RETIRED}" == false ]] || fail "--adopt cannot be combined with --prune-retired."
+    [[ "${UPDATE_STYS}" == false ]] || fail "--adopt cannot be combined with --stys."
 
     ROOT_DIR="$(pwd -P)"
     git -C "${ROOT_DIR}" rev-parse --git-dir >/dev/null 2>&1 || \
@@ -1083,6 +1091,7 @@ if [[ "${ADOPT}" == true ]]; then
     done
 elif [[ -n "${SKILL_NAME}" ]]; then
     [[ "${PRUNE_RETIRED}" == false ]] || fail "--prune-retired cannot be combined with --skill."
+    [[ "${UPDATE_STYS}" == false ]] || fail "--stys cannot be combined with --skill."
     [[ "${SKILL_NAME}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || \
         fail "Invalid skill name '${SKILL_NAME}'."
 
@@ -1145,10 +1154,20 @@ else
         "execs/scpts/fmt.sh"
         "${SELF_PATH}"
     )
+    if [[ "${UPDATE_STYS}" == true ]]; then
+        SYNC_PATHS+=(
+            "manus/stys/stage.cls"
+            "manus/stys/stage.sty"
+            "manus/stys/stage.bst"
+        )
+    fi
     filter_paths "${SYNC_PATHS[@]}"
     SYNC_PATHS=("${FILTERED[@]}")
 
     SPARSE_PATHS=(docs/mds/stage-workflow execs .agents .codex/skills .vscode)
+    if [[ "${UPDATE_STYS}" == true ]]; then
+        SPARSE_PATHS+=("manus/stys")
+    fi
     for harness in ${SELECTED_HARNESSES[@]+"${SELECTED_HARNESSES[@]}"}; do
         read -ra harness_roots <<<"$(harness_dirs "${harness}")"
         SPARSE_PATHS+=("${harness_roots[@]}")
