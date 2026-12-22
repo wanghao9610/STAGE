@@ -11,7 +11,8 @@ Skills are invoked as `/stage-<name>` through `.pi/prompts/`, beside `/stage` to
 - `stage-hooks`: injects model-id provenance and the `.stage/memory/` index before the first agent run (and after a model switch), and blocks git commands forbidden by conventions §1.
 - `stage_subagent`: delegates to `.pi/agents/` as `stage-collector`, `stage-implementer`, or `stage-auditor`.
 - `stage_questionnaire`: asks one structured question with the recommended option marked.
-- `/stage-plan`: the user's read-only exploration switch; a skill cannot turn it on for them.
 - A confirmation gate for `rm -rf`, `sudo`, and `chmod 777`.
+
+Pi's core has no plan mode, and this repository ships none. One the user installed is their switch; a skill cannot turn it on for them. While `edit` and `write` are both disabled, as such a mode leaves them, `stage_subagent` refuses any agent that has `edit`, `write`, or `bash`; of the roster above only `stage-auditor` still runs.
 
 These extensions load only after the project is trusted. If one is unavailable, follow the skill's stated fallback without weakening any confirmation or evidence rule.

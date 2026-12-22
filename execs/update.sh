@@ -56,7 +56,6 @@ HOOK_TREES=(
 # skills — a paper's own extensions sit beside them and an update keeps those.
 EXTENSION_TREES=(
     ".pi/agents"
-    ".pi/extensions/stage-plan-mode"
     ".pi/extensions/stage-subagent"
 )
 # A Pi skill's whole-run hand-off needs the generic runner and the subagent
@@ -111,6 +110,9 @@ RETIRED_STAGE_PATHS=(
     ".agents/scripts/commit_guard_core.sh"
     ".agents/scripts/memory_index.sh"
     ".gemini/antigravity-cli"
+    # Files, not the directory: upstream keeps a README.md there for older updaters.
+    ".pi/extensions/stage-plan-mode/index.ts"
+    ".pi/extensions/stage-plan-mode/utils.ts"
     "AGENTS.zh-CN.md"
     "docs/mds/stage-workflow/human-writing-guide.md"
     "docs/mds/stage-workflow/memory_spec.md"

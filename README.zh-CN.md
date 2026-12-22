@@ -334,7 +334,7 @@ STAGE 从同一份工具中立的 `.agents/skills/` 源与共享的 `.agents/scr
 | Devin (`devin`) | `/stage-<name>` | `.devin/skills/`（含 6 个 `†` 仅用户调用包装） | `.devin/hooks.v1.json` + `.devin/config.json`（记忆、模型 ID、提交守卫、编辑/shell/记录门禁） | 项目内自动加载 |
 | DSH (`dsh`) | `/skill:stage-<name>` | `.dsh/commands/stage` | `.dsh/hooks.json` + `.dsh/cordis.patch.yml`（记忆、模型 ID、提交守卫） | 运行 `bash .dsh/hooks/install.sh`；按 profile 安装命令包 |
 | Kimi Code (`kimi`) | `/skill:stage-<name>` | `.kimi-code/plugins/stage` | `.kimi-code/hooks/`（记忆、模型 ID、提交守卫） | 运行 `bash .kimi-code/hooks/install.sh`；`/plugins install ./.kimi-code/plugins/stage` |
-| Pi (`pi`) | `/stage-<name>` | `.pi/prompts/` | `.pi/extensions/stage-hooks/`（记忆、实时模型 ID、fail-closed 提交守卫）及 plan/subagent/questionnaire/permission 扩展 | 信任项目目录 |
+| Pi (`pi`) | `/stage-<name>` | `.pi/prompts/` | `.pi/extensions/stage-hooks/`（记忆、实时模型 ID、fail-closed 提交守卫）及 subagent/questionnaire/permission 扩展；不含计划模式，需要时请自行安装 Pi 官方的 `examples/extensions/plan-mode` 或同类扩展 | 信任项目目录 |
 | Qwen Code (`qwen`) | `/stage-<name>` | `.qwen/commands/` | `.qwen/settings.json`（记忆、模型 ID、提交守卫、编辑放行） | 信任文件夹 |
 
 **协同多 Agent 会话。** STAGE 无需新增第三条斜杠命令或写死固定角色表，即可被动适配各宿主原生多 Agent 模式——Antigravity 的 `/swarm`、`/teamwork` 与按需内联 `run_workflow`（不向仓库添加 `.agy/workflows/*.py`）、Claude Code 的 Agent Teams、Codex 多 Agent 并行派发、Kimi Code 的 `AgentSwarm`、Pi 的 `stage_subagent` `tasks[]`/`chain[]` 并行模式，以及 Cursor、Devin、DSH 与 Qwen Code 的单层子 Agent 委派。团队拓扑与内部讨论完全自由，仅用五条硬边界约束所有参与者：不自动扩权（六个 `†` skill、强制确认点、STOP 红线与 `involve` 语义不变）、守住 §9 零编造红线与 `mates/` 只读、默认在主工作区按互斥文件所有权并行（可选隔离工作区须先合回并通过 `run.sh` + `lint.sh` 验证再销毁）、共享账本与单次提交归协调者单写，以及独立盲审隔离上下文与 2–3 轮无收敛熔断（详见[规约 §6](docs/mds/stage-workflow/writing-workflow-conventions.md) 与 §13）。

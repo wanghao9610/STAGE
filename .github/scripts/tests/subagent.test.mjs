@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { waitForChildProcess } from "../../../.pi/extensions/stage-subagent/process-lifecycle.ts";
+import { isReadOnlySession, writeCapableAgents } from "../../../.pi/extensions/stage-subagent/write-guard.ts";
 
 function spawnNode(source) {
 	return spawn(process.execPath, ["-e", source], { stdio: ["ignore", "pipe", "pipe"] });
@@ -158,4 +159,31 @@ test("honors an already-aborted signal", { timeout: 2000 }, async (t) => {
 
 	assert.equal(result.wasAborted, true);
 	assert.equal(result.signal, "SIGKILL");
+});
+
+test("a session is read-only only when both edit and write are disabled", () => {
+	assert.equal(isReadOnlySession(["read", "bash", "grep", "find", "ls", "stage_subagent"]), true);
+	assert.equal(isReadOnlySession(["read", "bash", "edit", "write"]), false);
+	assert.equal(isReadOnlySession(["read", "edit"]), false);
+	assert.equal(isReadOnlySession(["read", "write"]), false);
+});
+
+test("names every delegate that can edit or run unrestricted bash, in every dispatch shape", () => {
+	const agents = [
+		{ name: "stage-collector", tools: ["read", "grep", "find", "ls", "bash"] },
+		{ name: "stage-auditor", tools: ["read", "grep", "find", "ls"] },
+		{ name: "stage-implementer", tools: ["read", "bash", "edit", "write"] },
+		{ name: "empty-tools", tools: [] },
+		{ name: "untyped" },
+	];
+	assert.deepEqual(writeCapableAgents({ agent: "stage-auditor" }, agents), []);
+	assert.deepEqual(writeCapableAgents({ agent: "stage-collector" }, agents), ["stage-collector"]);
+	assert.deepEqual(writeCapableAgents({ agent: "stage-implementer" }, agents), ["stage-implementer"]);
+	assert.deepEqual(writeCapableAgents({ agent: "empty-tools" }, agents), ["empty-tools"]);
+	assert.deepEqual(writeCapableAgents({ agent: "untyped" }, agents), ["untyped"]);
+	assert.deepEqual(writeCapableAgents({ tasks: [{ agent: "stage-auditor" }, { agent: "stage-collector" }] }, agents), ["stage-collector"]);
+	assert.deepEqual(writeCapableAgents({ tasks: [{ agent: "stage-auditor" }, { agent: "stage-implementer" }] }, agents), ["stage-implementer"]);
+	assert.deepEqual(writeCapableAgents({ chain: [{ agent: "stage-collector" }, { agent: "untyped" }] }, agents), ["stage-collector", "untyped"]);
+	assert.deepEqual(writeCapableAgents({ chain: [{ agent: "stage-auditor" }] }, agents), []);
+	assert.deepEqual(writeCapableAgents({ agent: "unknown" }, agents), []);
 });
