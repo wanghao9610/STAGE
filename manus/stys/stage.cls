@@ -79,8 +79,8 @@
     right=1.80cm,
     columnsep=0.68cm,
     headheight=15pt,
-    headsep=15pt,
-    footskip=22pt
+    headsep=16pt,
+    footskip=24pt
   ]{geometry}
   \setlength{\parindent}{1em}
   \setlength{\parskip}{0pt}
@@ -104,11 +104,18 @@
 \RequirePackage{iftex}
 \RequirePackage[english]{babel}
 
-%% Prevent single-line widows/orphans without stretching heading gaps.
-\widowpenalty=10000
-\clubpenalty=10000
-\displaywidowpenalty=10000
-\raggedbottom
+%% Two-column aligns bottoms with soft widow/orphan penalties; onecolumn stays ragged.
+\if@twocolumn
+  \widowpenalty=300
+  \clubpenalty=300
+  \displaywidowpenalty=300
+  \flushbottom
+\else
+  \widowpenalty=10000
+  \clubpenalty=10000
+  \displaywidowpenalty=10000
+  \raggedbottom
+\fi
 
 %% ---------------------------------------------------------------------------
 %% All-serif typography: XCharter + XCharter math + Inconsolata monospace
@@ -156,8 +163,13 @@
 \RequirePackage{bm}
 \RequirePackage{microtype}
 
+\newdimen\sa@gridstep
+\newskip\sa@secbefore
 \if@twocolumn
-  \linespread{1.04}
+  \linespread{1.04}\normalsize
+  \sa@gridstep=\baselineskip
+  \sa@secbefore=\sa@gridstep plus 0.35\sa@gridstep minus 0.15\sa@gridstep
+  \geometry{heightrounded}
 \else
   \linespread{1.12}
 \fi
@@ -401,7 +413,11 @@
     {}
 \fi
 
-\titlespacing*{\section}{0pt}{2.3ex plus 0.4ex minus 0.2ex}{0.95ex plus 0.15ex}
+\if@twocolumn
+  \titlespacing*{\section}{0pt}{\sa@secbefore}{\sa@gridstep}
+\else
+  \titlespacing*{\section}{0pt}{2.3ex plus 0.4ex minus 0.2ex}{0.95ex plus 0.15ex}
+\fi
 \titlespacing*{\subsection}{0pt}{1.75ex plus 0.3ex minus 0.15ex}{0.65ex plus 0.12ex}
 \titlespacing*{\subsubsection}{0pt}{1.35ex plus 0.25ex minus 0.1ex}{0.45ex plus 0.1ex}
 
@@ -713,3 +729,4 @@
   \label{stage@appx}%
   \addcontentsline{toc}{section}{Appendix}%
 }
+
