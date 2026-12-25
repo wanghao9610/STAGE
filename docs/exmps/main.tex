@@ -1,21 +1,20 @@
 % !LW recipe = PdfLaTeX
-% Default layout is onecolumn (11pt, a4paper). Omitting [onecolumn] here lets
+% Default layout is onecolumn (11pt, a4paper, numbers). Omitting [onecolumn] lets
 % latexmk build the twocolumn variant cleanly via -usepretex without editing main.tex:
 %   bash execs/run.sh --main docs/exmps/main.tex --outdir wkdrs/builds/exmps_twocol \
 %     -usepretex='\PassOptionsToClass{twocolumn}{stys/stage}'
-% Common class option combinations:
+% Class options: onecolumn (default) | twocolumn, anon, toc, numbers (default) | authoryear | nobib
+% Common combinations:
 %   \documentclass[twocolumn]{stys/stage}
 %   \documentclass[onecolumn,anon]{stys/stage}
-%   \documentclass[twocolumn,anon]{stys/stage}
+%   \documentclass[twocolumn,authoryear]{stys/stage}
 \documentclass{stys/stage}
 \usepackage{stys/stage}
 
-% Top-align float-only columns (e.g., Appendix macro reference in twocolumn).
-\makeatletter\setlength{\@fptop}{0pt}\makeatother
-
-% Link and citation accent color: black (default) | blue | green
+% Link, citation, and callout accent: black (default) | blue | green | slate
 % \papercolor{blue}
 % \papercolor{green}
+\papercolor{slate}
 
 \title{Formatting Instructions and Author Guide for STAGE Manuscripts}
 \shorttitle{STAGE Manuscript Template Guide}
@@ -45,6 +44,7 @@
 
 \begin{document}
 \maketitle
+% \papertoc
 
 \input{secs/01_overview}
 \input{secs/02_prose-math}

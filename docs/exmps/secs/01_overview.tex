@@ -5,11 +5,11 @@ STAGE ships an editorial, all-serif preprint template split into three files und
 
 \begin{itemize}
 \item \headbf{The look (\path{stys/stage.cls}).}
-Sets geometry, XCharter serif and Inconsolata monospace fonts, the open title header, running rules, headings, captions, floats, and \texttt{natbib}/\texttt{cleveref} defaults.
+Sets geometry, XCharter serif and Inconsolata monospace fonts, the open title header, soft abstract band, running rules, headings, captions, floats, breakable callout boxes, and \texttt{natbib}/\texttt{cleveref} defaults.
 \item \headbf{The reference list (\path{stys/stage.bst}).}
-Adapts \texttt{plainnat.bst} to sort by author, number citations as \texttt{[1]}, and silence \texttt{doi}, \texttt{url}, \texttt{isbn}, and \texttt{issn} on published entries while retaining them in \path{bibs/reference.bib}.
+Adapts \texttt{plainnat.bst} to sort by author, support numbered \texttt{[1]} or author-year citations, and silence \texttt{doi}, \texttt{url}, \texttt{isbn}, and \texttt{issn} on published entries while retaining them in \path{bibs/reference.bib}.
 \item \headbf{The authoring layer (\path{stys/stage.sty}).}
-Loaded via \texttt{\textbackslash usepackage\{stys/stage\}}, supplies \texttt{\textbackslash todo}, \texttt{\textbackslash parahead}, \texttt{\textbackslash headbf}, \texttt{\textbackslash cmark}/\texttt{\textbackslash xmark}, \texttt{\textbackslash tablestyle}, column types, \texttt{Light*} tints, and cross-reference macros.
+Loaded via \texttt{\textbackslash usepackage\{stys/stage\}}, supplies \texttt{\textbackslash todo}, \texttt{\textbackslash parahead}, \texttt{\textbackslash headbf}, \texttt{\textbackslash cmark}/\texttt{\textbackslash xmark}, table helpers, independent-counter theorems, styled listings, cross-reference macros, and zero-dependency venue fallbacks.
 \end{itemize}
 
 \input{figs/01_template-layers}
@@ -19,24 +19,28 @@ Loaded via \texttt{\textbackslash usepackage\{stys/stage\}}, supplies \texttt{\t
 \subsection{Class Options and Accent Palette}
 \label{sec:options}
 
-The class exposes layout, anonymity, font, and paper options and forwards unrecognized options to \texttt{article}:
+The class exposes layout, citation, anonymity, contents, font, and paper options and forwards unrecognized options to \texttt{article}:
 
 \begin{itemize}
 \item \headbf{Columns (\texttt{onecolumn} or \texttt{twocolumn}).}
-Defaults to single-column (A4, 11\,pt, 2.45\,cm margins, \texttt{parskip}); \texttt{twocolumn} sets 10\,pt type, 1.80\,cm margins, a 0.68\,cm gutter, and 1\,em indentation.
+Defaults to single-column (A4, 11\,pt, 2.90\,cm margins, \texttt{parskip}); \texttt{twocolumn} sets 10\,pt type, 1.80\,cm margins, a 0.68\,cm gutter, ragged-bottom columns, and 1\,em indentation.
+\item \headbf{Citations (\texttt{numbers}, \texttt{authoryear}, \texttt{nobib}).}
+Defaults to numeric \texttt{natbib} (\texttt{numbers}); \texttt{authoryear} switches to parenthetical citations, and \texttt{nobib} (or \texttt{biblatex}) skips \texttt{natbib} for custom bibliographies.
 \item \headbf{Anonymity (\texttt{anon}).}
-Prints ``Anonymous Authors'' and suppresses affiliations, notes, links, logo, date, and footer.
+Prints ``Anonymous Authors'' and suppresses affiliations, notes, links, logo, date, footer, PDF author metadata, \texttt{acknowledgments}, and \texttt{contributions}.
+\item \headbf{Table of contents (\texttt{toc}).}
+Renders \texttt{\textbackslash papertoc} on a standalone bookish Contents page right after \texttt{\textbackslash maketitle} (full-width single-column even under \texttt{twocolumn}); omitting \texttt{toc} lets authors place a Page-1 teaser figure before calling \texttt{\textbackslash papertoc[compact|main|all]} (or unified \texttt{\textbackslash tableofcontents}), which degrades silently under venue classes.
 \item \headbf{Sizing (\texttt{10pt}--\texttt{12pt}, \texttt{a4paper} or \texttt{letterpaper}).}
 Overrides default paper (\texttt{a4paper}) and type size (11\,pt single-column, 10\,pt two-column).
 \end{itemize}
 
 Omitting \texttt{[onecolumn]} keeps the default active so \texttt{latexmk} can inject \texttt{twocolumn} via \texttt{-usepretex}.
-In the preamble, \texttt{\textbackslash papercolor\{blue\}} or \texttt{\textbackslash papercolor\{green\}} changes the link and citation accent from default charcoal \texttt{black}, leaving headings and prose editorial ink.
+In the preamble, \texttt{\textbackslash papercolor\{blue\}}, \texttt{\textbackslash papercolor\{green\}}, or \texttt{\textbackslash papercolor\{slate\}} changes the link, citation, and callout accent from default charcoal \texttt{black}, leaving headings and prose editorial ink.
 
 \subsection{Title Header and Metadata Commands}
 \label{sec:header}
 
-Front-matter macros live in the preamble and render once at \texttt{\textbackslash maketitle}: \texttt{\textbackslash title\{text\}} steps down one size past two lines, \texttt{\textbackslash shorttitle\{text\}} sets the pages~2+ header, and page~1 takes \texttt{\textbackslash paperlogo[h]\{file\}} (0.40\,cm default), \texttt{\textbackslash paperdate\{date\}}, and \texttt{\textbackslash paperfooter\{note\}}.
-Author blocks combine repeatable \texttt{\textbackslash author[1,\textbackslash ast]\{Name\}}, \texttt{\textbackslash affiliation[1]\{Org\}}, and \texttt{\textbackslash contribution[\textbackslash ast]\{Note\}}, joining affiliations via disappearing middot leaders.
-The links row accepts \texttt{\textbackslash code}, \texttt{\textbackslash project}, \texttt{\textbackslash dataset}, \texttt{\textbackslash model}, \texttt{\textbackslash demo}, \texttt{\textbackslash video}, \texttt{\textbackslash blog}, \texttt{\textbackslash paper}, \texttt{\textbackslash slides}, \texttt{\textbackslash metadata[lbl]\{val\}}, and \texttt{\textbackslash correspondence} (for inline \texttt{\textbackslash email}), visually stripping \texttt{http(s)://} while preserving targets.
-Since \texttt{\textbackslash abstract} is a preamble \emph{command}, \path{main.tex} loads \path{secs/00_abstract.tex} before \texttt{\textbackslash begin\{document\}} alongside optional \texttt{\textbackslash keywords}.
+Front-matter macros live in the preamble and render once at \texttt{\textbackslash maketitle}: \texttt{\textbackslash title} compacts past two lines, \texttt{\textbackslash shorttitle} sets the pages~2+ header, and page~1 accepts \texttt{\textbackslash paperlogo} (0.40\,cm default), \texttt{\textbackslash paperdate}, and \texttt{\textbackslash paperfooter}.
+Author blocks pair repeatable \texttt{\textbackslash author} with \texttt{\textbackslash affiliation} and \texttt{\textbackslash contribution} superscripts, joining affiliations via disappearing middot leaders.
+The links row supports \texttt{\textbackslash code}, \texttt{\textbackslash project}, \texttt{\textbackslash dataset}, \texttt{\textbackslash model}, \texttt{\textbackslash demo}, \texttt{\textbackslash video}, \texttt{\textbackslash blog}, \texttt{\textbackslash paper}, \texttt{\textbackslash slides}, \texttt{\textbackslash metadata}, and \texttt{\textbackslash correspondence} (for \texttt{\textbackslash email}), pairing monochrome icons with concise labels and visually stripping \texttt{http(s)://}.
+Because \texttt{\textbackslash abstract} is a preamble command, \path{main.tex} loads \path{secs/00_abstract.tex} before the document body alongside \texttt{\textbackslash keywords}, rendering both inside a borderless surface-tinted band.

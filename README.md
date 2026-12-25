@@ -159,7 +159,7 @@ Three rules the tree alone does not carry: `mates/` is read-only (`import.sh` an
 
 | Layer | File | Owns | In the venue's format |
 | --- | --- | --- | --- |
-| The look | `manus/stys/stage.cls` | page geometry, fonts, the title header, headings, captions, floats, the citation package | **replaced** by the venue's own class |
+| The look | `manus/stys/stage.cls` | page geometry, fonts, the title header, headings (bold `\section`/`\subsection`, bold-italic `\subsubsection`), captions, floats, the citation package | **replaced** by the venue's own class |
 | The reference list | `manus/stys/stage.bst` | how an entry is typeset: sorted by author, numbered `[3]`, and no DOI, URL, ISBN, or ISSN printed | **replaced** by the kit's own `.bst` |
 | The authoring layer | `manus/stys/stage.sty` | `\todo{...}` plus the macros the writing skills emit into `secs/` and `tabs/` | **carried over verbatim** — the line `\usepackage{stys/stage}` stays whatever the class becomes |
 
@@ -175,24 +175,27 @@ Keep that split when you extend the class or the package: anything a section or 
 
 `manus/` is never edited, the copy is regenerated from scratch every run, and the template is never fetched or written from memory: an official kit is the only source. Whatever the conversion cannot do for you lands as a `- [ ]` line in `tasks/<cycle>_venue.md`, naming the skill that fixes it — a tracked list rather than a note in a chat window. Re-run `convert` as often as you like while trimming to the page limit — it skips every freeze gate, so it works on a manuscript that still has `\todo` markers in it.
 
-**Class options** — `\documentclass{stys/stage}` (defaults to `onecolumn`): `onecolumn` | `twocolumn`, `anon`, default `a4paper`, `11pt` in `onecolumn` / `10pt` in `twocolumn`, plus anything `article` takes. Inside the preamble, `\papercolor{black|blue|green}` sets the accent color for links and citations only (default charcoal `black`).
+**Class options** — `\documentclass{stys/stage}` (defaults to `onecolumn`): `onecolumn` | `twocolumn`, `anon`, `toc`, `numbers` (default) | `authoryear` | `nobib` (`biblatex`), `compactbib`, default `a4paper`, `11pt` in `onecolumn` / `10pt` in `twocolumn`, plus anything `article` takes. Inside the preamble, `\papercolor{black|blue|green|slate}` sets the accent color for links and citations only (default charcoal `black`).
 
-**Title header** — collected in the preamble, typeset once by `\maketitle`:
+**Title header & document structure** — collected in the preamble, typeset once by `\maketitle` with a light-tinted abstract band and icon+label resource bar:
 
-| Command | Notes |
+| Command / Environment | Notes |
 | --- | --- |
 | `\title{...}` | an over-long title drops one font size automatically rather than pushing the header down the page |
 | `\shorttitle{...}` | running header on pages 2+ (falls back to `\title`) |
 | `\paperlogo[height]{file}` | optional page-1 top-left logo (default `0.40cm`; hidden under `anon`) |
 | `\paperdate{...}` | optional page-1 top-right date above the top rule (hidden under `anon`) |
-| `\paperfooter{...}` | optional page-1 bottom-left note (hidden under `anon`) |
+| `\paperfooter{...}` | optional page-1 bottom-left note with subtle hairline when set (hidden under `anon`) |
 | `\author[1,\ast]{Name}` | repeatable, in order; the optional argument keys the superscripts |
 | `\affiliation[1]{...}`, `\contribution[\ast]{...}` | repeatable |
 | `\abstract{...}` | a **command, not an environment** — so `secs/00_abstract.tex` is `\input` in the preamble, not in the body |
-| `\keywords{...}` | printed under the abstract |
-| `\code{}` `\project{}` `\dataset{}` `\model{}` `\demo{}` `\video{}` `\blog{}` `\paper{}` `\slides{}` `\correspondence{}` | the links row; `\metadata[label]{value}` adds an arbitrary one |
+| `\keywords{...}` | printed under the abstract inside the abstract band |
+| `\code{}` `\project{}` `\dataset{}` `\model{}` `\demo{}` `\video{}` `\blog{}` `\paper{}` `\slides{}` `\correspondence{}` | icon+label links row; `\metadata[label]{value}` adds an arbitrary one |
+| `\papertoc[compact\|main\|all]`, `\tableofcontents` | dedicated standalone bookish Contents page (full-width single-column even under `twocolumn`, starting §1 cleanly on the next page; bold sections, dotted-leader subsections, and ink-colored links; auto-emitted after `\maketitle` with class option `toc` — omit `toc` and call `\papertoc` after a Page-1 teaser figure if desired; default/`compact` = main + References + top-level Appendix, `main` = main + References, `all` = full report; `\tableofcontents` aliases `\papertoc`; silent no-op under `stage.sty` venue swaps) |
+| `\beginappendix`, `\appendixtoc` | full-width appendix divider (spanning both columns in `twocolumn`) and matching borderless inline `etoc` appendix Contents (bold sections, dotted-leader subsections, ink-colored links; silent no-op under `stage.sty`) |
+| `acknowledgments`, `contributions` | editorial unnumbered sections that silently hide in PDF output under `anon` (and are gated by `lint.sh` when `ANON=true`) |
 
-**Authoring macros** from `stage.sty`, available under any class: `\todo{...}` (the unsourced-value marker `lint.sh` counts), `\parahead{...}` and `\headbf{...}`, `\cmark` / `\xmark`, `\tablestyle{sep}{stretch}`, the fixed-width columns `x{}` `y{}` `z{}` `P{}` and the `tabularx` column `Y`, the `Light*` row-highlight colors, and `\figref` `\tabref` `\eqnref` `\algref` so one spelling per float type holds across the manuscript.
+**Authoring macros** from `stage.sty` (zero `tcolorbox`/TikZ dependencies, guarded for safe venue swaps under any class): `\todo{...}` (the unsourced-value marker `lint.sh` counts), `\parahead{...}` and `\headbf{...}`, `\cmark` / `\xmark`, `\tablestyle{sep}{stretch}`, Banded table helpers `\bandedtable` / `\topstrut` / `\botstrut`, the fixed-width columns `x{}` `y{}` `z{}` `P{}` and the `tabularx` column `Y`, the `Light*` row-highlight colors, `\figref` `\tabref` `\eqnref` `\algref` (delegating to `cleveref` when active), independent-counter guarded theorem environments (`theorem`, `lemma`, `proposition`, `corollary`, `definition`, `assumption`, `remark`), styled `lstlisting` code blocks, and lightweight `takeaway` / `promptbox` environments (upgraded with breakable `tcolorbox` under `stage.cls`, degrading cleanly to pure LaTeX under venue classes).
 
 **Anonymity has two halves, and you want both.** The `anon` class option is the PDF half: the header prints "Anonymous Authors" and drops affiliations, contribution notes, the links row, and the page-1 logo, date, and footer note. `ANON=true` in `.env` is the source half: `lint.sh` then fails on identity in the text LaTeX typesets anywhere under `manus/` and on a `\documentclass` line without `anon`, and warns on each `github.com/` link; comments are not scanned, yet they ship with a source upload, so a real name left in one is yours to delete. The stock `main.tex` keeps its placeholders anonymous, so a fresh repo passes the source half as soon as `anon` is on its `\documentclass` line.
 
@@ -208,7 +211,7 @@ bash execs/run.sh --main docs/exmps/main.tex --outdir wkdrs/builds/exmps_twocol 
 
 ## Requirements
 
-- **LaTeX**: a reasonably complete TeX Live (2022+) with `latexmk` (`stage.cls` uses `fancyhdr`, `titlesec`, `cleveref`, `natbib`, `nicematrix`, `siunitx`, and `XCharter`/`newtx`; `XCharter`, `zi4`, and `fontawesome5` are optional and fall back gracefully when absent).
+- **LaTeX**: a reasonably complete TeX Live (2022+) with `latexmk` (`stage.cls` uses `fancyhdr`, `titlesec`, `cleveref`, `natbib`, and `XCharter`/`newtx`; `XCharter`, `zi4`, `fontawesome5`, `nicematrix`, `siunitx`, `tcolorbox`, `listings`, and `etoc` are optional and fall back gracefully when absent).
 - **Shell & deterministic auditors**: Bash 3.2+, POSIX `awk`, `git` 2.25+, `tar`, and system core Perl 5 (zero Python, zero CPAN modules, zero `jq`).
 - **Optional tools**: `latexindent` (for `execs/scpts/fmt.sh`), Chrome/Chromium (for `fig_render.pl` HTML/SVG vector PDF, contact sheets, and 4-up page-rhythm grids), Poppler `pdfinfo`/`pdffonts`/`pdftotext`/`pdftoppm` (for `fig_check.pl`, `fig_render.pl`, poster, and preflight PDF checks), `zstd` (for DSH session-log provenance resolution), and `pnpm` (only when installing the DSH router bundle).
 

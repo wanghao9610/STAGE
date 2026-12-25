@@ -1,10 +1,12 @@
+\appendixtoc
+
 \section{Appendix Conventions}
 \label{app:conventions}
 
 Appendix sections use keys \texttt{10}--\texttt{19} (\path{secs/10_appendix.tex}) and pass that \texttt{1x} prefix to their floats (\path{tabs/10_macro-reference.tex}).
 Unlike shaded main-body tables, appendix tables use STAGE's Open style: pure \texttt{booktabs} with \texttt{@\{\}} flush edges, no \texttt{\textbackslash rowcolor}, and \texttt{\textbackslash cmidrule} dividers (\tabref{tab:macro-reference}).
 
-Calling \texttt{\textbackslash beginappendix} inserts a page break, switches to alphabetic numbering, prints the Appendix divider, and writes \texttt{stage@appx} into \path{main.aux}.
+Calling \texttt{\textbackslash beginappendix} inserts a page break, switches to alphabetic numbering, prints a spanning Appendix divider, and writes \texttt{stage@appx} into \path{main.aux}; invoking \texttt{\textbackslash appendixtoc} right below inserts a scoped local table of contents via \texttt{etoc} (degrading silently when absent or swapped).
 Preprints place \texttt{\textbackslash beginappendix} after the reference list, while \texttt{/stage-subm-packer} follows each venue kit's ordering (after references, before them, or separate) and \path{lint.sh} reads \texttt{stage@bodyend}, \texttt{stage@refs}, and \texttt{stage@appx} against \texttt{page\_limit\_main}.
 
 \subsection{Build and Lint Recipes}
@@ -18,6 +20,20 @@ Run \texttt{bash}~\path{execs/scpts/fmt.sh} \texttt{-{}-check} for sentence-per-
 \end{itemize}
 
 \input{tabs/10_macro-reference}
+
+\subsection{Structured Prompt Example}
+\label{app:promptbox}
+
+The \texttt{promptbox} environment typesets soft-wrapped monospace prompts with inline formatting such as \texttt{\textbackslash textbf} and math, degrades cleanly under venue classes, and is skipped by prose-style lint checks:
+
+\begin{promptbox}[System Prompt --- Claim Verification]
+\textbf{Role:}
+Audit each empirical claim in the manuscript against read-only files under \textbf{mates/}.
+
+\textbf{Rules:} Confirm every reported value matches its provenance comment (\textbf{\% src: mates/eval.md\#main}) within rounding tolerance $\epsilon = 10^{-3}$; mark any unsourced metric with a \textbf{\textbackslash todo} gate.
+
+\textbf{Output:} Return a compact markdown table with columns Claim, Source, and Status.
+\end{promptbox}
 
 \subsection{Venue Conversion Checklist}
 \label{app:conversion}

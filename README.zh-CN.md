@@ -159,7 +159,7 @@ STAGE/
 
 | 分层 | 文件 | 负责 | 在 venue 版式里 |
 | --- | --- | --- | --- |
-| 版式层 | `manus/stys/stage.cls` | 页面尺寸、字体、标题区、标题层级、图表标题、浮动体、引用宏包 | 被 venue 自己的 class **替换** |
+| 版式层 | `manus/stys/stage.cls` | 页面尺寸、字体、标题区、标题层级（粗体 `\section`/`\subsection`、粗斜体 `\subsubsection`）、图表标题、浮动体、引用宏包 | 被 venue 自己的 class **替换** |
 | 参考文献层 | `manus/stys/stage.bst` | 条目怎么排：按作者排序、`[3]` 式编号，且不打印 DOI、URL、ISBN、ISSN | 被模板包自带的 `.bst` **替换** |
 | 写作层 | `manus/stys/stage.sty` | `\todo{...}`，以及写作 skill 会写进 `secs/`、`tabs/` 的那些宏 | **逐字带过去**——不论 class 换成什么，`\usepackage{stys/stage}` 这一行都留着 |
 
@@ -175,24 +175,27 @@ STAGE/
 
 `manus/` 永不被编辑，副本每次运行都从头重新生成，模板也绝不去抓、绝不凭记忆写：官方模板包是唯一来源。转换替你做不了的事，会落成 `tasks/<cycle>_venue.md` 里的一行 `- [ ]`，点名由哪个 skill 来修——是一份被跟踪的清单，而不是聊天窗口里的一句话。压页数期间想跑多少次 `convert` 就跑多少次——它跳过所有冻结关口，所以在手稿里还有 `\todo` 时照样能用。
 
-**class 选项**——默认 `\documentclass{stys/stage}`（默认为 `onecolumn`）：支持 `onecolumn` | `twocolumn`、`anon`，默认 `a4paper`、`11pt`（单栏）/ `10pt`（双栏），以及 `article` 支持的其他选项。导言区中，`\papercolor{black|blue|green}` 仅控制链接与引用的点缀色（默认炭灰 `black`）。
+**class 选项**——默认 `\documentclass{stys/stage}`（默认为 `onecolumn`）：支持 `onecolumn` | `twocolumn`、`anon`、`toc`、`numbers`（默认）| `authoryear` | `nobib`（`biblatex`）、`compactbib`，默认 `a4paper`、`11pt`（单栏）/ `10pt`（双栏），以及 `article` 支持的其他选项。导言区中，`\papercolor{black|blue|green|slate}` 仅控制链接与引用的点缀色（默认炭灰 `black`）。
 
-**标题区**——在导言区收集，由 `\maketitle` 一次排版：
+**标题区与文档结构**——在导言区收集，由 `\maketitle` 一次排版，配以浅灰微衬摘要区与「图标 + 标签」资源条：
 
-| 命令 | 说明 |
+| 命令 / 环境 | 说明 |
 | --- | --- |
 | `\title{...}` | 过长的标题会自动降一号字，而不是把整个标题区往下挤 |
 | `\shorttitle{...}` | 第 2 页起的页眉短标题（缺省时回退到 `\title`） |
 | `\paperlogo[height]{file}` | 可选的第 1 页左上角 Logo（默认高度 `0.40cm`，`anon` 模式下隐藏） |
 | `\paperdate{...}` | 可选的第 1 页右上角日期，位于顶线之上（`anon` 模式下隐藏） |
-| `\paperfooter{...}` | 可选的第 1 页左下角标注（`anon` 模式下隐藏） |
+| `\paperfooter{...}` | 可选的第 1 页左下角标注，非空时配极细底线（`anon` 模式下隐藏） |
 | `\author[1,\ast]{Name}` | 可重复，按顺序；可选参数对应上标 |
 | `\affiliation[1]{...}`、`\contribution[\ast]{...}` | 可重复 |
 | `\abstract{...}` | 是**命令而非环境**——所以 `secs/00_abstract.tex` 在导言区 `\input`，不在正文里 |
-| `\keywords{...}` | 排在摘要下方 |
-| `\code{}` `\project{}` `\dataset{}` `\model{}` `\demo{}` `\video{}` `\blog{}` `\paper{}` `\slides{}` `\correspondence{}` | 链接行；`\metadata[label]{value}` 可自定义任意一条 |
+| `\keywords{...}` | 排在摘要下方、微衬摘要区内 |
+| `\code{}` `\project{}` `\dataset{}` `\model{}` `\demo{}` `\video{}` `\blog{}` `\paper{}` `\slides{}` `\correspondence{}` | 图标 + 标签链接行；`\metadata[label]{value}` 可自定义任意一条 |
+| `\papertoc[compact\|main\|all]`、`\tableofcontents` | 独立成页的书卷风目录页（即便在 `twocolumn` 下也以通栏单栏排版，第 1 节从下一页干净起排；粗体一级节标题、点线引导二级小节与纯墨色链接；启用 class 选项 `toc` 时在 `\maketitle` 后自动排版——若需在第 1 页放首图，只需省略 `toc` 并在首图后调用 `\papertoc`；默认/`compact` = 正文 + 参考文献 + 顶层附录，`main` = 正文 + 参考文献，`all` = 完整报告目录；`\tableofcontents` 统一映射至 `\papertoc`；在 `stage.sty` 顶会转换下静默无操作） |
+| `\beginappendix`、`\appendixtoc` | 附录通栏分隔标题（双栏模式下自动跨栏）与风格统一的无框线行内 `etoc` 附录目录（粗体节标题、点线引导小节、纯墨色链接；在 `stage.sty` 下静默无操作） |
+| `acknowledgments`、`contributions` | 编辑风无编号小节，`anon` 模式下在 PDF 中静默隐藏（同时在 `ANON=true` 时受 `lint.sh` 源码门禁拦截） |
 
-**写作宏**来自 `stage.sty`，在任何 class 下都可用：`\todo{...}`（`lint.sh` 统计的未溯源标记）、`\parahead{...}` 与 `\headbf{...}`、`\cmark` / `\xmark`、`\tablestyle{sep}{stretch}`、定宽列 `x{}` `y{}` `z{}` `P{}` 与 `tabularx` 的 `Y` 列、`Light*` 行底色，以及 `\figref` `\tabref` `\eqnref` `\algref`——让每类浮动体在全文只有一种写法。
+**写作宏**来自 `stage.sty`（零 `tcolorbox` / 零 TikZ 依赖，全守卫以保证切入任何顶会 class 零冲突）：`\todo{...}`（`lint.sh` 统计的未溯源标记）、`\parahead{...}` 与 `\headbf{...}`、`\cmark` / `\xmark`、`\tablestyle{sep}{stretch}`、Banded 表格辅助宏 `\bandedtable` / `\topstrut` / `\botstrut`、定宽列 `x{}` `y{}` `z{}` `P{}` 与 `tabularx` 的 `Y` 列、`Light*` 行底色、`\figref` `\tabref` `\eqnref` `\algref`（启用 `cleveref` 时自动委托保持整段可点击）、独立计数器防冲突定理族（`theorem`、`lemma`、`proposition`、`corollary`、`definition`、`assumption`、`remark`）、美化原生 `lstlisting` 代码块，以及轻量 `takeaway` / `promptbox` 环境（在 `stage.cls` 下由守卫式跨页 `tcolorbox` 视觉增强，切入顶会模板时自动降级为纯 LaTeX 排版）。
 
 **匿名有两半，两半都要。** class 的 `anon` 选项负责 PDF 那一半：标题区只印 "Anonymous Authors"，并隐去单位、贡献说明、链接行以及第 1 页的 Logo、日期与页脚标注。`.env` 里的 `ANON=true` 负责源文件那一半：`lint.sh` 会对 `manus/` 下排版出来的身份信息、以及不带 `anon` 的 `\documentclass` 行报错，并对每个 `github.com/` 链接给出警告；注释不在扫描之列，但上传源码时注释会一起交上去，注释里的真实姓名要你自己删掉。仓库自带的 `main.tex` 连占位符都是匿名的，所以新仓库只要在 `\documentclass` 行加上 `anon`，就能通过源文件这一半。
 
@@ -208,7 +211,7 @@ bash execs/run.sh --main docs/exmps/main.tex --outdir wkdrs/builds/exmps_twocol 
 
 ## 环境要求
 
-- **LaTeX**：较完整的 TeX Live（2022+）与 `latexmk`（`stage.cls` 使用 `fancyhdr`、`titlesec`、`cleveref`、`natbib`、`nicematrix`、`siunitx` 与 `XCharter`/`newtx`；`XCharter`、`zi4` 与 `fontawesome5` 均为可选，缺失时自动优雅降级）。
+- **LaTeX**：较完整的 TeX Live（2022+）与 `latexmk`（`stage.cls` 使用 `fancyhdr`、`titlesec`、`cleveref`、`natbib` 与 `XCharter`/`newtx`；`XCharter`、`zi4`、`fontawesome5`、`nicematrix`、`siunitx`、`tcolorbox`、`listings` 与 `etoc` 均为可选，缺失时自动优雅降级）。
 - **Shell 与确定性审计脚本**：Bash 3.2+、POSIX `awk`、`git` 2.25+、`tar` 与系统核心 Perl 5（零 Python、零 CPAN 模块、零 `jq`）。
 - **可选工具**：`latexindent`（供 `execs/scpts/fmt.sh` 使用）、Chrome/Chromium（供 `fig_render.pl` 渲染 HTML/SVG 矢量 PDF、拼图联系表与 4 拼页总览图）、Poppler `pdfinfo`/`pdffonts`/`pdftotext`/`pdftoppm`（供 `fig_check.pl`、`fig_render.pl`、海报与投稿预检 PDF 检查使用）、`zstd`（供 DSH 解析会话日志中的模型 ID）、`pnpm`（仅安装 DSH 路由命令包时需要）。
 

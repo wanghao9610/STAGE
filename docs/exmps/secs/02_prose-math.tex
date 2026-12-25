@@ -1,12 +1,12 @@
 \section{Prose Hierarchy, Mathematics, and Algorithms}
 \label{sec:prose-math}
 
-Clear sectioning, lists, display equations, and self-locating algorithm references keep manuscripts legible in both layouts.
+Clear sectioning, lists, equations, theorems, and line-referenced algorithms keep manuscripts legible in both layouts.
 
 \subsection{Headings, Lists, and Footnotes}
 \label{sec:headings-lists}
 
-Numbered headings span \texttt{\textbackslash section}, \texttt{\textbackslash subsection}, and \texttt{\textbackslash subsubsection} in bold serif ink; deeper divisions use run-in headings.
+Numbered headings span \texttt{\textbackslash section}, \texttt{\textbackslash subsection}, and bold-italic \texttt{\textbackslash subsubsection} in serif ink; deeper divisions use run-in headings.
 
 \subsubsection{Run-In Headings and Inline Emphasis}
 \label{sec:runin}
@@ -22,18 +22,18 @@ Ordered lists via \texttt{enumitem} keep sequential checks compact:
 \item Reference every numbered figure, table, equation, and algorithm explicitly in prose.
 \end{enumerate}
 
-\subsection{Numbered Equations and Cross-References}
+\subsection{Equations, Theorems, and Callouts}
 \label{sec:equations}
 
 \path{stage.cls} pairs \texttt{amsmath}, \texttt{mathtools}, and \texttt{bm} with XCharter math (\texttt{newtxmath}).
-Given $N$ examples $\{(\bm{x}_i, y_i)\}_{i=1}^{N}$, parameters $\bm{\theta} \in \mathbb{R}^{d}$, and decay $\lambda > 0$, the regularized objective is
+Given $N$ examples $\{(\bm{x}_i, y_i)\}_{i=1}^{N}$, parameters $\bm{\theta} \in \mathbb{R}^{d}$, and $\lambda > 0$, the objective is
 \begin{equation}
 \label{eq:objective}
 \mathcal{L}(\bm{\theta})
   = \frac{1}{N} \sum_{i=1}^{N} \ell\!\left(f_{\bm{\theta}}(\bm{x}_i), y_i\right)
   + \frac{\lambda}{2} \lVert \bm{\theta} \rVert_2^2.
 \end{equation}
-Optimizing \eqnref{eq:objective} with decoupled weight decay, step size $\eta_t > 0$, and clipped gradient $\bm{g}^{(t)}$ yields the compact update
+Optimizing \eqnref{eq:objective} with decoupled weight decay, step $\eta_t > 0$, and clipped $\bm{g}^{(t)}$ yields
 \begin{equation}
 \label{eq:update}
 \bm{\theta}^{(t+1)}
@@ -41,10 +41,30 @@ Optimizing \eqnref{eq:objective} with decoupled weight decay, step size $\eta_t 
   - \eta_t \bm{g}^{(t)}.
 \end{equation}
 
-\subsection{Algorithms and Cross-Reference Conventions}
+\path{stage.sty} provides guarded \texttt{amsthm} blocks (\texttt{theorem}, \texttt{lemma}, \texttt{proposition}, \texttt{corollary}, \texttt{definition}, \texttt{assumption}, \texttt{remark}) on independent counters for TeX Live~2025 \texttt{cleveref} safety.
+
+\begin{theorem}[Bounded step magnitude]
+\label{thm:bounded-step}
+If the clipped gradient satisfies $\lVert \bm{g}^{(t)} \rVert_2 \le \tau$ and $0 < \eta_t \lambda < 1$, then the iterates of \eqnref{eq:update} obey
+\begin{equation*}
+\lVert \bm{\theta}^{(t+1)} \rVert_2
+  \le (1 - \eta_t \lambda)\lVert \bm{\theta}^{(t)} \rVert_2 + \eta_t \tau.
+\end{equation*}
+\end{theorem}
+
+\begin{remark}
+\label{rem:independent-counters}
+Because each theorem-like environment owns its own counter, \cref{thm:bounded-step,rem:independent-counters} stay accurate across venue classes and TeX Live updates.
+\end{remark}
+
+\begin{takeaway}[Portable callout boxes]
+Under \texttt{stage.cls}, \texttt{takeaway} renders as a breakable accent-bordered band; under a venue class, \texttt{stage.sty} degrades it to a pure-LaTeX ruled block with zero \texttt{tcolorbox} or TikZ dependencies.
+\end{takeaway}
+
+\subsection{Algorithms, Code Listings, and References}
 \label{sec:algorithms}
 
-Pseudocode uses \texttt{algorithm} and \texttt{algpseudocode}, where \texttt{\textbackslash Require} and \texttt{\textbackslash Ensure} render \textbf{Input:} and \textbf{Output:}, and \path{stage.cls} formats line references as \texttt{<alg>.\@<line>}.
+Pseudocode uses \texttt{algorithm} and \texttt{algpseudocode}, where \texttt{\textbackslash Require} and \texttt{\textbackslash Ensure} render \textbf{Input:} and \textbf{Output:} inside editorial gray rules, and \path{stage.cls} formats line references as \texttt{<alg>.\@<line>}.
 
 %\begin{noindent}
 \begin{algorithm}[t]
@@ -68,4 +88,14 @@ Pseudocode uses \texttt{algorithm} and \texttt{algpseudocode}, where \texttt{\te
 %\end{noindent}
 
 \texttt{\textbackslash algref} supports one- and two-argument calls: \algref{alg:opt} cites the routine, while passing a line label targets a single step, such as clipping at \algref{alg:opt}{ln:clip} before the update at \algref{alg:opt}{ln:step} (with a portable fallback in \path{stage.sty}).
-Similarly, \texttt{\textbackslash figref}, \texttt{\textbackslash tabref}, \texttt{\textbackslash eqnref}, and \texttt{\textbackslash autoref} (as in \autoref{sec:headings-lists}) enforce capitalized nouns, while \texttt{cleveref} (\texttt{capitalise,noabbrev,nameinlink}) handles groups such as \cref{sec:overview,sec:prose-math} and \Cref{eq:objective,eq:update}.
+Similarly, \texttt{\textbackslash figref}, \texttt{\textbackslash tabref}, \texttt{\textbackslash eqnref}, and \texttt{\textbackslash autoref} (as in \autoref{sec:headings-lists}) enforce capitalized nouns, while \texttt{cleveref} (\texttt{capitalise}, \texttt{noabbrev}, \texttt{nameinlink}) handles groups such as \cref{sec:overview,sec:prose-math} and \Cref{eq:objective,eq:update}.
+
+Short code excerpts use standard \texttt{lstlisting}, styled by \path{stage.sty} with soft surface tinting and automatic wrapping without \texttt{-shell-escape}:
+\begin{lstlisting}[language=Python]
+def decay_step(theta, grad, lr, wd, tau):
+    # Clip gradient norm before update
+    norm = l2_norm(grad)
+    if norm > tau:
+        grad = (tau / norm) * grad
+    return (1.0 - lr * wd) * theta - lr * grad
+\end{lstlisting}
