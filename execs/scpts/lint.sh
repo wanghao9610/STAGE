@@ -289,7 +289,7 @@ PROSE_AWK='
         sub(/^[[:space:]]+/, "", trimmed)
         sub(/[[:space:]]+$/, "", trimmed)
 
-        if (!table_file && match(trimmed, /^\\begin[[:space:]]*\{[[:space:]]*(verbatim\*?|Verbatim|BVerbatim|LVerbatim|SaveVerbatim|lstlisting|minted|alltt|quote|quotation|equation\*?|align\*?|gather\*?|multline\*?|flalign\*?|eqnarray\*?|tabular\*?|tabularx|longtable|array)[[:space:]]*\}/)) {
+        if (!table_file && match(trimmed, /^\\begin[[:space:]]*\{[[:space:]]*(verbatim\*?|Verbatim|BVerbatim|LVerbatim|SaveVerbatim|lstlisting|minted|alltt|promptbox|quote|quotation|equation\*?|align\*?|gather\*?|multline\*?|flalign\*?|eqnarray\*?|tabular\*?|tabularx|longtable|array)[[:space:]]*\}/)) {
             flush_paragraph()
             env = substr(trimmed, RSTART, RLENGTH)
             sub(/^\\begin[[:space:]]*\{[[:space:]]*/, "", env)
@@ -297,7 +297,7 @@ PROSE_AWK='
             if (index(trimmed, "\\end{" env "}") == 0) skip_env = env
             next
         }
-        if (table_file && !caption_active && match(trimmed, /^\\begin[[:space:]]*\{[[:space:]]*(verbatim\*?|Verbatim|BVerbatim|LVerbatim|SaveVerbatim|lstlisting|minted|alltt)[[:space:]]*\}/)) {
+        if (table_file && !caption_active && match(trimmed, /^\\begin[[:space:]]*\{[[:space:]]*(verbatim\*?|Verbatim|BVerbatim|LVerbatim|SaveVerbatim|lstlisting|minted|alltt|promptbox)[[:space:]]*\}/)) {
             env = substr(trimmed, RSTART, RLENGTH)
             sub(/^\\begin[[:space:]]*\{[[:space:]]*/, "", env)
             sub(/[[:space:]]*\}$/, "", env)
@@ -1098,7 +1098,7 @@ if [[ "${ANON}" == "true" ]]; then
                 }
                 if (has_non_anon_addr(code)) print "H " loc $0
                 else if (masked ~ /\\thanks[[:space:]]*\{/) print "H " loc $0
-                else if (low ~ /\\((sub)*section|paragraph|parahead)\*?[[:space:]]*\{[^}]*acknowledg/ || low ~ /\\begin\{ack/ || low ~ /\\acks/) print "H " loc $0
+                else if (low ~ /\\((sub)*section|paragraph|parahead)\*?[[:space:]]*\{[^}]*(acknowledg|authors?\047?[[:space:]]+contribution)/ || low ~ /\\section\*[[:space:]]*\{[[:space:]]*contributions\.?[[:space:]]*\}/ || low ~ /\\begin[[:space:]]*\{[[:space:]]*(ack|contributions[[:space:]]*\})/ || low ~ /\\acks/) print "H " loc $0
                 if (code ~ /github\.com\/[A-Za-z0-9_.-]+/) print "W " loc $0
             }
             END { flush_unclosed() }' "${MANU_TEX[@]}" 2>/dev/null | LC_ALL=C sort -u || true)"

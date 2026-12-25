@@ -113,12 +113,18 @@ Copy in, byte-for-byte and unedited:
   preprint/arXiv pack without conversion, copy `manus/stys/stage.bst` to `<copy>/stage.bst` at
   root alongside `stys/` for the same reason.
 - `manus/stys/stage.sty` → the copy's `stys/stage.sty` — **the authoring layer ships
-  verbatim.** It is a self-contained package, loads its content-level packages
-  without options (so a second load under a class that already has them is a
-  no-op), and carries `\todo`, `\parahead`, `\cmark`, `\tablestyle`, the `x`/`y`/`z`/
-  `P`/`Y` column types, the `Light*` row colors, `\figref`/`\tabref`/`\eqnref`, the one- and
-  two-argument `\algref`, the `accentcolor` fallback, and `\graphicspath{{figs/srcs/}}`. This is
-  the layer that was designed to survive the swap; do not re-implement any of it in `compat.sty`.
+  verbatim.** It is a self-contained, zero-`tcolorbox`, zero-TikZ package that guards its
+  content-level packages and definitions against venue-class conflicts (`beamer`, `IEEEtran`,
+  `revtex4-2`, `revtex4-1`, `acmart`, `llncs`) and carries `\todo`, `\parahead`, `\cmark`,
+  `\tablestyle`, Banded table helpers (`\bandedtable`, `\topstrut`, `\botstrut`), the `x`/`y`/`z`/
+  `P`/`Y` column types, the `Light*` row colors, `\figref`/`\tabref`/`\eqnref` (delegating to
+  `\cref` when loaded), the one- and two-argument `\algref`, guarded independent-counter theorem
+  environments (`theorem`..`remark`), styled standard `lstlisting`, pure-LaTeX fallbacks for
+  `takeaway`/`promptbox`/`acknowledgments`/`contributions`, silent `\papertoc` and `\appendixtoc` no-ops, the
+  `accentcolor` fallback, and `\graphicspath{{figs/srcs/}}`. Under `stage.cls`, `takeaway` and
+  `promptbox` upgrade visually via guarded breakable `tcolorbox`; after a venue swap, `stage.sty`'s
+  pure-LaTeX definitions take over cleanly without requiring `tcolorbox`. This is the layer
+  designed to survive the swap; do not re-implement any of it in `compat.sty`.
 - `manus/secs/`, `manus/tabs/` → unedited
 - `manus/figs/*.tex` → the copy's `figs/`, unedited, and from `manus/figs/srcs/`
   only each graphic reported by `preflight.pl convert-scan` (referenced by `\includegraphics` in
@@ -151,7 +157,9 @@ none of them. `compat.sty` closes exactly that gap:
 | Provided by `stage.cls`, absent from `stage.sty` | Reaches body files as |
 |---|---|
 | `algorithm`, `algpseudocode`, plus `\renewcommand{\algorithmicrequire}{\textbf{Input:}}` and `\renewcommand{\algorithmicensure}{\textbf{Output:}}` | `\begin{algorithm}`, `\State`, `\Require`, `\Ensure` |
+| `amsthm` *(also guarded in `stage.sty`; check for venue class conflicts such as `llncs`/`acmart`)* | `\begin{theorem}`, `\begin{lemma}`, `\begin{proposition}`, `\begin{corollary}`, `\begin{definition}`, `\begin{remark}`, `\begin{assumption}`, `\begin{proof}` |
 | `mathtools`, `bm` | `\coloneqq`, `\bm{}`, `\DeclarePairedDelimiter` |
+| `listings` *(also guarded in `stage.sty`; check when a venue suppresses or customizes listings)* | `\begin{lstlisting}`, `\lstinline` |
 | `siunitx` | `\SI{}`, `\num{}` |
 | `nicematrix` | `NiceTabular` |
 | `enumitem` | `\begin{itemize}[leftmargin=*]` |
@@ -163,14 +171,14 @@ none of them. `compat.sty` closes exactly that gap:
 | `textcomp` | `\textdegree`, `\textcelsius`, `\textmu` |
 | `setspace` | `\setstretch`, `\onehalfspacing`, `\doublespacing` |
 | `etoolbox` | `\ifdefempty`, `\gappto`, `\ifblank`, `\AtBeginEnvironment` |
-| `tcolorbox`, `hyphenat` *(legacy pre-editorial `stage.cls`)* | `\begin{tcolorbox}`, `\nohyphens`, `\hyp` (still scanned for older repos updated via `execs/update.sh`) |
+| `tcolorbox`, `hyphenat` *(legacy explicit `tcolorbox` usage; `stage.sty`'s `takeaway`/`promptbox` need no `tcolorbox`)* | `\begin{tcolorbox}`, `\nohyphens`, `\hyp` (still scanned for older repos updated via `execs/update.sh`) |
 
-**Do NOT redefine `\theALG@line` in `compat.sty` alongside `stage.sty`'s `\algref`.** `stage.sty`
+**Do NOT redefine `\p@ALG@line` or `\theALG@line` in `compat.sty` alongside `stage.sty`'s `\algref`.** `stage.sty`
 already ships both one-argument `\algref{alg:x}` and two-argument `\algref{alg:x}{ln:y}` (which
-expands to `Algorithm~\ref{alg:x}.\ref{ln:y}`). Redefining `\theALG@line` to include
+expands to `Algorithm~\ref{alg:x}.\ref{ln:y}`). Prefixing `\p@ALG@line` or `\theALG@line` with
 `\thealgorithm.` — as `stage.cls` does for its own `\algref` — causes double numbering
-(`Algorithm 2.2.3`) under `stage.sty`. Leave `algpseudocode`'s default `\theALG@line` intact and
-let `stage.sty`'s built-in `\algref` handle both forms cleanly.
+(`Algorithm 2.2.3`) under `stage.sty`. Leave `algpseudocode`'s default `\p@ALG@line` and
+`\theALG@line` intact and let `stage.sty`'s built-in `\algref` handle both forms cleanly.
 
 **Add only what the copied body files actually use.** Start from `preflight.pl convert-scan`'s
 needed-package list (plus checking `textcomp`, `setspace`, `etoolbox` if used) and
@@ -263,9 +271,13 @@ venue class each one is either re-expressed through a native equivalent or dropp
 | `\code` `\project` `\dataset` `\model` `\demo` `\video` `\blog` `\paper` `\slides` | Links row | a links line in the venue's own idiom, or dropped; redacted under anonymity |
 | `\correspondence{...}`, `\email{...}` | Links row | the venue's corresponding-author note; dropped under anonymity |
 | `\paperdate{...}` | Page-1 top-right date | dropped — venue classes date the proceedings themselves |
-| `\papercolor{...}` *(legacy: `\paperstyle{...}`, `\papertheme{...}`)* | Link/citation accent (or legacy panel style/theme) | **dropped.** Drives `stage.cls`'s accent/panel look and has no venue equivalent |
+| `\papercolor{...}` *(options: `black`, `blue`, `green`, `slate`; legacy: `\paperstyle{...}`, `\papertheme{...}`)* | Link/citation accent (or legacy panel style/theme) | **dropped.** Drives `stage.cls`'s accent/panel look and has no venue equivalent |
 | `\beginappendix` | Appendix divider | the venue's appendix mechanism (usually `\appendix`), with `\label{stage@appx}` |
+| `\papertoc` *(optional `[compact\|main\|all]`; also unified via `\tableofcontents`)* | Dedicated standalone Contents page (`etoc`, full-width single-column even under `twocolumn`, advancing §1 to the next page) | **dropped** — `stage.sty` provides a silent no-op fallback (`\providecommand{\papertoc}[1][]{}`) so calls in `main.tex` or `secs/` compile untouched under venue classes without inserting a standalone TOC page or eating conference page limits |
+| `\appendixtoc` | Borderless inline appendix Contents (`etoc`) | **dropped** — `stage.sty` also provides a silent no-op fallback so calls in `secs/` compile untouched under venue classes |
 | `\metadata[label]{value}` | Links row | a links line, or dropped; redacted under anonymity |
+
+Class options `toc`, `authoryear`, and `nobib` (`biblatex`) belong to `stage.cls` as well: `toc` (which auto-emits `\papertoc` after `\maketitle` to insert a dedicated standalone Contents page) is dropped under a venue class so it never eats conference page limits, and citation style and bibliography loading follow the official kit's class options and `.bst`.
 
 ### The abstract moves
 
@@ -289,7 +301,7 @@ Not a separate mode — it follows what the run is already doing:
 
 | `.env` `ANON` | The copy |
 |---|---|
-| `true` | anonymous: authors "Anonymous Author(s)", affiliations "Anonymous Institution", `\code`/`\project`/`\dataset`/`\model`/`\demo`/`\video`/`\blog`/`\paper`/`\slides` and bare `\metadata` URLs replaced with "Link redacted for review", `\correspondence`/`\email`/`\paperlogo`/`\paperfooter` dropped, the kit's anonymity switch on |
+| `true` | anonymous: authors "Anonymous Author(s)", affiliations "Anonymous Institution", `\code`/`\project`/`\dataset`/`\model`/`\demo`/`\video`/`\blog`/`\paper`/`\slides` and bare `\metadata` URLs replaced with "Link redacted for review", `\correspondence`/`\email`/`\paperlogo`/`\paperfooter` dropped, `acknowledgments` and `contributions` blocks omitted/redacted, the kit's anonymity switch on |
 | `false` | full metadata, the kit's final-copy switch on |
 
 Step 1 of the main workflow has already matched `ANON` to the mode, so the copy

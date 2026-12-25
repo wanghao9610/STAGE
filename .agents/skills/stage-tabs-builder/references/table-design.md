@@ -21,15 +21,14 @@ Read `notes/style.md` `## Visual` (`table style (main)`, `table style (appendix)
 
 A main-text table should look intentionally designed and belong visually to the paper's figures: a tinted header, subtle alternating row bands, and a distinct tinted summary/Ours row.
 
-1. **Zero rule padding locally inside the float.** Put `\setlength{\aboverulesep}{0pt}\setlength{\belowrulesep}{0pt}` inside the `table` environment (never globally in `main.tex`), and **omit `@{}` flush edges** on the column spec — otherwise `\rowcolor` bands overhang the rules or leave ragged white slits beside `\toprule`/`\midrule`/`\bottomrule`.
-2. **Explicit vertical struts in plain value cells.** With zeroed rule separation, add a top strut `\rule{0pt}{1.12em}` on rows directly below a rule (header and first row of a group) and a bottom strut `\rule[-0.42em]{0pt}{0pt}` on rows directly above a rule (header and last row of a group). Place struts inside a **plain value cell** (never inside `\multicolumn`, where LaTeX skips them, and never inside an `m{...}` column, where they shift the row baseline!).
+1. **Zero rule padding locally inside the float via `\bandedtable`.** Call `\bandedtable` from `stage.sty` inside the `table` environment (which locally zeroes `\aboverulesep`/`\belowrulesep` and sets balanced row height — never zero rule padding globally in `main.tex`), and **omit `@{}` flush edges** on the column spec — otherwise `\rowcolor` bands overhang the rules or leave ragged white slits beside `\toprule`/`\midrule`/`\bottomrule`.
+2. **Explicit vertical struts in plain value cells via `\topstrut` / `\botstrut`.** With zeroed rule separation, add `\topstrut` (`\rule{0pt}{1.12em}`) on rows directly below a rule (header and first row of a group) and `\botstrut` (`\rule[-0.42em]{0pt}{0pt}`) on rows directly above a rule (header and last row of a group). Place struts inside a **plain value cell** (never inside `\multicolumn`, where LaTeX skips them, and never inside an `m{...}` column, where they shift the row baseline!).
 3. **Alternating bands restart cleanly per group.** Restart band alternation under each group heading; rows forming a single logical entry share one band. Keep the palette restrained (one quiet ground tint + one accent highlight from `notes/style.md` `## Visual`, or `stage.sty` `Light*` colours so the table compiles cleanly after any venue swap).
 
 ```tex
 \begin{table}[t]
 \tablestyle{4.5pt}{1.08}
-\setlength{\aboverulesep}{0pt}
-\setlength{\belowrulesep}{0pt}
+\bandedtable
 \caption{Main benchmark comparison on Dataset~X.
 % src: mates/proj/wkdrs/results/results.md#tab-main
 Our method achieves 54.6 mIoU, outperforming Baseline~A by +1.3 points at identical resolution.}
@@ -37,14 +36,14 @@ Our method achieves 54.6 mIoU, outperforming Baseline~A by +1.3 points at identi
 \begin{tabular}{lccc}
 \toprule
 \rowcolor{LightBlue}
-\textbf{Method} & \rule{0pt}{1.12em}\textbf{mIoU} ($\uparrow$) & \textbf{F1} ($\uparrow$) & \textbf{Latency (ms)} ($\downarrow$)\rule[-0.42em]{0pt}{0pt} \\
+\textbf{Method} & \topstrut\textbf{mIoU} ($\uparrow$) & \textbf{F1} ($\uparrow$) & \textbf{Latency (ms)} ($\downarrow$)\botstrut \\
 \midrule
-Baseline A~\cite{2024_BaseA_Smith} & \rule{0pt}{1.12em}53.3 & 68.1 & 14.2 \\  % src: mates/proj/wkdrs/results/results.md#tab-main
+Baseline A~\cite{2024_BaseA_Smith} & \topstrut 53.3 & 68.1 & 14.2 \\  % src: mates/proj/wkdrs/results/results.md#tab-main
 \rowcolor{LightGray}
 Baseline B~\cite{2024_BaseB_Lee} & 52.7 & 67.4 & 15.8 \\  % src: mates/proj/wkdrs/results/results.md#tab-main
 \midrule
 \rowcolor{LightCyan}
-\textbf{Ours} & \rule{0pt}{1.12em}\textbf{54.6} & \textbf{69.4} & \textbf{13.9}\rule[-0.42em]{0pt}{0pt} \\  % src: mates/proj/wkdrs/results/results.md#tab-main
+\textbf{Ours} & \topstrut\textbf{54.6} & \textbf{69.4} & \textbf{13.9}\botstrut \\  % src: mates/proj/wkdrs/results/results.md#tab-main
 \bottomrule
 \end{tabular}
 \end{table}

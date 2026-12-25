@@ -57,7 +57,7 @@ my %SKIP_PROSE_ENVS = (
     map { $_ => 1 } (
         'algorithm', 'algorithm*', 'algorithmic',
         'tabular', 'tabular*', 'tabularx', 'NiceTabular', 'NiceTabular*', 'NiceTabularX',
-        'tikzpicture', 'pgfpicture', 'verbatim', 'lstlisting', 'minted',
+        'tikzpicture', 'pgfpicture', 'verbatim', 'lstlisting', 'minted', 'promptbox',
     )
 );
 
@@ -81,7 +81,7 @@ my $HEDGE_RE = qr/\b(?:we believe|it seems|it appears|arguably|somewhat|to some 
 
 my $TRANSITION_RE = qr/\b(?:however|moreover|furthermore|additionally|in addition|therefore|thus|consequently|nevertheless|nonetheless|meanwhile|conversely|in contrast|on the other hand|as a result|for example|for instance|specifically|in particular|firstly|secondly|thirdly|finally|in summary|to summarize)\b/iu;
 
-my $STRUCTURAL_ONLY_RE = qr/^\s*\\(?:begin|end|label|input|include|includegraphics|section|subsection|subsubsection|paragraph|subparagraph|bibliography|bibliographystyle|centering|toprule|midrule|bottomrule|hline|cline|FloatBarrier|vspace|hspace|setlength|renewcommand|newcommand|providecommand|tablestyle|rowcolor|caption|subcaption)\*?(?:\[[^\]]*\])?(?:\{.*\})?\s*$/;
+my $STRUCTURAL_ONLY_RE = qr/^\s*\\(?:begin|end|label|input|include|includegraphics|section|subsection|subsubsection|paragraph|subparagraph|bibliography|bibliographystyle|centering|toprule|midrule|bottomrule|hline|cline|FloatBarrier|vspace|hspace|setlength|renewcommand|newcommand|providecommand|tablestyle|bandedtable|topstrut|botstrut|papertoc|appendixtoc|tableofcontents|rowcolor|caption|subcaption)\*?(?:\[[^\]]*\])?(?:\{.*\})?\s*$/;
 
 sub usage {
     return <<"END_USAGE";

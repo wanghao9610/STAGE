@@ -62,6 +62,11 @@ my @COMPAT_PACKAGE_RULES = (
         'algorithm + algpseudocode',
     ],
     [
+        'amsthm',
+        qr/\\begin\s*\{(?:theorem|lemma|proposition|corollary|definition|remark|assumption|proof)\*?\}|\\(?:newtheorem|theoremstyle|newtheoremstyle)(?![A-Za-z])/,
+        'amsthm',
+    ],
+    [
         'bm',
         qr/\\bm(?![A-Za-z])/,
         'bm',
@@ -80,6 +85,11 @@ my @COMPAT_PACKAGE_RULES = (
         'hyperref',
         qr/\\(?:href|autoref|nameref|texorpdfstring|phantomsection|hypersetup|hypertarget|hyperlink)(?![A-Za-z])/,
         'hyperref',
+    ],
+    [
+        'listings',
+        qr/\\begin\s*\{lstlisting\}|\\(?:lstinline|lstinputlisting|lstset|lstnewenvironment)(?![A-Za-z])/,
+        'listings',
     ],
     [
         'mathtools',
@@ -118,7 +128,7 @@ my @COMPAT_PACKAGE_RULES = (
     ],
 );
 
-my $STAGE_CLS_ONLY_RE = qr/\\(shorttitle|paperlogo|paperfooter|affiliation|contribution|keywords|code|demo|project|dataset|model|video|blog|paper|slides|correspondence|email|paperdate|papercolor|paperstyle|papertheme|beginappendix|metadata|abstract)(?![A-Za-z])/;
+my $STAGE_CLS_ONLY_RE = qr/\\(shorttitle|paperlogo|paperfooter|affiliation|contribution|keywords|code|demo|project|dataset|model|video|blog|paper|slides|correspondence|email|paperdate|papercolor|paperstyle|papertheme|beginappendix|papertoc|appendixtoc|metadata|abstract)(?![A-Za-z])/;
 
 my %ANON_LINK_MACROS = map { $_ => 1 } (
     'code', 'project', 'dataset', 'demo', 'model',
@@ -1281,6 +1291,7 @@ sub cmd_convert_scan {
     my %pkg_hits;          # pkg -> [ [file, line, snippet], ... ]
     my @algref_2arg;
     my %stage_cls_cmds;    # cmd -> [ line_no, ... ]
+    my %body_toc_cmds;     # cmd -> [ "file:line", ... ] hits outside manus/main.tex
     my %resolved_graphics; # rel_graphic -> [ "file:line", ... ]
     my @missing_graphics;
 
@@ -1310,6 +1321,10 @@ sub cmd_convert_scan {
             if ($rel eq 'manus/main.tex') {
                 while ($masked =~ /$STAGE_CLS_ONLY_RE/g) {
                     push @{ $stage_cls_cmds{$1} }, $lno;
+                }
+            } else {
+                while ($masked =~ /\\(papertoc|appendixtoc)(?![A-Za-z])/g) {
+                    push @{ $body_toc_cmds{$1} }, "$rel:$lno";
                 }
             }
         }
@@ -1346,13 +1361,18 @@ sub cmd_convert_scan {
     }
 
     print "\n## stage.cls commands in manus/main.tex\n";
-    if (!%stage_cls_cmds) {
+    if (!%stage_cls_cmds && !%body_toc_cmds) {
         print "(none)\n";
     } else {
         for my $cmd (sort keys %stage_cls_cmds) {
             my %lseen;
             my @ulines = sort { $a <=> $b } grep { !$lseen{$_}++ } @{ $stage_cls_cmds{$cmd} };
             print "- \\$cmd: lines " . join(', ', @ulines) . "\n";
+        }
+        for my $cmd (sort keys %body_toc_cmds) {
+            my %hseen;
+            my @uhits = grep { !$hseen{$_}++ } @{ $body_toc_cmds{$cmd} };
+            print "- \\$cmd (body): " . join(', ', @uhits) . "\n";
         }
     }
 
@@ -1423,7 +1443,9 @@ sub extract_macros_with_args {
         my $cmd = $name_start <= $i - 1 ? join('', @ch[$name_start .. $i - 1]) : '';
         next unless $names_set->{$cmd};
         my $pos = $i;
+        my $starred = 0;
         if ($pos < $n && $ch[$pos] eq '*') {
+            $starred = 1;
             $pos++;
         }
         while (1) {
@@ -1439,17 +1461,26 @@ sub extract_macros_with_args {
         my $p2 = skip_ws_chars(\@ch, $pos);
         if ($p2 < $n && $ch[$p2] eq '{') {
             my ($arg, $end_pos) = consume_balanced_chars(\@ch, $p2, '{', '}');
-            push @results, [ $cmd_start, $cmd, $arg ];
+            push @results, [ $cmd_start, $cmd, $arg, $starred ];
             # Continue scanning inside nested arguments (e.g., \correspondence{\email{...}})
             if (defined $arg) {
                 $i = $p2 + 1;
                 next;
             }
         } else {
-            push @results, [ $cmd_start, $cmd, undef ];
+            push @results, [ $cmd_start, $cmd, undef, $starred ];
         }
     }
     return @results;
+}
+
+sub is_anon_contrib_heading {
+    my ($cmd, $arg, $starred) = @_;
+    return 0 unless defined $arg;
+    my $low = lc($arg);
+    return 1 if $low =~ /authors?'?\s+contribution/;
+    return 1 if $cmd eq 'section' && $starred && $low =~ /\A\s*contributions\.?\s*\z/;
+    return 0;
 }
 
 sub scan_anon_tex {
@@ -1468,7 +1499,7 @@ sub scan_anon_tex {
 
     my %target_macros = (%ANON_ID_MACROS, %ANON_ACK_HEADINGS, thanks => 1, acks => 1, begin => 1);
     for my $hit (extract_macros_with_args($stream, \%target_macros)) {
-        my ($off, $cmd, $arg) = @$hit;
+        my ($off, $cmd, $arg, $starred) = @$hit;
         my $lno = offset_to_line($line_starts, $off);
         my $in_preamble = ($is_main && $off < $doc_begin_off) ? 1 : 0;
         if ($cmd eq 'author') {
@@ -1490,12 +1521,16 @@ sub scan_anon_tex {
         } elsif ($ANON_ACK_HEADINGS{$cmd}) {
             if (defined($arg) && index(lc($arg), 'acknowledg') >= 0) {
                 push @violations, "[anon-leak] $rel:$lno: typeset acknowledgments heading (\\$cmd)";
+            } elsif (is_anon_contrib_heading($cmd, $arg, $starred)) {
+                push @violations, "[anon-leak] $rel:$lno: typeset author-contributions heading (\\$cmd)";
             }
         } elsif ($cmd eq 'acks') {
             push @violations, "[anon-leak] $rel:$lno: typeset \\acks macro";
         } elsif ($cmd eq 'begin') {
             if (defined($arg) && lc(trim($arg)) =~ /\Aack/) {
                 push @violations, "[anon-leak] $rel:$lno: typeset acknowledgments environment (\\begin{" . trim($arg) . "})";
+            } elsif (defined($arg) && lc(trim($arg)) eq 'contributions') {
+                push @violations, "[anon-leak] $rel:$lno: typeset author-contributions environment (\\begin{" . trim($arg) . "})";
             }
         }
     }
@@ -1524,7 +1559,7 @@ sub scan_anon_tex {
             } else {
                 my $flagged_comment = 0;
                 for my $chit (extract_macros_with_args($comment, \%target_macros)) {
-                    my (undef, $cmd, $arg) = @$chit;
+                    my (undef, $cmd, $arg, $starred) = @$chit;
                     if ($ANON_LINK_MACROS{$cmd}) {
                         if (defined($arg) && ($line_in_preamble || $arg =~ /https?:\/\/|www\./i)) {
                             $flagged_comment = 1 if index(lc($arg), 'anonymous') < 0;
@@ -1537,9 +1572,9 @@ sub scan_anon_tex {
                         }
                     } elsif ($cmd eq 'thanks' || $cmd eq 'acks') {
                         $flagged_comment = 1;
-                    } elsif ($ANON_ACK_HEADINGS{$cmd} && defined($arg) && index(lc($arg), 'acknowledg') >= 0) {
+                    } elsif ($ANON_ACK_HEADINGS{$cmd} && ((defined($arg) && index(lc($arg), 'acknowledg') >= 0) || is_anon_contrib_heading($cmd, $arg, $starred))) {
                         $flagged_comment = 1;
-                    } elsif ($cmd eq 'begin' && defined($arg) && lc(trim($arg)) =~ /\Aack/) {
+                    } elsif ($cmd eq 'begin' && defined($arg) && (lc(trim($arg)) =~ /\Aack/ || lc(trim($arg)) eq 'contributions')) {
                         $flagged_comment = 1;
                     }
                 }
