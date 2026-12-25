@@ -73,26 +73,26 @@
 %% - twocolumn: compact conference-ready margins (1.80 cm) with classic indent
 \if@twocolumn
   \RequirePackage[
-    top=2.30cm,
-    bottom=2.35cm,
+    top=2.32cm,
+    bottom=2.46cm,
     left=1.80cm,
     right=1.80cm,
     columnsep=0.68cm,
     headheight=15pt,
-    headsep=16pt,
-    footskip=24pt
+    headsep=15.5pt,
+    footskip=29.1pt
   ]{geometry}
   \setlength{\parindent}{1em}
   \setlength{\parskip}{0pt}
 \else
   \RequirePackage[
-    top=2.45cm,
-    bottom=2.50cm,
+    top=2.54cm,
+    bottom=2.68cm,
     left=2.45cm,
     right=2.45cm,
     headheight=15pt,
     headsep=16pt,
-    footskip=24pt
+    footskip=30.6pt
   ]{geometry}
   \RequirePackage[skip=0.52\baselineskip,indent=0pt]{parskip}
 \fi
@@ -104,16 +104,14 @@
 \RequirePackage{iftex}
 \RequirePackage[english]{babel}
 
-%% Two-column aligns bottoms with soft widow/orphan penalties; onecolumn stays ragged.
+%% Two-column aligns bottoms to the baseline grid; onecolumn stays ragged with
+%% soft widow/orphan penalties so large floats never stretch paragraph spacing.
+\widowpenalty=300
+\clubpenalty=300
+\displaywidowpenalty=300
 \if@twocolumn
-  \widowpenalty=300
-  \clubpenalty=300
-  \displaywidowpenalty=300
   \flushbottom
 \else
-  \widowpenalty=10000
-  \clubpenalty=10000
-  \displaywidowpenalty=10000
   \raggedbottom
 \fi
 
@@ -171,7 +169,8 @@
   \sa@secbefore=\sa@gridstep plus 0.35\sa@gridstep minus 0.15\sa@gridstep
   \geometry{heightrounded}
 \else
-  \linespread{1.12}
+  \linespread{1.12}\normalsize
+  \geometry{heightrounded}
 \fi
 
 %% ---------------------------------------------------------------------------
@@ -348,13 +347,24 @@
 \newcommand{\sa@setrules}{%
   \renewcommand{\headrulewidth}{0.45pt}%
   \renewcommand{\footrulewidth}{0.45pt}%
+  \if@twocolumn
+    \renewcommand{\footruleskip}{2.6pt}%
+  \else
+    \renewcommand{\footruleskip}{2.7pt}%
+  \fi
   \renewcommand{\headrule}{%
     {\color{rulefg}\hrule\@height\headrulewidth\@width\headwidth\vskip-\headrulewidth}%
   }%
-  \renewcommand{\footrule}{%
-    \vskip-\footruleskip\vskip-\footrulewidth
-    {\color{rulefg}\hrule\@width\headwidth\@height\footrulewidth}%
-    \vskip\footruleskip
+  \@ifpackagelater{fancyhdr}{2021/01/01}{%
+    \renewcommand{\footrule}{%
+      {\color{rulefg}\hrule\@width\headwidth\@height\footrulewidth}%
+    }%
+  }{%
+    \renewcommand{\footrule}{%
+      \vskip-\footruleskip\vskip-\footrulewidth
+      {\color{rulefg}\hrule\@width\headwidth\@height\footrulewidth}%
+      \vskip\footruleskip
+    }%
   }%
 }
 
@@ -367,9 +377,9 @@
 \fancypagestyle{stage@first}{%
   \fancyhf{}%
   \fancyhead[L]{\ifdefempty{\sa@logo}{}{\raisebox{0pt}[9pt][0pt]{\sa@logo}}}%
-  \fancyhead[R]{\footnotesize\textcolor{headerfg}{\sa@paperdate}}%
+  \fancyhead[R]{\footnotesize\textcolor{headerfg}{\ifdefempty{\sa@paperdate}{\phantom{1}}{\sa@paperdate}}}%
   \fancyfoot[L]{\footnotesize\textcolor{headerfg}{\sa@paperfooter}}%
-  \fancyfoot[R]{\phantom{\footnotesize 1}}%
+  \fancyfoot[R]{\footnotesize\phantom{1}}%
   \sa@setrules
 }
 \pagestyle{stage@body}
@@ -660,7 +670,11 @@
   \begingroup
     \setlength{\parindent}{0pt}%
     \setlength{\parskip}{0pt}%
-    \vspace*{4pt}%
+    \if@twocolumn
+      \vspace*{4pt}%
+    \else
+      \vspace*{\dimexpr 2pt - \topskip\relax}%
+    \fi
     {%
       \raggedright
       \hyphenpenalty=10000
