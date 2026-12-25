@@ -2,45 +2,62 @@
 %% all-serif editorial academic preprint look.
 %%
 %% This file owns the LOOK: page geometry, typography, the open title header,
-%% running header/footer, headings, captions, floats, and bibliography style.
-%% It is the layer a venue's format replaces when stage-subm-packer converts a
-%% manuscript; manus/main.tex keeps \documentclass{stys/stage}.
+%% running header/footer, headings, captions, floats, visual callout boxes,
+%% and bibliography style. It is the layer a venue's format replaces when
+%% stage-subm-packer converts a manuscript; manus/main.tex keeps
+%% \documentclass{stys/stage}.
 %%
 %% It does NOT own the macros the writing skills emit. Those — \todo above all,
-%% plus \parahead, \cmark, \tablestyle, \figref, and friends — live in
-%% manus/stys/stage.sty, which main.tex loads next and which survives the swap.
+%% plus \parahead, \cmark, \tablestyle, \bandedtable, theorems, listings,
+%% \figref, and venue-portable fallbacks — live in manus/stys/stage.sty, which
+%% main.tex loads next and which survives the swap.
 %%
 %% Class options
 %%   onecolumn | twocolumn   column layout (default onecolumn)
-%%   anon                    render the title header anonymously: authors become
-%%                           "Anonymous Authors"; affiliations, contribution
-%%                           notes, logo, footer, date, and links are suppressed
+%%   anon                    render anonymously: authors become "Anonymous
+%%                           Authors"; affiliations, contribution notes, logo,
+%%                           footer, date, links, pdfauthor, acknowledgments,
+%%                           and contributions environments are suppressed
+%%   toc                     insert standalone \papertoc page after \maketitle
+%%   numbers | authoryear    natbib citation style (default numbers)
+%%   nobib | biblatex        skip natbib so biblatex or a custom bib can load
 %%   10pt | 11pt | 12pt      base font size (default 11pt onecolumn, 10pt twocolumn)
 %%   a4paper | letterpaper   paper size (default a4paper)
 %%   compactbib              use \footnotesize and tight \bibsep in onecolumn too
 %%                           (twocolumn enables this automatically)
 %%   everything else         forwarded to article unchanged
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{stys/stage}[2026/12/20 STAGE minimalist editorial preprint class]
+\ProvidesClass{stys/stage}[2026/12/25 STAGE minimalist editorial preprint class]
 
 %% ---------------------------------------------------------------------------
 %% Options
 %% ---------------------------------------------------------------------------
 \newif\ifsa@anon
+\newif\ifsa@toc
 \newif\ifsa@twocol
 \newif\ifsa@fontsize
 \newif\ifsa@papersize
 \newif\ifsa@compactbib
+\newif\ifsa@authoryear
+\newif\ifsa@natbib
 \sa@anonfalse
+\sa@tocfalse
 \sa@twocolfalse
 \sa@fontsizefalse
 \sa@papersizefalse
 \sa@compactbibfalse
+\sa@authoryearfalse
+\sa@natbibtrue
 
 \DeclareOption{anon}{\sa@anontrue}
+\DeclareOption{toc}{\sa@toctrue}
 \DeclareOption{twocolumn}{\sa@twocoltrue\PassOptionsToClass{twocolumn}{article}}
 \DeclareOption{onecolumn}{\sa@twocolfalse\PassOptionsToClass{onecolumn}{article}}
 \DeclareOption{compactbib}{\sa@compactbibtrue}
+\DeclareOption{numbers}{\sa@authoryearfalse\sa@natbibtrue}
+\DeclareOption{authoryear}{\sa@authoryeartrue\sa@natbibtrue}
+\DeclareOption{nobib}{\sa@natbibfalse}
+\DeclareOption{biblatex}{\sa@natbibfalse}
 \DeclareOption{10pt}{\sa@fontsizetrue\PassOptionsToClass{10pt}{article}}
 \DeclareOption{11pt}{\sa@fontsizetrue\PassOptionsToClass{11pt}{article}}
 \DeclareOption{12pt}{\sa@fontsizetrue\PassOptionsToClass{12pt}{article}}
@@ -69,7 +86,7 @@
 %% ---------------------------------------------------------------------------
 %% Page geometry and paragraph rhythm
 %% ---------------------------------------------------------------------------
-%% - onecolumn: spacious A4 editorial margins (2.45 cm) and airy paragraph skip
+%% - onecolumn: comfortable editorial measure on A4 (2.90 cm L/R → ~78-82 cpl)
 %% - twocolumn: compact conference-ready margins (1.80 cm) with classic indent
 \if@twocolumn
   \RequirePackage[
@@ -80,19 +97,19 @@
     columnsep=0.68cm,
     headheight=15pt,
     headsep=15.5pt,
-    footskip=29.1pt
+    footskip=28pt
   ]{geometry}
   \setlength{\parindent}{1em}
   \setlength{\parskip}{0pt}
 \else
   \RequirePackage[
-    top=2.54cm,
-    bottom=2.68cm,
-    left=2.45cm,
-    right=2.45cm,
+    top=2.50cm,
+    bottom=2.62cm,
+    left=2.90cm,
+    right=2.90cm,
     headheight=15pt,
     headsep=16pt,
-    footskip=30.6pt
+    footskip=28pt
   ]{geometry}
   \RequirePackage[skip=0.52\baselineskip,indent=0pt]{parskip}
 \fi
@@ -104,22 +121,24 @@
 \RequirePackage{iftex}
 \RequirePackage[english]{babel}
 
-%% Two-column aligns bottoms to the baseline grid; onecolumn stays ragged with
-%% soft widow/orphan penalties so large floats never stretch paragraph spacing.
+%% Ragged bottom in both layouts with soft widow/orphan penalties so floats and
+%% short subsections never stretch column spacing or trigger Underfull \vbox.
 \widowpenalty=300
 \clubpenalty=300
 \displaywidowpenalty=300
-\if@twocolumn
-  \flushbottom
-\else
-  \raggedbottom
-\fi
+\raggedbottom
+
+%% Top-align float-only columns and pages cleanly without per-manuscript hacks.
+\setlength{\@fptop}{0pt}
+\setlength{\@fpsep}{12pt}
+\setlength{\@dblfptop}{0pt}
+\setlength{\@dblfpsep}{12pt}
 
 %% ---------------------------------------------------------------------------
 %% All-serif typography: XCharter + XCharter math + Inconsolata monospace
 %% ---------------------------------------------------------------------------
-%% Load amsmath/amsfonts/amssymb before font/math packages so newtxmath
-%% integrates cleanly; load bm after newtxmath so bold math binds to it.
+%% Load amsmath/amsfonts/amssymb/mathtools/amsthm before font and math packages
+%% so newtxmath integrates cleanly; load bm after newtxmath so bold math binds.
 \RequirePackage{amsmath,amsfonts,amssymb,mathtools,amsthm}
 
 \ifPDFTeX
@@ -141,8 +160,16 @@
     \renewcommand*\ttdefault{cmvtt}%
   }%
 \else
-  \RequirePackage{lmodern}
+  %% Pass no-math to fontspec and load newtxmath before XCharter sets TU
+  %% fontspec families so XeLaTeX and LuaLaTeX compile with zero OT1 warnings
+  %% and matching XCharter math glyphs.
+  \PassOptionsToPackage{no-math}{fontspec}
   \IfFileExists{XCharter.sty}{%
+    \IfFileExists{newtxmath.sty}{%
+      \let\Bbbk\relax
+      \let\openbox\relax
+      \RequirePackage[xcharter,vvarbb]{newtxmath}%
+    }{}%
     \RequirePackage{XCharter}%
     \@ifpackageloaded{fontspec}{%
       \IfFontExistsTF{Inconsolatazi4-Regular.otf}{%
@@ -154,19 +181,24 @@
           Scale=0.90%
         ]%
       }{}%
+      %% Clear Extension=.otf left in defaultfontfeatures by XCharter.sty so
+      %% user system fonts resolve cleanly later.
+      \defaultfontfeatures{Ligatures=TeX}%
     }{}%
-  }{}%
+  }{%
+    \RequirePackage{lmodern}%
+  }%
 \fi
 
 \RequirePackage{bm}
-\RequirePackage{microtype}
+\ifXeTeX
+  \RequirePackage[final,protrusion=true]{microtype}
+\else
+  \RequirePackage[final,protrusion=true,expansion=true,stretch=10,shrink=10,tracking=smallcaps]{microtype}
+\fi
 
-\newdimen\sa@gridstep
-\newskip\sa@secbefore
 \if@twocolumn
   \linespread{1.04}\normalsize
-  \sa@gridstep=\baselineskip
-  \sa@secbefore=\sa@gridstep plus 0.35\sa@gridstep minus 0.15\sa@gridstep
   \geometry{heightrounded}
 \else
   \linespread{1.12}\normalsize
@@ -174,12 +206,57 @@
 \fi
 
 %% ---------------------------------------------------------------------------
-%% Floats, tables, lists, utilities
+%% Editorial ink palette and optional restrained accent themes
 %% ---------------------------------------------------------------------------
-%% Content-level packages are loaded again by stys/stage.sty without options so
-%% section and table files also compile under a venue class.
+%% Headings, titles, and body text remain pure editorial ink. \papercolor sets
+%% the restrained accent applied to hyperlinks, citations, and callout bars:
+%%   black (charcoal ink, default) | blue (calm slate blue) |
+%%   green (deep pine) | slate (cool slate)
+\RequirePackage{xcolor}
+
+\definecolor{inkfg}{HTML}{111111}
+\definecolor{mutedfg}{HTML}{52525B}
+\definecolor{headerfg}{HTML}{3F3F46}
+\definecolor{rulefg}{HTML}{52525B}
+\definecolor{iconfg}{HTML}{71717A}
+\definecolor{dotfg}{HTML}{A1A1AA}
+\definecolor{rulelight}{HTML}{D4D4D8}
+\definecolor{surfacebg}{HTML}{F7F8FA}
+
+\definecolor{stageblack}{HTML}{1F2937}
+\definecolor{stageblue}{HTML}{1E4B7A}
+\definecolor{stagegreen}{HTML}{1D5A4A}
+\definecolor{stageslate}{HTML}{334155}
+\colorlet{accentcolor}{stageblack}
+
+\newcommand{\sa@theme@black}{\colorlet{accentcolor}{stageblack}}
+\newcommand{\sa@theme@blue}{\colorlet{accentcolor}{stageblue}}
+\newcommand{\sa@theme@green}{\colorlet{accentcolor}{stagegreen}}
+\newcommand{\sa@theme@slate}{\colorlet{accentcolor}{stageslate}}
+\newcommand{\papercolor}[1]{%
+  \@ifundefined{sa@theme@#1}{%
+    \ClassError{stys/stage}{Unknown paper color `#1'}{Available colors are black, blue, green, and slate.}%
+  }{%
+    \csname sa@theme@#1\endcsname
+    \@ifpackageloaded{hyperref}{%
+      \hypersetup{linkcolor=accentcolor,citecolor=accentcolor,urlcolor=accentcolor}%
+    }{}%
+  }%
+}
+\papercolor{black}
+
+%% Set default document ink color in the preamble so xcolor captures it as
+%% \default@color (\normalcolor) across floats, tables, footnotes, and prose.
+\color{inkfg}
+
+%% ---------------------------------------------------------------------------
+%% Floats, tables, lists, titlesec, and utilities
+%% ---------------------------------------------------------------------------
+%% Content-level packages are loaded again by stys/stage.sty with guards so
+%% section and table files also compile under any venue class.
 \RequirePackage{xspace}
 \RequirePackage{graphicx}
+\RequirePackage{caption}
 \RequirePackage{subcaption}
 \RequirePackage{booktabs}
 \RequirePackage{array}
@@ -187,10 +264,15 @@
 \RequirePackage{multirow}
 \RequirePackage{makecell}
 \RequirePackage{colortbl}
-\RequirePackage{nicematrix}
-\RequirePackage{siunitx}
+\IfFileExists{nicematrix.sty}{\RequirePackage{nicematrix}}{}
+\IfFileExists{siunitx.sty}{\RequirePackage{siunitx}}{}
+\if@twocolumn
+  \IfFileExists{stfloats.sty}{\RequirePackage{stfloats}}{}
+\fi
 \RequirePackage{enumitem}
 \RequirePackage{pifont}
+\RequirePackage{url}
+\RequirePackage{titlesec}
 
 \setlist[itemize]{
   leftmargin=1.4em,
@@ -207,62 +289,94 @@
 }
 
 %% ---------------------------------------------------------------------------
-%% Editorial ink palette and optional restrained accent themes
+%% Bibliography, hyperref, editorial algorithms, cleveref, and lint page hooks
 %% ---------------------------------------------------------------------------
-%% Headings, titles, and body text remain pure editorial ink. \papercolor sets
-%% the restrained accent applied to hyperlinks and citations:
-%%   black (charcoal ink, default) | blue (calm slate blue) | green (deep pine)
-\RequirePackage{xcolor}
+\ifsa@natbib
+  \ifsa@authoryear
+    \RequirePackage[authoryear,round,sort&compress]{natbib}
+  \else
+    \RequirePackage[numbers,sort&compress]{natbib}
+  \fi
+  \if@twocolumn
+    \def\bibfont{\footnotesize}
+    \setlength{\bibsep}{1.5pt plus 0.5pt minus 0.5pt}
+  \else
+    \ifsa@compactbib
+      \def\bibfont{\footnotesize}
+      \setlength{\bibsep}{1.5pt plus 0.5pt minus 0.5pt}
+    \else
+      \def\bibfont{\small}
+      \setlength{\bibsep}{2.5pt plus 1pt minus 0.5pt}
+    \fi
+  \fi
+\fi
 
-\definecolor{inkfg}{HTML}{111111}
-\definecolor{mutedfg}{HTML}{52525B}
-\definecolor{headerfg}{HTML}{3F3F46}
-\definecolor{rulefg}{HTML}{52525B}
-\definecolor{iconfg}{HTML}{71717A}
-\definecolor{dotfg}{HTML}{A1A1AA}
-\definecolor{rulelight}{HTML}{D4D4D8}
-
-\definecolor{stageblack}{HTML}{1F2937}
-\definecolor{stageblue}{HTML}{1E4B7A}
-\definecolor{stagegreen}{HTML}{1D5A4A}
-\colorlet{accentcolor}{stageblack}
-
-\newcommand{\sa@theme@black}{\colorlet{accentcolor}{stageblack}}
-\newcommand{\sa@theme@blue}{\colorlet{accentcolor}{stageblue}}
-\newcommand{\sa@theme@green}{\colorlet{accentcolor}{stagegreen}}
-\newcommand{\papercolor}[1]{%
-  \@ifundefined{sa@theme@#1}{%
-    \ClassError{stys/stage}{Unknown paper color `#1'}{Available colors are black, blue, and green.}%
-  }{%
-    \csname sa@theme@#1\endcsname
-    \@ifpackageloaded{hyperref}{%
-      \hypersetup{linkcolor=accentcolor,citecolor=accentcolor,urlcolor=accentcolor}%
-    }{}%
-  }%
-}
-\papercolor{black}
-
-\color{inkfg}
-
-%% ---------------------------------------------------------------------------
-%% Links, bibliography, algorithms, cleveref, and lint page hooks
-%% ---------------------------------------------------------------------------
-\RequirePackage{url}
-\RequirePackage[numbers,sort&compress]{natbib}
 \RequirePackage{hyperref}
+\hypersetup{
+  pdfencoding=auto,
+  colorlinks=true,
+  linkcolor=accentcolor,
+  citecolor=accentcolor,
+  urlcolor=accentcolor
+}
+
 \RequirePackage{algorithm}
 \RequirePackage{algpseudocode}
 
-%% Algorithm line numbers read <algorithm>.<line>, so a line label is
-%% self-locating across algorithms.
-\renewcommand{\theALG@line}{\thealgorithm.\arabic{ALG@line}}
+%% Editorial algorithm float style replacing stock pure-black `ruled`:
+%% 0.6pt rulefg top/bottom rules, 0.4pt rulelight under caption, balanced pads.
+\newcommand\fs@stagealg{%
+  \def\@fs@cfont{\bfseries}%
+  \let\@fs@capt\floatc@ruled
+  \def\@fs@pre{{\color{rulefg}\hrule height0.6pt depth0pt}\kern4pt}%
+  \def\@fs@mid{\kern4pt{\color{rulelight}\hrule height0.4pt depth0pt}\kern4pt}%
+  \def\@fs@post{\kern4pt{\color{rulefg}\hrule height0.6pt depth0pt}\relax}%
+  \let\@fs@iftopcapt\iftrue
+}
+\floatstyle{stagealg}
+\restylefloat{algorithm}
+
+%% Prefix algorithm line references with <algorithm>. while keeping \theALG@line
+%% purely numeric so algorithmicx's \algstore/\algrestore keep working across pages.
+\renewcommand{\p@ALG@line}{\thealgorithm.}
 \renewcommand{\theHALG@line}{\thealgorithm.\arabic{ALG@line}}
 \renewcommand{\algorithmicrequire}{\textbf{Input:}}
 \renewcommand{\algorithmicensure}{\textbf{Output:}}
 
+\RequirePackage[capitalise,noabbrev,nameinlink]{cleveref}
+
+%% TeX Live 2024/2025 firstaid defines \firstaid@cref@updatelabeldata without
+%% \expandafter before \endcsname and omits the appendix alias for sections
+%% after \appendix. Guarded so older TeX Live stays intact.
+\@ifundefined{firstaid@cref@updatelabeldata}{}{%
+  \renewcommand{\firstaid@cref@updatelabeldata}[1]{%
+    \cref@constructprefix{#1}{\cref@result}%
+    \@ifundefined{cref@#1@alias}%
+      {\def\@tempa{#1}}%
+      {\def\@tempa{\csname cref@#1@alias\endcsname}}%
+    \protected@xdef\cref@gcurrentlabel@temp{%
+      [\@tempa][\arabic{#1}][\cref@result]%
+      \csname p@#1\expandafter\endcsname\csname the#1\endcsname}%
+    \aftergroup\firstaid@cref@smugglelabel
+  }%
+}
+\@ifundefined{appendix}{}{%
+  \g@addto@macro\appendix{\crefalias{section}{appendix}}%
+}
+\crefalias{ALG@line}{line}
+\crefname{assumption}{Assumption}{Assumptions}
+\Crefname{assumption}{Assumption}{Assumptions}
+\AtBeginDocument{%
+  \g@addto@macro\ALG@beginalgorithmic{%
+    \def\@currentlabel{\thealgorithm.\arabic{ALG@line}}%
+    \def\@currentcounter{ALG@line}%
+    \def\cref@currentlabel{[line][\arabic{ALG@line}][\cref@currentprefix]\thealgorithm.\arabic{ALG@line}}%
+  }%
+}
+
 \newcommand{\sa@alg@target}{}
-\newcommand{\sa@algline@ref}[1]{Algorithm~\ref{#1}}
-\newcommand{\sa@algonly@ref}{Algorithm~\ref{\sa@alg@target}}
+\newcommand{\sa@algline@ref}[1]{\hyperref[#1]{Algorithm~\ref*{#1}}}
+\newcommand{\sa@algonly@ref}{\cref{\sa@alg@target}}
 \newcommand{\sa@algref@check}{%
   \ifx\sa@next\bgroup
     \expandafter\sa@algline@ref
@@ -275,7 +389,23 @@
   \futurelet\sa@next\sa@algref@check
 }
 
-\RequirePackage[capitalise,noabbrev,nameinlink]{cleveref}
+%% Add References to the table of contents and PDF bookmarks (under sa@main)
+%% cleanly across natbib and [nobib] without disturbing stage@* page hooks.
+\newcommand{\sa@bibheading}{%
+  \section*{\leavevmode\phantomsection\addcontentsline{toc}{section}{\refname}\refname}%
+}
+\AtBeginDocument{%
+  \@ifpackageloaded{natbib}{%
+    \renewcommand{\bibsection}{%
+      \sa@bibheading
+      \@mkboth{\MakeUppercase{\refname}}{\MakeUppercase{\refname}}%
+    }%
+  }{%
+    \@ifpackageloaded{biblatex}{}{%
+      \patchcmd{\thebibliography}{\section*{\refname}}{\sa@bibheading}{}{}%
+    }%
+  }%
+}
 
 %% Page-boundary markers for execs/scpts/lint.sh.
 \ifdefined\AddToHook
@@ -295,26 +425,6 @@
   }%
 \fi
 
-\hypersetup{
-  colorlinks=true,
-  linkcolor=accentcolor,
-  citecolor=accentcolor,
-  urlcolor=accentcolor
-}
-
-\if@twocolumn
-  \def\bibfont{\footnotesize}
-  \setlength{\bibsep}{1.5pt plus 0.5pt minus 0.5pt}
-\else
-  \ifsa@compactbib
-    \def\bibfont{\footnotesize}
-    \setlength{\bibsep}{1.5pt plus 0.5pt minus 0.5pt}
-  \else
-    \def\bibfont{\small}
-    \setlength{\bibsep}{2.5pt plus 1pt minus 0.5pt}
-  \fi
-\fi
-
 %% Subtle footnote rule matching editorial hairlines.
 \renewcommand{\footnoterule}{%
   \kern-3pt
@@ -323,11 +433,12 @@
 }
 
 %% ---------------------------------------------------------------------------
-%% Twin-hairline running header & footer (page 1 hides folio, supports logo/footer)
+%% Light editorial running header & footer (body drops footrule; plain styled)
 %% ---------------------------------------------------------------------------
 \RequirePackage{fancyhdr}
 
 \newsavebox{\sa@headbox}
+\newsavebox{\sa@logobox}
 \newcommand{\sa@shorttitle}{}
 \newcommand{\shorttitle}[1]{\gdef\sa@shorttitle{#1}}
 \newcommand{\sa@runningtitle}{%
@@ -344,25 +455,36 @@
     \usebox{\sa@headbox}%
   \fi
 }
-\newcommand{\sa@setrules}{%
-  \renewcommand{\headrulewidth}{0.45pt}%
-  \renewcommand{\footrulewidth}{0.45pt}%
+\newcommand{\sa@printlogo}{%
+  \ifdefempty{\sa@logo}{}{%
+    \begingroup
+      \footnotesize
+      \sbox{\sa@logobox}{\sa@logo}%
+      \raisebox{\dimexpr 0.34em - 0.5\ht\sa@logobox\relax}[9pt][0pt]{\usebox{\sa@logobox}}%
+    \endgroup
+  }%
+}
+\newcommand{\sa@setheadrule}{%
+  \renewcommand{\headrulewidth}{0.4pt}%
+  \renewcommand{\headrule}{%
+    {\color{rulelight}\hrule\@height\headrulewidth\@width\headwidth\vskip-\headrulewidth}%
+  }%
+}
+\newcommand{\sa@setfootrule}{%
+  \renewcommand{\footrulewidth}{0.4pt}%
   \if@twocolumn
     \renewcommand{\footruleskip}{2.6pt}%
   \else
     \renewcommand{\footruleskip}{2.7pt}%
   \fi
-  \renewcommand{\headrule}{%
-    {\color{rulefg}\hrule\@height\headrulewidth\@width\headwidth\vskip-\headrulewidth}%
-  }%
   \@ifpackagelater{fancyhdr}{2021/01/01}{%
     \renewcommand{\footrule}{%
-      {\color{rulefg}\hrule\@width\headwidth\@height\footrulewidth}%
+      {\color{rulelight}\hrule\@width\headwidth\@height\footrulewidth}%
     }%
   }{%
     \renewcommand{\footrule}{%
       \vskip-\footruleskip\vskip-\footrulewidth
-      {\color{rulefg}\hrule\@width\headwidth\@height\footrulewidth}%
+      {\color{rulelight}\hrule\@width\headwidth\@height\footrulewidth}%
       \vskip\footruleskip
     }%
   }%
@@ -372,70 +494,90 @@
   \fancyhf{}%
   \fancyhead[C]{\sa@printrunningtitle}%
   \fancyfoot[R]{\footnotesize\textcolor{headerfg}{\thepage}}%
-  \sa@setrules
+  \sa@setheadrule
+  \renewcommand{\footrulewidth}{0pt}%
+  \renewcommand{\footrule}{}%
 }
 \fancypagestyle{stage@first}{%
   \fancyhf{}%
-  \fancyhead[L]{\ifdefempty{\sa@logo}{}{\raisebox{0pt}[9pt][0pt]{\sa@logo}}}%
+  \fancyhead[L]{\sa@printlogo}%
   \fancyhead[R]{\footnotesize\textcolor{headerfg}{\ifdefempty{\sa@paperdate}{\phantom{1}}{\sa@paperdate}}}%
   \fancyfoot[L]{\footnotesize\textcolor{headerfg}{\sa@paperfooter}}%
   \fancyfoot[R]{\footnotesize\phantom{1}}%
-  \sa@setrules
+  \ifdefempty{\sa@logo}{%
+    \ifdefempty{\sa@paperdate}{%
+      \renewcommand{\headrulewidth}{0pt}%
+      \renewcommand{\headrule}{}%
+    }{%
+      \sa@setheadrule
+    }%
+  }{%
+    \sa@setheadrule
+  }%
+  \ifdefempty{\sa@paperfooter}{%
+    \renewcommand{\footrulewidth}{0pt}%
+    \renewcommand{\footrule}{}%
+  }{%
+    \sa@setfootrule
+  }%
+}
+\fancypagestyle{plain}{%
+  \fancyhf{}%
+  \fancyfoot[R]{\footnotesize\textcolor{headerfg}{\thepage}}%
+  \renewcommand{\headrulewidth}{0pt}%
+  \renewcommand{\headrule}{}%
+  \renewcommand{\footrulewidth}{0pt}%
+  \renewcommand{\footrule}{}%
 }
 \pagestyle{stage@body}
 
 %% ---------------------------------------------------------------------------
 %% Headings and captions
 %% ---------------------------------------------------------------------------
-\RequirePackage{titlesec}
-
 \if@twocolumn
   \titleformat{\section}
-    {\fontsize{12}{14.5}\selectfont\bfseries\color{inkfg}}
+    {\raggedright\fontsize{12}{14.5}\selectfont\bfseries\color{inkfg}}
     {\thesection.}
     {0.55em}
     {}
   \titleformat{\subsection}
-    {\fontsize{10.5}{13}\selectfont\bfseries\color{inkfg}}
+    {\raggedright\fontsize{10.5}{13}\selectfont\bfseries\color{inkfg}}
     {\thesubsection.}
     {0.50em}
     {}
   \titleformat{\subsubsection}
-    {\fontsize{9.8}{12.5}\selectfont\bfseries\color{inkfg}}
+    {\raggedright\fontsize{9.8}{12.5}\selectfont\bfseries\itshape\color{inkfg}}
     {\thesubsubsection.}
     {0.45em}
     {}
+  \titlespacing*{\section}{0pt}{1.95ex plus 0.35ex minus 0.15ex}{0.75ex plus 0.12ex}
+  \titlespacing*{\subsection}{0pt}{1.55ex plus 0.25ex minus 0.12ex}{0.55ex plus 0.10ex}
+  \titlespacing*{\subsubsection}{0pt}{1.25ex plus 0.20ex minus 0.10ex}{0.40ex plus 0.08ex}
 \else
   \titleformat{\section}
-    {\fontsize{13.5}{16.5}\selectfont\bfseries\color{inkfg}}
+    {\raggedright\fontsize{13.5}{16.5}\selectfont\bfseries\color{inkfg}}
     {\thesection.}
     {0.55em}
     {}
   \titleformat{\subsection}
-    {\fontsize{11.5}{14.5}\selectfont\bfseries\color{inkfg}}
+    {\raggedright\fontsize{11.5}{14.5}\selectfont\bfseries\color{inkfg}}
     {\thesubsection.}
     {0.50em}
     {}
   \titleformat{\subsubsection}
-    {\fontsize{10.5}{13.5}\selectfont\bfseries\color{inkfg}}
+    {\raggedright\fontsize{10.5}{13.5}\selectfont\bfseries\itshape\color{inkfg}}
     {\thesubsubsection.}
     {0.45em}
     {}
-\fi
-
-\if@twocolumn
-  \titlespacing*{\section}{0pt}{\sa@secbefore}{\sa@gridstep}
-\else
   \titlespacing*{\section}{0pt}{2.3ex plus 0.4ex minus 0.2ex}{0.95ex plus 0.15ex}
+  \titlespacing*{\subsection}{0pt}{1.75ex plus 0.3ex minus 0.15ex}{0.65ex plus 0.12ex}
+  \titlespacing*{\subsubsection}{0pt}{1.35ex plus 0.25ex minus 0.1ex}{0.45ex plus 0.1ex}
 \fi
-\titlespacing*{\subsection}{0pt}{1.75ex plus 0.3ex minus 0.15ex}{0.65ex plus 0.12ex}
-\titlespacing*{\subsubsection}{0pt}{1.35ex plus 0.25ex minus 0.1ex}{0.45ex plus 0.1ex}
 
-\RequirePackage{caption}
 \DeclareCaptionLabelSeparator{bar}{\enspace\textcolor{mutedfg}{|}\enspace}
 \captionsetup{
   format=plain,
-  labelfont={rm,md,color=inkfg},
+  labelfont={rm,bf,color=inkfg},
   textfont={rm,color=inkfg},
   labelsep=bar,
   font=small,
@@ -444,10 +586,16 @@
 }
 \captionsetup[table]{position=top,skip=7pt}
 \captionsetup[algorithm]{
-  labelfont={rm,md,color=inkfg},
+  labelfont={rm,bf,color=inkfg},
   textfont={rm,color=inkfg},
   labelsep=bar,
   font=small
+}
+\captionsetup[subfigure]{
+  font=footnotesize,
+  labelfont=bf,
+  labelsep=space,
+  singlelinecheck=true
 }
 
 %% Balanced float spacing so pages breathe without excess gaps.
@@ -458,7 +606,7 @@
 \setlength{\dbltextfloatsep}{15pt plus 2pt minus 3pt}
 
 %% ---------------------------------------------------------------------------
-%% Open editorial title header (no boxes, no abstract rules)
+%% Open editorial title header & soft surfacebg abstract band
 %% ---------------------------------------------------------------------------
 %% Collected in the preamble and typeset once by \maketitle:
 %%   \title{...}                 the title (\shorttitle{...} optional for header)
@@ -477,6 +625,7 @@
 \newcommand{\sa@logo}{}
 \newcommand{\sa@paperfooter}{}
 \newcommand{\sa@authorlist}{}
+\newcommand{\sa@plainauthorlist}{}
 \newcommand{\sa@affiliationlist}{}
 \newcommand{\sa@contributionlist}{}
 \newcommand{\sa@abstract}{}
@@ -489,7 +638,11 @@
 \newlength{\sa@titleheightlimit}
 
 \newcommand{\sa@sups}[1]{%
-  \ifblank{#1}{}{\textsuperscript{\normalfont\scriptsize\textcolor{mutedfg}{\ensuremath{#1}}}}%
+  \ifblank{#1}{}{%
+    \textsuperscript{\normalfont\scriptsize\textcolor{mutedfg}{%
+      \begingroup\thinmuskip=1.2mu\medmuskip=1.2mu\ensuremath{#1}\endgroup
+    }}%
+  }%
 }
 \newcommand{\sa@authorformat}[2][]{%
   {\bfseries\fontsize{10.2}{13}\selectfont\textcolor{inkfg}{#2}\sa@sups{#1}}%
@@ -501,22 +654,28 @@
   {\fontsize{8.6}{11.5}\selectfont\textcolor{mutedfg}{\sa@sups{#1}\textit{#2}}}%
 }
 
-%% Monochrome micro-icons for the links row; falls back to muted text labels
-%% when fontawesome5 is absent.
-\newcommand{\sa@icon}[1]{\raisebox{-0.04ex}{\fontsize{8.0}{10}\selectfont#1}}
-\IfFileExists{fontawesome5.sty}{%
+%% Monochrome micro-icon + concise label prefixes for the links row; falls back
+%% gracefully to muted text labels when fontawesome5 is absent.
+\newcommand{\sa@icon}[1]{\raisebox{-0.04ex}{\fontsize{7.8}{10}\selectfont#1}}
+\newif\ifsa@fa
+\sa@fafalse
+\IfFileExists{fontawesome5.sty}{\sa@fatrue}{}
+\ifsa@fa
   \RequirePackage{fontawesome5}
-  \newcommand{\sa@codeprefix}{\sa@icon{\faGithub}}
-  \newcommand{\sa@projectprefix}{\sa@icon{\faIcon[regular]{compass}}}
-  \newcommand{\sa@datasetprefix}{\sa@icon{\faIcon[regular]{folder-open}}}
-  \newcommand{\sa@modelprefix}{\sa@icon{\faIcon{cube}}}
-  \newcommand{\sa@demoprefix}{\sa@icon{\faIcon[regular]{window-maximize}}}
-  \newcommand{\sa@videoprefix}{\sa@icon{\faIcon[regular]{play-circle}}}
-  \newcommand{\sa@blogprefix}{\sa@icon{\faIcon[regular]{newspaper}}}
-  \newcommand{\sa@paperprefix}{\sa@icon{\faIcon[regular]{file-alt}}}
-  \newcommand{\sa@slidesprefix}{\sa@icon{\faIcon[regular]{clone}}}
-  \newcommand{\sa@contactprefix}{\sa@icon{\faIcon[regular]{envelope}}}
-}{%
+  \newcommand{\sa@metalabel}[2]{%
+    \textcolor{iconfg}{\sa@icon{#1}}\hspace{0.28em}\textcolor{mutedfg}{#2:}%
+  }
+  \newcommand{\sa@codeprefix}{\sa@metalabel{\faGithub}{Code}}
+  \newcommand{\sa@projectprefix}{\sa@metalabel{\faGlobe}{Project}}
+  \newcommand{\sa@datasetprefix}{\sa@metalabel{\faIcon[regular]{folder-open}}{Data}}
+  \newcommand{\sa@modelprefix}{\sa@metalabel{\faIcon{cube}}{Model}}
+  \newcommand{\sa@demoprefix}{\sa@metalabel{\faIcon[regular]{window-maximize}}{Demo}}
+  \newcommand{\sa@videoprefix}{\sa@metalabel{\faIcon[regular]{play-circle}}{Video}}
+  \newcommand{\sa@blogprefix}{\sa@metalabel{\faIcon[regular]{newspaper}}{Blog}}
+  \newcommand{\sa@paperprefix}{\sa@metalabel{\faIcon[regular]{file-alt}}{Paper}}
+  \newcommand{\sa@slidesprefix}{\sa@metalabel{\faIcon[regular]{clone}}{Slides}}
+  \newcommand{\sa@contactprefix}{\sa@metalabel{\faIcon[regular]{envelope}}{Contact}}
+\else
   \newcommand{\sa@codeprefix}{Code:}
   \newcommand{\sa@projectprefix}{Project:}
   \newcommand{\sa@datasetprefix}{Data:}
@@ -527,18 +686,18 @@
   \newcommand{\sa@paperprefix}{Paper:}
   \newcommand{\sa@slidesprefix}{Slides:}
   \newcommand{\sa@contactprefix}{Contact:}
-}
+\fi
 
 \newsavebox{\sa@metaitembox}
 \newcommand{\sa@metadataformat}[2][]{%
   \sbox{\sa@metaitembox}{%
-    \ifblank{#1}{}{{\fontsize{8.1}{10.5}\selectfont\textcolor{iconfg}{#1}}\hspace{0.38em}}%
-    {\fontsize{8.4}{11}\selectfont\textcolor{accentcolor}{#2}}%
+    \ifblank{#1}{}{{\fontsize{8.2}{10.5}\selectfont\textcolor{mutedfg}{#1}}\hspace{0.34em}}%
+    {\fontsize{8.3}{11}\selectfont\textcolor{accentcolor}{#2}}%
   }%
   \ifdim\wd\sa@metaitembox>\linewidth
     {%
-      \ifblank{#1}{}{\mbox{\fontsize{8.1}{10.5}\selectfont\textcolor{iconfg}{#1}}\nobreak\hspace{0.38em}\nobreak}%
-      {\fontsize{8.4}{11}\selectfont\textcolor{accentcolor}{#2}}%
+      \ifblank{#1}{}{\mbox{\fontsize{8.2}{10.5}\selectfont\textcolor{mutedfg}{#1}}\nobreak\hspace{0.34em}\nobreak}%
+      {\fontsize{8.3}{11}\selectfont\textcolor{accentcolor}{#2}}%
     }%
   \else
     \usebox{\sa@metaitembox}%
@@ -554,7 +713,7 @@
 }
 \newcommand{\sa@affiliationsep}{\sa@dotsep}
 \newcommand{\sa@contributionsep}{\hspace{0.85em}}
-\newcommand{\sa@metadatasep}{\hspace{1.25em}\allowbreak}
+\newcommand{\sa@metadatasep}{\hspace{1.15em}\allowbreak}
 
 \renewcommand{\title}[1]{\gdef\sa@title{#1}}
 \newcommand{\paperlogo}[2][0.40cm]{%
@@ -563,8 +722,10 @@
 \newcommand{\paperfooter}[1]{\gdef\sa@paperfooter{#1}}
 \renewcommand{\author}[2][]{%
   \ifdefempty{\sa@authorlist}
-    {\gdef\sa@authorlist{\sa@authorformat[#1]{#2}}}
-    {\gappto\sa@authorlist{\sa@authorsep\sa@authorformat[#1]{#2}}}%
+    {\gdef\sa@authorlist{\sa@authorformat[#1]{#2}}%
+     \gdef\sa@plainauthorlist{#2}}
+    {\gappto\sa@authorlist{\sa@authorsep\sa@authorformat[#1]{#2}}%
+     \gappto\sa@plainauthorlist{, #2}}%
 }
 \newcommand{\affiliation}[2][]{%
   \ifdefempty{\sa@affiliationlist}
@@ -620,18 +781,29 @@
 \newcommand{\paperdate}[1]{\gdef\sa@paperdate{#1}}
 \renewcommand{\date}[1]{\paperdate{#1}}
 
+\pdfstringdefDisableCommands{%
+  \def\\{ }%
+  \def\and{, }%
+  \def\newline{ }%
+  \def\thanks#1{}%
+  \def\footnote#1{}%
+  \def\sa@sups#1{}%
+}
+
 \newcommand{\sa@applyanon}{%
   \ifsa@anon
     \gdef\sa@logo{}%
     \gdef\sa@paperfooter{}%
     \gdef\sa@authorlist{\sa@authorformat{Anonymous Authors}}%
+    \gdef\sa@plainauthorlist{}%
     \gdef\sa@affiliationlist{}%
     \gdef\sa@contributionlist{}%
     \gdef\sa@paperdate{}%
     \gdef\sa@metadatalist{}%
   \else
     \ifdefempty{\sa@authorlist}
-      {\gdef\sa@authorlist{\sa@authorformat{Anonymous Authors}}}{}%
+      {\gdef\sa@authorlist{\sa@authorformat{Anonymous Authors}}%
+       \gdef\sa@plainauthorlist{Anonymous Authors}}{}%
   \fi
 }
 
@@ -692,21 +864,38 @@
       }%
       \ifdefempty{\sa@metadatalist}{}{%
         \vspace{7.5pt}%
-        {\setstretch{1.25}\sa@metadatalist\par}%
+        {\setstretch{1.28}\sa@metadatalist\par}%
       }%
     }%
-    \ifdefempty{\sa@abstract}{}{%
-      \vspace{16pt}%
-      {\fontsize{10.5}{13}\selectfont\bfseries\textcolor{inkfg}{Abstract}\par}%
-      \vspace{5pt}%
-      {\if@twocolumn\fontsize{9.4}{13.2}\else\fontsize{10.2}{15.0}\fi\selectfont
-       \color{inkfg}\sa@abstract\par}%
-    }%
-    \ifdefempty{\sa@keywords}{}{%
-      \ifdefempty{\sa@abstract}{\vspace{12pt}}{\vspace{6.5pt}}%
-      {\fontsize{9.0}{12}\selectfont
-        {\bfseries\textcolor{mutedfg}{Keywords:}}\hspace{0.45em}%
-        {\textcolor{inkfg}{\sa@keywords}}\par}%
+    \ifdefempty{\sa@abstract}{%
+      \ifdefempty{\sa@keywords}{}{%
+        \vspace{12pt}%
+        {\fontsize{9.0}{12}\selectfont
+          {\bfseries\textcolor{mutedfg}{Keywords:}}\hspace{0.45em}%
+          {\textcolor{inkfg}{\sa@keywords}}\par}%
+      }%
+    }{%
+      \vspace{14pt}%
+      \begingroup
+        \setlength{\fboxsep}{\if@twocolumn 9.5pt\else 11pt\fi}%
+        \setlength{\fboxrule}{0pt}%
+        \noindent\colorbox{surfacebg}{%
+          \begin{minipage}{\dimexpr\linewidth-2\fboxsep\relax}%
+            \setlength{\parindent}{0pt}%
+            \setlength{\parskip}{0.45\baselineskip}%
+            {\fontsize{10.2}{12.5}\selectfont\bfseries\textcolor{inkfg}{Abstract}\par}%
+            \vspace{-0.15\baselineskip}%
+            {\if@twocolumn\fontsize{9.4}{13.2}\else\fontsize{10.0}{14.6}\fi\selectfont
+             \color{inkfg}\sa@abstract\par}%
+            \ifdefempty{\sa@keywords}{}{%
+              \vspace{0.1\baselineskip}%
+              {\fontsize{8.8}{11.8}\selectfont
+                {\bfseries\textcolor{mutedfg}{Keywords:}}\hspace{0.45em}%
+                {\textcolor{inkfg}{\sa@keywords}}\par}%
+            }%
+          \end{minipage}%
+        }%
+      \endgroup\par
     }%
   \endgroup
   \FloatBarrier
@@ -717,30 +906,363 @@
   \thispagestyle{stage@first}%
   \begingroup
     \def\\{ }%
-    \hypersetup{pdftitle={\sa@title}}%
+    \ifsa@anon
+      \hypersetup{pdftitle={\sa@title},pdfauthor={}}%
+    \else
+      \hypersetup{pdftitle={\sa@title},pdfauthor={\sa@plainauthorlist}}%
+    \fi
   \endgroup
   \if@twocolumn
-    \twocolumn[\sa@maketitle\vspace{16pt}]%
+    \twocolumn[\sa@maketitle\vspace{14pt}]%
   \else
     \sa@maketitle
-    \vspace{8pt}%
+    \vspace{6pt}%
+  \fi
+  \ifsa@toc
+    \papertoc
   \fi
 }
 
 %% ---------------------------------------------------------------------------
-%% Appendix divider
+%% Editorial technical-report environments (enhanced layer; stage.sty provides
+%% zero-tcolorbox fallbacks when a venue class replaces stage.cls)
 %% ---------------------------------------------------------------------------
-\newcommand{\beginappendix}{%
-  \clearpage
-  \appendix
-  \phantomsection
+\newif\ifsa@tcolorbox
+\sa@tcolorboxfalse
+\IfFileExists{tcolorbox.sty}{\sa@tcolorboxtrue}{}
+\ifsa@tcolorbox
+  \RequirePackage{tcolorbox}
+  \tcbuselibrary{skins,breakable}
+  \newtcolorbox{takeaway}[1][]{%
+    enhanced,
+    breakable,
+    colback=surfacebg,
+    colframe=surfacebg,
+    boxrule=0pt,
+    arc=0pt,
+    outer arc=0pt,
+    borderline west={2pt}{0pt}{accentcolor},
+    left=9pt,
+    right=9pt,
+    top=6.5pt,
+    bottom=6.5pt,
+    before skip=8pt,
+    after skip=8pt,
+    fontupper=\small\color{inkfg},
+    before upper={%
+      \setlength{\parskip}{0.4\baselineskip}%
+      \ifblank{#1}{}{{\bfseries\textcolor{inkfg}{#1}\par\nobreak\vspace{2pt}}}%
+    }%
+  }
+  \newtcolorbox{promptbox}[1][]{%
+    enhanced,
+    breakable,
+    colback=surfacebg,
+    colframe=rulelight,
+    boxrule=0.45pt,
+    arc=1.5pt,
+    left=8.5pt,
+    right=8.5pt,
+    top=6.5pt,
+    bottom=6.5pt,
+    before skip=8pt,
+    after skip=8pt,
+    fontupper=\footnotesize\ttfamily\raggedright\color{inkfg},
+    before upper={%
+      \setlength{\parskip}{0.35\baselineskip}%
+      \ifblank{#1}{}{{\normalfont\footnotesize\bfseries\textcolor{mutedfg}{#1}\par\nobreak\vspace{3pt}}}%
+    }%
+  }
+\fi
+
+%% Anonymity-aware backmatter environments: render as clean unnumbered sections
+%% normally, and discard body silently without executing tokens under [anon].
+\NewDocumentEnvironment{acknowledgments}{+b}{%
+  \ifsa@anon\else
+    \section*{Acknowledgments}%
+    #1%
+  \fi
+}{}
+\NewDocumentEnvironment{contributions}{+b}{%
+  \ifsa@anon\else
+    \section*{Author Contributions}%
+    #1%
+  \fi
+}{}
+
+%% ---------------------------------------------------------------------------
+%% Main-body TOC (\papertoc, unified \tableofcontents) & spanning appendix TOC
+%% ---------------------------------------------------------------------------
+\newif\ifsa@toc@wastwocol
+\newif\ifsa@tocfirst
+\newlength{\sa@tocindent}
+
+\newcommand{\sa@tocdots}{%
+  \nobreak\hspace{0.35em}\leaders\hbox to 0.55em{\hss\textcolor{dotfg}{.}\hss}\hfill\nobreak\hspace{0.35em}%
+}
+
+\newif\ifsa@etoc
+\sa@etocfalse
+\IfFileExists{etoc.sty}{\sa@etoctrue}{}
+\ifsa@etoc
+  \RequirePackage{etoc}
+  \let\sa@etoc@tableofcontents\tableofcontents
+  \AtBeginDocument{\etocdepthtag.toc{sa@main}}
+  \newcommand{\sa@markappxheadtoc}{\etocdepthtag.toc{sa@appxhead}}
+  \newcommand{\sa@markappendixtoc}{\etocdepthtag.toc{sa@appendix}}
+
+  \newcommand{\sa@setpapertocstyle}{%
+    \ifsa@toc@wastwocol
+      \def\sa@toctitlefont{\fontsize{12.5}{15.5}\selectfont}%
+      \def\sa@tocsecfont{\fontsize{10.2}{13.5}\selectfont}%
+      \def\sa@tocsubsecfont{\fontsize{9.6}{13.0}\selectfont}%
+    \else
+      \def\sa@toctitlefont{\fontsize{13.5}{16.5}\selectfont}%
+      \def\sa@tocsecfont{\fontsize{10.5}{14}\selectfont}%
+      \def\sa@tocsubsecfont{\fontsize{10.0}{13.5}\selectfont}%
+    \fi
+    {\sa@tocsecfont\bfseries\global\sa@tocindent=1.8em\relax}%
+    \etocsettocstyle{%
+      \global\sa@tocfirsttrue
+      \setlength{\parindent}{0pt}%
+      \setlength{\parskip}{0pt}%
+      \noindent{\sa@toctitlefont\bfseries\textcolor{inkfg}{Contents}}\par
+      \nobreak\vspace{14pt}%
+    }{%
+      \par
+    }%
+    \etocsetstyle{section}
+      {}
+      {}
+      {%
+        \ifsa@tocfirst
+          \global\sa@tocfirstfalse
+        \else
+          \par\addpenalty{-150}\addvspace{0.75em}%
+        \fi
+        \begingroup
+          \sa@tocsecfont\bfseries
+          \parskip=0pt\rightskip=2.4em\parfillskip=-\rightskip
+          \interlinepenalty=10000
+          \etocifnumbered{%
+            \leftskip=\sa@tocindent\parindent=-\sa@tocindent
+            \leavevmode\color{inkfg}%
+            \makebox[\sa@tocindent][l]{\etocnumber}%
+          }{%
+            \leftskip=0pt\parindent=0pt
+            \leavevmode\color{inkfg}%
+          }%
+          \etocname
+          \nobreak\hskip 0.6em plus 1fill\nobreak
+          \makebox[1.6em][r]{\etocpage}\par
+        \endgroup
+        \nopagebreak[3]%
+      }
+      {}%
+    \etocsetstyle{subsection}
+      {}
+      {}
+      {%
+        \global\sa@tocfirstfalse
+        \par\addvspace{0.18em}%
+        \begingroup
+          \sa@tocsubsecfont\normalfont
+          \parskip=0pt\rightskip=2.4em\parfillskip=-\rightskip
+          \interlinepenalty=10000
+          \etocifnumbered{%
+            \leftskip=\dimexpr\sa@tocindent+2.4em\relax\parindent=-2.4em
+            \leavevmode\color{inkfg}%
+            \makebox[2.4em][l]{\etocnumber}%
+          }{%
+            \leftskip=\sa@tocindent\parindent=0pt
+            \leavevmode\color{inkfg}%
+          }%
+          \etocname
+          \sa@tocdots
+          \makebox[1.6em][r]{\etocpage}\par
+        \endgroup
+      }
+      {}%
+  }
+
+  \newcommand{\sa@setappendixtocstyle}{%
+    \if@twocolumn
+      \def\sa@appxtocfont{\footnotesize}%
+    \else
+      \def\sa@appxtocfont{\small}%
+    \fi
+    {\sa@appxtocfont\bfseries\global\sa@tocindent=1.6em\relax}%
+    \etocsettocstyle{%
+      \global\sa@tocfirsttrue
+      \setlength{\parindent}{0pt}%
+      \setlength{\parskip}{0pt}%
+      \noindent{\fontsize{10.0}{13}\selectfont\bfseries\textcolor{inkfg}{Appendix Contents}}\par
+      \nobreak\vspace{5pt}%
+    }{%
+      \par\vspace{10pt}%
+    }%
+    \etocsetstyle{section}
+      {}
+      {}
+      {%
+        \ifsa@tocfirst
+          \global\sa@tocfirstfalse
+        \else
+          \par\addpenalty{-150}\addvspace{0.35em}%
+        \fi
+        \begingroup
+          \sa@appxtocfont\bfseries
+          \parskip=0pt\rightskip=2.2em\parfillskip=-\rightskip
+          \interlinepenalty=10000
+          \etocifnumbered{%
+            \leftskip=\sa@tocindent\parindent=-\sa@tocindent
+            \leavevmode\color{inkfg}%
+            \makebox[\sa@tocindent][l]{\etocnumber}%
+          }{%
+            \leftskip=0pt\parindent=0pt
+            \leavevmode\color{inkfg}%
+          }%
+          \etocname
+          \nobreak\hskip 0.5em plus 1fill\nobreak
+          \makebox[1.5em][r]{\etocpage}\par
+        \endgroup
+        \nopagebreak[3]%
+      }
+      {}%
+    \etocsetstyle{subsection}
+      {}
+      {}
+      {%
+        \global\sa@tocfirstfalse
+        \par\addvspace{0.12em}%
+        \begingroup
+          \sa@appxtocfont\normalfont
+          \parskip=0pt\rightskip=2.2em\parfillskip=-\rightskip
+          \interlinepenalty=10000
+          \etocifnumbered{%
+            \leftskip=\dimexpr\sa@tocindent+2.2em\relax\parindent=-2.2em
+            \leavevmode\color{inkfg}%
+            \makebox[2.2em][l]{\etocnumber}%
+          }{%
+            \leftskip=\sa@tocindent\parindent=0pt
+            \leavevmode\color{inkfg}%
+          }%
+          \etocname
+          \sa@tocdots
+          \makebox[1.5em][r]{\etocpage}\par
+        \endgroup
+      }
+      {}%
+  }
+
+  \newcommand{\sa@papertoc@compact}{%
+    \etocsettagdepth{sa@main}{subsection}%
+    \etocsettagdepth{sa@appxhead}{section}%
+    \etocsettagdepth{sa@appendix}{none}%
+  }
+  \newcommand{\sa@papertoc@all}{%
+    \etocsettagdepth{sa@main}{subsection}%
+    \etocsettagdepth{sa@appxhead}{section}%
+    \etocsettagdepth{sa@appendix}{subsection}%
+  }
+  \newcommand{\sa@papertoc@main}{%
+    \etocsettagdepth{sa@main}{subsection}%
+    \etocsettagdepth{sa@appxhead}{none}%
+    \etocsettagdepth{sa@appendix}{none}%
+  }
+
+  \newcommand{\papertoc}[1][compact]{%
+    \ifblank{#1}{\def\sa@tocmode{compact}}{\def\sa@tocmode{#1}}%
+    \@ifundefined{sa@papertoc@\sa@tocmode}{%
+      \ClassError{stys/stage}{Unknown \string\papertoc\space mode `#1'}{%
+        Available modes are compact, main, and all.}%
+    }{%
+      \if@twocolumn
+        \sa@toc@wastwocoltrue
+        \onecolumn
+      \else
+        \sa@toc@wastwocolfalse
+        \clearpage
+      \fi
+      \begingroup
+        \hypersetup{linkcolor=inkfg,citecolor=inkfg,urlcolor=inkfg}%
+        \csname sa@papertoc@\sa@tocmode\endcsname
+        \sa@setpapertocstyle
+        \sa@etoc@tableofcontents
+      \endgroup
+      \ifsa@toc@wastwocol
+        \twocolumn
+      \else
+        \clearpage
+      \fi
+    }%
+  }
+
+  \renewcommand{\tableofcontents}{\papertoc[compact]}
+
+  \newcommand{\appendixtoc}{%
+    \begingroup
+      \hypersetup{linkcolor=inkfg,citecolor=inkfg,urlcolor=inkfg}%
+      \etocsettagdepth{sa@main}{none}%
+      \etocsettagdepth{sa@appxhead}{none}%
+      \etocsettagdepth{sa@appendix}{subsection}%
+      \sa@setappendixtocstyle
+      \sa@etoc@tableofcontents
+    \endgroup
+  }
+\else
+  \let\sa@orig@tableofcontents\tableofcontents
+  \newcommand{\sa@markappxheadtoc}{}
+  \newcommand{\sa@markappendixtoc}{}
+  \newcommand{\papertoc}[1][compact]{%
+    \if@twocolumn
+      \onecolumn
+      \begingroup
+        \hypersetup{linkcolor=inkfg,citecolor=inkfg,urlcolor=inkfg}%
+        \sa@orig@tableofcontents
+      \endgroup
+      \twocolumn
+    \else
+      \clearpage
+      \begingroup
+        \hypersetup{linkcolor=inkfg,citecolor=inkfg,urlcolor=inkfg}%
+        \sa@orig@tableofcontents
+      \endgroup
+      \clearpage
+    \fi
+  }
+  \renewcommand{\tableofcontents}{\papertoc[compact]}
+  \newcommand{\appendixtoc}{}
+\fi
+
+\newcommand{\sa@appendixbanner}{%
   \begingroup
     \setlength{\parindent}{0pt}%
     \setlength{\parskip}{0pt}%
     {\fontsize{14.5}{18}\selectfont\bfseries\textcolor{inkfg}{Appendix}\par}%
-    \vspace{6pt}%
+    \vspace{5pt}%
+    {\color{rulelight}\hrule height 0.4pt}%
+    \vspace{10pt}%
   \endgroup
-  \label{stage@appx}%
-  \addcontentsline{toc}{section}{Appendix}%
 }
 
+\newcommand{\beginappendix}{%
+  \if@twocolumn
+    \appendix
+    \twocolumn[\sa@appendixbanner]%
+    \phantomsection
+    \label{stage@appx}%
+    \sa@markappxheadtoc
+    \addcontentsline{toc}{section}{Appendix}%
+    \sa@markappendixtoc
+  \else
+    \clearpage
+    \appendix
+    \phantomsection
+    \sa@appendixbanner
+    \label{stage@appx}%
+    \sa@markappxheadtoc
+    \addcontentsline{toc}{section}{Appendix}%
+    \sa@markappendixtoc
+  \fi
+}

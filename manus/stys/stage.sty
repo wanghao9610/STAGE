@@ -3,79 +3,255 @@
 %%
 %% This package owns what the writing skills WRITE INTO the manuscript, so it is
 %% the layer that must survive a venue swap: the document class changes when a
-%% cycle adopts CVPR or NeurIPS, this line does not. \todo above all — every
-%% unsourced value in the paper is one of these, and execs/scpts/lint.sh counts
-%% them — plus the small set of macros that section and table files use.
+%% cycle adopts CVPR, NeurIPS, ICML, ICLR, ACL, or IEEE, this line does not.
+%% Zero tcolorbox and zero TikZ dependencies keep every venue copy clash-free.
 %%
 %% Provided here:
 %%   \todo{...}                 the unsourced-value marker (conventions §9a)
 %%   \parahead{...} \headbf{}   run-in paragraph heading, inline serif bold
 %%   \cmark \xmark              check and cross for comparison tables
 %%   \tablestyle{sep}{stretch}  compact table spacing, used inside a float
+%%   \bandedtable \topstrut \botstrut  Banded table rule/strut helpers
 %%   x{} y{} z{} P{} Y          fixed-width centered/left/right/tabularx columns
-%%   Light* colors              \rowcolor highlights that survive a venue swap
-%%   \figref \tabref \eqnref    cross-references that read the same everywhere
+%%   Light* & surface colors    guarded \rowcolor / surface tokens
+%%   theorem .. remark          independent-counter TL2025-safe amsthm envs
+%%   listings styling           restrained editorial defaults for lstlisting
+%%   takeaway, promptbox        pure-LaTeX fallbacks when stage.cls is absent
+%%   acknowledgments, contributions, \papertoc, \appendixtoc  portable fallbacks
+%%   \figref \tabref \eqnref    cleveref-aware cross-references with fallback
 %%   \algref                    one- and two-argument algorithm/line references
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesPackage{stys/stage}[2026/12/19 STAGE authoring macros]
+\ProvidesPackage{stys/stage}[2026/12/25 STAGE authoring macros]
 
-%% Content-level packages, loaded without options so a second load under
-%% stage.cls or a venue class is a silent no-op.
-\RequirePackage{graphicx}
-\@ifpackageloaded{subfigure}{}{%
+%% Guard content-level packages so loading under stage.cls or any venue class
+%% (including beamer, IEEEtran, revtex, acmart, llncs) never triggers clashes.
+\@ifpackageloaded{xcolor}{}{\RequirePackage{xcolor}}
+\@ifpackageloaded{graphicx}{}{\RequirePackage{graphicx}}
+\@ifpackageloaded{amsmath}{}{\RequirePackage{amsmath}}
+\@ifpackageloaded{amssymb}{}{\RequirePackage{amssymb}}
+\@ifpackageloaded{xspace}{}{\RequirePackage{xspace}}
+\@ifpackageloaded{booktabs}{}{\RequirePackage{booktabs}}
+\@ifpackageloaded{array}{}{\RequirePackage{array}}
+\@ifpackageloaded{tabularx}{}{\RequirePackage{tabularx}}
+\@ifpackageloaded{multirow}{}{\RequirePackage{multirow}}
+\@ifclassloaded{beamer}{}{%
+  \@ifpackageloaded{makecell}{}{\RequirePackage{makecell}}%
+  \@ifpackageloaded{colortbl}{}{\RequirePackage{colortbl}}%
+}
+\IfFileExists{pifont.sty}{%
+  \@ifpackageloaded{pifont}{}{\RequirePackage{pifont}}%
+}{}
+\@ifpackageloaded{subcaption}{}{%
   \@ifpackageloaded{subfig}{}{%
-    \RequirePackage{subcaption}%
+    \@ifpackageloaded{subfigure}{}{%
+      \@ifclassloaded{beamer}{}{%
+        \@ifclassloaded{IEEEtran}{}{%
+          \@ifclassloaded{revtex4-2}{}{%
+            \@ifclassloaded{revtex4-1}{}{%
+              \RequirePackage{subcaption}%
+            }%
+          }%
+        }%
+      }%
+    }%
   }%
 }
-\RequirePackage{booktabs}
-\RequirePackage{array}
-\RequirePackage{tabularx}
-\RequirePackage{multirow}
-\RequirePackage{makecell}
-\RequirePackage{colortbl}
-\RequirePackage{pifont}
-\RequirePackage{amsmath}
-\RequirePackage{amssymb}
-\RequirePackage{xspace}
-\RequirePackage{xcolor}
 
 \graphicspath{{figs/srcs/}}
+
+%% Guarded palette tokens (stage.cls or venue preambles keep precedence).
 \providecolor{accentcolor}{HTML}{000000}
+\providecolor{inkfg}{HTML}{111111}
+\providecolor{mutedfg}{HTML}{52525B}
+\providecolor{rulelight}{HTML}{D4D4D8}
+\providecolor{surfacebg}{HTML}{F7F8FA}
+
+\providecolor{LightYellow}{HTML}{FEFBE8}
+\providecolor{LightGreen}{HTML}{EAF6EE}
+\providecolor{LightRed}{HTML}{FDECEA}
+\providecolor{LightCyan}{HTML}{E6F6FA}
+\providecolor{LightBlue}{HTML}{EAF1FB}
+\providecolor{LightIndigo}{HTML}{EEF0FB}
+\providecolor{LightGray}{HTML}{F2F4F7}
 
 %% Unsourced-value marker (conventions §9a)
 \providecommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
 
-%% Prose helpers — match manuscript body typeface (serif bold) so run-in
-%% headings blend naturally under both stage.cls and any venue class.
+%% Prose helpers — match manuscript body typeface (serif bold). \addvspace
+%% merges cleanly with onecolumn parskip while giving twocolumn clean rhythm;
+%% \penalty-100 discourages breaking a run-in heading onto a column's last line.
 \providecommand{\headbf}[1]{\textbf{#1}}
-\providecommand{\parahead}[1]{\par\noindent\textbf{#1.}\hspace{0.45em}\ignorespaces}
+\providecommand{\parahead}[1]{%
+  \par\penalty-100%
+  \ifdim\parskip<0.45\baselineskip
+    \addvspace{\dimexpr 0.45\baselineskip - \parskip\relax}%
+  \fi
+  \noindent\textbf{#1.}\hspace{0.45em}\ignorespaces
+}
 
 %% Table helpers
-\providecommand{\cmark}{\ding{51}}
-\providecommand{\xmark}{\ding{55}}
+\@ifpackageloaded{pifont}{%
+  \providecommand{\cmark}{\ding{51}}%
+  \providecommand{\xmark}{\ding{55}}%
+}{%
+  \providecommand{\cmark}{\ensuremath{\checkmark}}%
+  \providecommand{\xmark}{\ensuremath{\times}}%
+}
 \providecommand{\tablestyle}[2]{\setlength{\tabcolsep}{#1}\renewcommand{\arraystretch}{#2}\centering\small}
+\providecommand{\bandedtable}{%
+  \setlength{\aboverulesep}{0pt}%
+  \setlength{\belowrulesep}{0pt}%
+}
+\providecommand{\topstrut}{\rule{0pt}{1.12em}}
+\providecommand{\botstrut}{\rule[-0.42em]{0pt}{0pt}}
 
-\newcolumntype{x}[1]{>{\centering\arraybackslash}p{#1pt}}
-\newcolumntype{y}[1]{>{\raggedright\arraybackslash}p{#1pt}}
-\newcolumntype{z}[1]{>{\raggedleft\arraybackslash}p{#1pt}}
-\newcolumntype{P}[1]{>{\centering\arraybackslash}p{#1}}
-\newcolumntype{Y}{>{\centering\arraybackslash}X}
+%% Guarded column types (P and Y stay centered for STAGE backward compatibility).
+\@ifundefined{NC@find@x}{\newcolumntype{x}[1]{>{\centering\arraybackslash}p{#1pt}}}{}
+\@ifundefined{NC@find@y}{\newcolumntype{y}[1]{>{\raggedright\arraybackslash}p{#1pt}}}{}
+\@ifundefined{NC@find@z}{\newcolumntype{z}[1]{>{\raggedleft\arraybackslash}p{#1pt}}}{}
+\@ifundefined{NC@find@P}{\newcolumntype{P}[1]{>{\centering\arraybackslash}p{#1}}}{}
+\@ifundefined{NC@find@Y}{\newcolumntype{Y}{>{\centering\arraybackslash}X}}{}
 
-\definecolor{LightYellow}{HTML}{FEFBE8}
-\definecolor{LightGreen}{HTML}{EAF6EE}
-\definecolor{LightRed}{HTML}{FDECEA}
-\definecolor{LightCyan}{HTML}{E6F6FA}
-\definecolor{LightBlue}{HTML}{EAF1FB}
-\definecolor{LightIndigo}{HTML}{EEF0FB}
-\definecolor{LightGray}{HTML}{F2F4F7}
+%% Independent-counter theorems (immune to TeX Live 2025 cleveref shared-counter
+%% bug and guarded against classes that pre-define theorem environments).
+\@ifpackageloaded{amsthm}{}{%
+  \@ifclassloaded{beamer}{}{%
+    \@ifclassloaded{llncs}{}{%
+      \@ifclassloaded{svjour3}{}{%
+        \RequirePackage{amsthm}%
+      }%
+    }%
+  }%
+}
+\@ifpackageloaded{amsthm}{%
+  \theoremstyle{plain}%
+  \@ifundefined{theorem}{\newtheorem{theorem}{Theorem}}{}%
+  \@ifundefined{lemma}{\newtheorem{lemma}{Lemma}}{}%
+  \@ifundefined{proposition}{\newtheorem{proposition}{Proposition}}{}%
+  \@ifundefined{corollary}{\newtheorem{corollary}{Corollary}}{}%
+  \theoremstyle{definition}%
+  \@ifundefined{definition}{\newtheorem{definition}{Definition}}{}%
+  \@ifundefined{assumption}{\newtheorem{assumption}{Assumption}}{}%
+  \theoremstyle{remark}%
+  \@ifundefined{remark}{\newtheorem{remark}{Remark}}{}%
+}{}
 
-%% Cross-references
+%% Guarded editorial styling for standard lstlisting (zero -shell-escape).
+\IfFileExists{listings.sty}{%
+  \@ifpackageloaded{listings}{}{\RequirePackage{listings}}%
+  \lstset{%
+    basicstyle=\footnotesize\ttfamily\color{inkfg},
+    keywordstyle=\bfseries\color{accentcolor},
+    commentstyle=\color{mutedfg},
+    stringstyle=\color{mutedfg},
+    numberstyle=\scriptsize\color{mutedfg},
+    backgroundcolor=\color{surfacebg},
+    rulecolor=\color{rulelight},
+    frame=tb,
+    framerule=0.45pt,
+    framesep=5pt,
+    xleftmargin=5pt,
+    xrightmargin=5pt,
+    framexleftmargin=5pt,
+    framexrightmargin=5pt,
+    aboveskip=8pt,
+    belowskip=8pt,
+    breaklines=true,
+    breakatwhitespace=true,
+    showstringspaces=false,
+    columns=fullflexible,
+    keepspaces=true,
+    upquote=true
+  }%
+}{}
+
+%% Zero-tcolorbox pure-LaTeX fallbacks active only when stage.cls is replaced
+%% by a venue class during submission conversion.
+\@ifundefined{takeaway}{%
+  \newenvironment{takeaway}[1][]{%
+    \par\addvspace{6pt}%
+    \noindent{\color{rulelight}\hrule height 0.45pt}\par\nobreak\vspace{4pt}%
+    \begin{list}{}{%
+      \setlength{\leftmargin}{0.9em}%
+      \setlength{\rightmargin}{0.4em}%
+      \setlength{\topsep}{0pt}%
+      \setlength{\partopsep}{0pt}%
+      \setlength{\parsep}{0.35\baselineskip}%
+    }\item\relax
+    \small
+    \def\stage@tempa{#1}%
+    \ifx\stage@tempa\@empty\else
+      {\bfseries #1}\par\nobreak\vspace{2pt}%
+    \fi
+  }{%
+    \end{list}%
+    \vspace{3pt}\noindent{\color{rulelight}\hrule height 0.45pt}%
+    \par\addvspace{6pt}%
+  }%
+}{}
+
+\@ifundefined{promptbox}{%
+  \newenvironment{promptbox}[1][]{%
+    \par\addvspace{6pt}%
+    \noindent{\color{rulelight}\hrule height 0.45pt}\par\nobreak\vspace{4pt}%
+    \begin{list}{}{%
+      \setlength{\leftmargin}{0.9em}%
+      \setlength{\rightmargin}{0.4em}%
+      \setlength{\topsep}{0pt}%
+      \setlength{\partopsep}{0pt}%
+      \setlength{\parsep}{0.35\baselineskip}%
+    }\item\relax
+    \def\stage@tempa{#1}%
+    \ifx\stage@tempa\@empty\else
+      {\normalfont\footnotesize\bfseries\textcolor{mutedfg}{#1}}\par\nobreak\vspace{2.5pt}%
+    \fi
+    \footnotesize\ttfamily\raggedright
+  }{%
+    \end{list}%
+    \vspace{3pt}\noindent{\color{rulelight}\hrule height 0.45pt}%
+    \par\addvspace{6pt}%
+  }%
+}{}
+
+\@ifundefined{acknowledgments}{%
+  \newenvironment{acknowledgments}{\section*{Acknowledgments}}{}%
+}{}
+\@ifundefined{contributions}{%
+  \newenvironment{contributions}{\section*{Author Contributions}}{}%
+}{}
+\providecommand{\papertoc}[1][]{}
+\providecommand{\appendixtoc}{}
+
+%% Cross-references: delegate to \cref when cleveref is loaded (honoring
+%% nameinlink), falling back cleanly under venue classes without cleveref.
+\newcommand{\stage@fallback@figref}[1]{Figure~\ref{#1}}
+\newcommand{\stage@fallback@tabref}[1]{Table~\ref{#1}}
+\newcommand{\stage@fallback@eqnref}[1]{Equation~\eqref{#1}}
+\newcommand{\stage@setup@refs}{%
+  \@ifpackageloaded{cleveref}{%
+    \let\stage@figref\cref
+    \let\stage@tabref\cref
+    \let\stage@eqnref\cref
+    \@ifundefined{cref@assumption@name}{%
+      \crefname{assumption}{Assumption}{Assumptions}%
+      \Crefname{assumption}{Assumption}{Assumptions}%
+    }{}%
+  }{%
+    \let\stage@figref\stage@fallback@figref
+    \let\stage@tabref\stage@fallback@tabref
+    \let\stage@eqnref\stage@fallback@eqnref
+  }%
+}
+\stage@setup@refs
+\AtBeginDocument{\stage@setup@refs}
+
 \providecommand{\figref}[1]{}
-\renewcommand{\figref}[1]{Figure~\ref{#1}}
+\renewcommand{\figref}[1]{\stage@figref{#1}}
 \providecommand{\tabref}[1]{}
-\renewcommand{\tabref}[1]{Table~\ref{#1}}
+\renewcommand{\tabref}[1]{\stage@tabref{#1}}
 \providecommand{\eqnref}[1]{}
-\renewcommand{\eqnref}[1]{Equation~\eqref{#1}}
+\renewcommand{\eqnref}[1]{\stage@eqnref{#1}}
+
 %% \algref is left to stys/stage.cls when active (its line labels include the
 %% algorithm number); this fallback handles venue classes uniformly.
 \@ifundefined{sa@algref@check}{%
