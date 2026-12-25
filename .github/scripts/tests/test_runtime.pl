@@ -2335,11 +2335,11 @@ TEX
         my $p3_framing = () = ($streams->[2] =~ /$re_rulemid/g);
         assert_num_eq($p3_framing, 2, "$cname page 3 body must draw symmetric rulemid headrule + footrule");
 
-        # Page 5 Appendix: symmetric rulemid headrule + footrule (2) and borderless \appendixtoc (appendix banner rulelight only = 1)
+        # Page 5 Appendix: symmetric rulemid headrule + footrule + appendix banner rule (3) and zero rulelight borders on borderless \appendixtoc (0)
         my $p5_framing = () = ($streams->[4] =~ /$re_rulemid/g);
         my $p5_light   = () = ($streams->[4] =~ /$re_rulelight/g);
-        assert_num_eq($p5_framing, 2, "$cname page 5 appendix must draw symmetric rulemid headrule + footrule");
-        assert_num_eq($p5_light,   1, "$cname page 5 borderless \\appendixtoc must draw only the rulelight appendix banner rule");
+        assert_num_eq($p5_framing, 3, "$cname page 5 appendix must draw symmetric rulemid headrule + footrule + appendix banner rule");
+        assert_num_eq($p5_light,   0, "$cname page 5 borderless \\appendixtoc must draw zero rulelight border rules");
         assert_true(scalar($streams->[4] =~ $re_dot),   "$cname page 5 \\appendixtoc must draw dotfg leaders");
         assert_true(scalar($streams->[4] =~ $re_blue),  "$cname page 5 prose ref must preserve stageblue after \\appendixtoc");
     }
@@ -2445,8 +2445,8 @@ TEX
     assert_true(scalar($m_streams->[8]  =~ $re_dot),  'explicit mode page 9 \\appendixtoc must draw dot leaders');
     my $mp9_framing = () = ($m_streams->[8] =~ /$re_rulemid/g);
     my $mp9_light   = () = ($m_streams->[8] =~ /$re_rulelight/g);
-    assert_num_eq($mp9_framing, 2, 'explicit mode page 9 appendix must draw symmetric rulemid headrule + footrule');
-    assert_num_eq($mp9_light,   1, 'explicit mode page 9 borderless \\appendixtoc must draw only the rulelight appendix banner rule');
+    assert_num_eq($mp9_framing, 3, 'explicit mode page 9 appendix must draw symmetric rulemid headrule + footrule + appendix banner rule');
+    assert_num_eq($mp9_light,   0, 'explicit mode page 9 borderless \\appendixtoc must draw zero rulelight border rules');
 
     # 4. Conditional Page-1 footer rule (\paperfooter vs [anon]), symmetric body rules, and rule-free plain pagestyle
     for my $fcase (

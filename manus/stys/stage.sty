@@ -62,7 +62,10 @@
 %% Guarded palette tokens (stage.cls or venue preambles keep precedence).
 \providecolor{accentcolor}{HTML}{000000}
 \providecolor{inkfg}{HTML}{111111}
+\providecolor{headerfg}{HTML}{18181B}
 \providecolor{mutedfg}{HTML}{52525B}
+\providecolor{rulemid}{HTML}{71717A}
+\providecolor{dotfg}{HTML}{A1A1AA}
 \providecolor{rulelight}{HTML}{D4D4D8}
 \providecolor{surfacebg}{HTML}{F7F8FA}
 
@@ -137,23 +140,25 @@
 }{}
 
 %% Guarded editorial styling for standard lstlisting (zero -shell-escape).
+%% When stage.cls is active, \sa@enhance@listings upgrades display listings
+%% into seamless editorial cards with a quiet line-number gutter.
 \IfFileExists{listings.sty}{%
   \@ifpackageloaded{listings}{}{\RequirePackage{listings}}%
   \lstset{%
-    basicstyle=\footnotesize\ttfamily\color{inkfg},
-    keywordstyle=\bfseries\color{accentcolor},
-    commentstyle=\color{mutedfg},
+    basicstyle=\linespread{1.04}\footnotesize\ttfamily\color{inkfg},
+    keywordstyle=\bfseries\color{inkfg},
+    commentstyle=\color{rulemid},
     stringstyle=\color{mutedfg},
-    numberstyle=\scriptsize\color{mutedfg},
-    backgroundcolor=\color{surfacebg},
-    rulecolor=\color{rulelight},
+    numberstyle=\scriptsize\color{dotfg},
+    backgroundcolor={},
+    rulecolor=\color{rulemid},
     frame=tb,
-    framerule=0.45pt,
-    framesep=5pt,
-    xleftmargin=5pt,
-    xrightmargin=5pt,
-    framexleftmargin=5pt,
-    framexrightmargin=5pt,
+    framerule=0.6pt,
+    framesep=5.5pt,
+    xleftmargin=6pt,
+    xrightmargin=6pt,
+    framexleftmargin=6pt,
+    framexrightmargin=6pt,
     aboveskip=8pt,
     belowskip=8pt,
     breaklines=true,
@@ -163,6 +168,7 @@
     keepspaces=true,
     upquote=true
   }%
+  \@ifundefined{sa@enhance@listings}{}{\sa@enhance@listings}%
 }{}
 
 %% Zero-tcolorbox pure-LaTeX fallbacks active only when stage.cls is replaced
@@ -193,22 +199,23 @@
 \@ifundefined{promptbox}{%
   \newenvironment{promptbox}[1][]{%
     \par\addvspace{6pt}%
-    \noindent{\color{rulelight}\hrule height 0.45pt}\par\nobreak\vspace{4pt}%
+    \noindent{\color{rulemid}\hrule height 0.6pt}\par\nobreak\vspace{4pt}%
     \begin{list}{}{%
       \setlength{\leftmargin}{0.9em}%
       \setlength{\rightmargin}{0.4em}%
       \setlength{\topsep}{0pt}%
       \setlength{\partopsep}{0pt}%
-      \setlength{\parsep}{0.35\baselineskip}%
+      \setlength{\parsep}{0.42\baselineskip}%
     }\item\relax
     \def\stage@tempa{#1}%
     \ifx\stage@tempa\@empty\else
-      {\normalfont\footnotesize\bfseries\textcolor{mutedfg}{#1}}\par\nobreak\vspace{2.5pt}%
+      {\normalfont\footnotesize\bfseries\textcolor{headerfg}{#1}}\par\nobreak
+      \vspace{2pt}{\color{rulelight}\hrule height 0.4pt}\par\nobreak\vspace{3.5pt}%
     \fi
-    \footnotesize\ttfamily\raggedright
+    \linespread{1.06}\footnotesize\ttfamily\raggedright\color{inkfg}%
   }{%
     \end{list}%
-    \vspace{3pt}\noindent{\color{rulelight}\hrule height 0.45pt}%
+    \vspace{3.5pt}\noindent{\color{rulemid}\hrule height 0.6pt}%
     \par\addvspace{6pt}%
   }%
 }{}

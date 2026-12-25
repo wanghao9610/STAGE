@@ -135,7 +135,7 @@
 \setlength{\@dblfpsep}{12pt}
 
 %% ---------------------------------------------------------------------------
-%% All-serif typography: XCharter + XCharter math + Inconsolata monospace
+%% Editorial typography: XCharter + XCharter math + Source Sans Pro + Inconsolata
 %% ---------------------------------------------------------------------------
 %% Load amsmath/amsfonts/amssymb/mathtools/amsthm before font and math packages
 %% so newtxmath integrates cleanly; load bm after newtxmath so bold math binds.
@@ -153,6 +153,13 @@
   }{%
     \RequirePackage[T1]{fontenc}%
     \RequirePackage{lmodern}%
+  }%
+  \IfFileExists{sourcesanspro.sty}{%
+    \RequirePackage[scale=0.92]{sourcesanspro}%
+  }{%
+    \IfFileExists{inter.sty}{%
+      \RequirePackage[scale=0.88]{inter}%
+    }{}%
   }%
   \IfFileExists{zi4.sty}{%
     \RequirePackage[scaled=0.90]{zi4}%
@@ -172,6 +179,27 @@
     }{}%
     \RequirePackage{XCharter}%
     \@ifpackageloaded{fontspec}{%
+      \IfFontExistsTF{SourceSansPro-Regular.otf}{%
+        \setsansfont{SourceSansPro}[%
+          Extension=.otf,%
+          UprightFont=*-Regular,%
+          ItalicFont=*-RegularIt,%
+          BoldFont=*-Bold,%
+          BoldItalicFont=*-BoldIt,%
+          Scale=0.92%
+        ]%
+      }{%
+        \IfFontExistsTF{Inter-Regular.otf}{%
+          \setsansfont{Inter}[%
+            Extension=.otf,%
+            UprightFont=*-Regular,%
+            ItalicFont=*-Italic,%
+            BoldFont=*-Bold,%
+            BoldItalicFont=*-BoldItalic,%
+            Scale=0.88%
+          ]%
+        }{}%
+      }%
       \IfFontExistsTF{Inconsolatazi4-Regular.otf}{%
         \setmonofont{Inconsolatazi4}[%
           Extension=.otf,%
@@ -209,19 +237,20 @@
 %% Editorial ink palette and optional restrained accent themes
 %% ---------------------------------------------------------------------------
 %% Headings, titles, and body text remain pure editorial ink. \papercolor sets
-%% the restrained accent applied to hyperlinks, citations, and callout bars:
+%% the restrained accent applied to hyperlinks, citations, and metadata icons:
 %%   black (charcoal ink, default) | blue (calm slate blue) |
 %%   green (deep pine) | slate (cool slate)
 \RequirePackage{xcolor}
 
 \definecolor{inkfg}{HTML}{111111}
 \definecolor{mutedfg}{HTML}{52525B}
-\definecolor{headerfg}{HTML}{3F3F46}
+\definecolor{headerfg}{HTML}{18181B}
 \definecolor{rulefg}{HTML}{52525B}
 \definecolor{rulemid}{HTML}{71717A}
-\definecolor{iconfg}{HTML}{71717A}
+\definecolor{iconfg}{HTML}{3F3F46}
 \definecolor{dotfg}{HTML}{A1A1AA}
 \definecolor{rulelight}{HTML}{D4D4D8}
+\definecolor{rulehair}{HTML}{E4E4E7}
 \definecolor{surfacebg}{HTML}{F7F8FA}
 
 \definecolor{stageblack}{HTML}{1F2937}
@@ -270,6 +299,9 @@
 \if@twocolumn
   \IfFileExists{stfloats.sty}{\RequirePackage{stfloats}}{}
 \fi
+%% Anchor footnotes to the bottom of the text area under \raggedbottom so
+%% short pages/columns do not leave excessive whitespace below footnotes.
+\IfFileExists{footmisc.sty}{\RequirePackage[bottom]{footmisc}}{}
 \RequirePackage{enumitem}
 \RequirePackage{pifont}
 \RequirePackage{url}
@@ -325,12 +357,12 @@
 \RequirePackage{algpseudocode}
 
 %% Editorial algorithm float style replacing stock pure-black `ruled`:
-%% 0.6pt rulefg top/bottom rules, 0.4pt rulelight under caption, balanced pads.
+%% 0.6pt rulefg top/bottom rules, 0.5pt rulemid under caption, balanced pads.
 \newcommand\fs@stagealg{%
   \def\@fs@cfont{\bfseries}%
   \let\@fs@capt\floatc@ruled
   \def\@fs@pre{{\color{rulefg}\hrule height0.6pt depth0pt}\kern4pt}%
-  \def\@fs@mid{\kern4pt{\color{rulelight}\hrule height0.4pt depth0pt}\kern4pt}%
+  \def\@fs@mid{\kern4pt{\color{rulemid}\hrule height0.5pt depth0pt}\kern4pt}%
   \def\@fs@post{\kern4pt{\color{rulefg}\hrule height0.6pt depth0pt}\relax}%
   \let\@fs@iftopcapt\iftrue
 }
@@ -426,11 +458,11 @@
   }%
 \fi
 
-%% Subtle footnote rule matching editorial hairlines.
+%% Editorial footnote rule matching rulemid hairlines (net 0pt vertical height).
 \renewcommand{\footnoterule}{%
   \kern-3pt
-  {\color{rulelight}\hrule width 0.30\columnwidth height 0.4pt}%
-  \kern2.6pt
+  {\color{rulemid}\hrule width 0.30\columnwidth height 0.55pt}%
+  \kern2.45pt
 }
 
 %% ---------------------------------------------------------------------------
@@ -640,7 +672,7 @@
 
 \newcommand{\sa@sups}[1]{%
   \ifblank{#1}{}{%
-    \textsuperscript{\normalfont\scriptsize\textcolor{mutedfg}{%
+    \textsuperscript{\normalfont\scriptsize\textcolor{inkfg}{%
       \begingroup\thinmuskip=1.2mu\medmuskip=1.2mu\ensuremath{#1}\endgroup
     }}%
   }%
@@ -649,22 +681,22 @@
   {\bfseries\fontsize{10.2}{13}\selectfont\textcolor{inkfg}{#2}\sa@sups{#1}}%
 }
 \newcommand{\sa@affiliationformat}[2][]{%
-  {\fontsize{9.2}{12.2}\selectfont\textcolor{mutedfg}{\sa@sups{#1}#2}}%
+  {\sffamily\fontsize{9.0}{12.2}\selectfont\textcolor{inkfg}{\sa@sups{#1}#2}}%
 }
 \newcommand{\sa@contributionformat}[2][]{%
-  {\fontsize{8.6}{11.5}\selectfont\textcolor{mutedfg}{\sa@sups{#1}\textit{#2}}}%
+  {\sffamily\fontsize{8.5}{11.5}\selectfont\textcolor{inkfg}{\sa@sups{#1}\textit{#2}}}%
 }
 
-%% Monochrome micro-icon + concise label prefixes for the links row; falls back
-%% gracefully to muted text labels when fontawesome5 is absent.
-\newcommand{\sa@icon}[1]{\raisebox{-0.04ex}{\fontsize{7.8}{10}\selectfont#1}}
+%% Accent-tinted micro-icon + bold editorial label prefixes for the links row;
+%% falls back gracefully to text labels when fontawesome5 is absent.
+\newcommand{\sa@icon}[1]{\raisebox{-0.05ex}{\fontsize{8.0}{10.5}\selectfont#1}}
 \newif\ifsa@fa
 \sa@fafalse
 \IfFileExists{fontawesome5.sty}{\sa@fatrue}{}
 \ifsa@fa
   \RequirePackage{fontawesome5}
   \newcommand{\sa@metalabel}[2]{%
-    \textcolor{iconfg}{\sa@icon{#1}}\hspace{0.28em}\textcolor{mutedfg}{#2:}%
+    {\normalfont\textcolor{accentcolor}{\sa@icon{#1}}}\hspace{0.26em}\textcolor{headerfg}{#2:}%
   }
   \newcommand{\sa@codeprefix}{\sa@metalabel{\faGithub}{Code}}
   \newcommand{\sa@projectprefix}{\sa@metalabel{\faGlobe}{Project}}
@@ -691,18 +723,21 @@
 
 \newsavebox{\sa@metaitembox}
 \newcommand{\sa@metadataformat}[2][]{%
-  \sbox{\sa@metaitembox}{%
-    \ifblank{#1}{}{{\fontsize{8.2}{10.5}\selectfont\textcolor{mutedfg}{#1}}\hspace{0.34em}}%
-    {\fontsize{8.3}{11}\selectfont\textcolor{accentcolor}{#2}}%
-  }%
-  \ifdim\wd\sa@metaitembox>\linewidth
-    {%
-      \ifblank{#1}{}{\mbox{\fontsize{8.2}{10.5}\selectfont\textcolor{mutedfg}{#1}}\nobreak\hspace{0.34em}\nobreak}%
-      {\fontsize{8.3}{11}\selectfont\textcolor{accentcolor}{#2}}%
+  \begingroup
+    \urlstyle{same}%
+    \sbox{\sa@metaitembox}{%
+      \ifblank{#1}{}{{\fontsize{8.1}{11}\selectfont\bfseries\textcolor{headerfg}{#1}}\hspace{0.24em}}%
+      {\fontsize{8.3}{11.2}\selectfont\textcolor{accentcolor}{#2}}%
     }%
-  \else
-    \usebox{\sa@metaitembox}%
-  \fi
+    \ifdim\wd\sa@metaitembox>\linewidth
+      {%
+        \ifblank{#1}{}{\mbox{\fontsize{8.1}{11}\selectfont\bfseries\textcolor{headerfg}{#1}}\nobreak\hspace{0.24em}\nobreak}%
+        {\fontsize{8.3}{11.2}\selectfont\textcolor{accentcolor}{#2}}%
+      }%
+    \else
+      \usebox{\sa@metaitembox}%
+    \fi
+  \endgroup
 }
 
 \newcommand{\sa@authorsep}{,\hspace{0.42em}}
@@ -714,7 +749,7 @@
 }
 \newcommand{\sa@affiliationsep}{\sa@dotsep}
 \newcommand{\sa@contributionsep}{\hspace{0.85em}}
-\newcommand{\sa@metadatasep}{\hspace{1.15em}\allowbreak}
+\newcommand{\sa@metadatasep}{\hspace{0.95em}\allowbreak}
 
 \renewcommand{\title}[1]{\gdef\sa@title{#1}}
 \newcommand{\paperlogo}[2][0.40cm]{%
@@ -864,7 +899,7 @@
         {\setstretch{1.15}\sa@contributionlist\par}%
       }%
       \ifdefempty{\sa@metadatalist}{}{%
-        \vspace{7.5pt}%
+        \vspace{8.5pt}%
         {\setstretch{1.28}\sa@metadatalist\par}%
       }%
     }%
@@ -872,11 +907,11 @@
       \ifdefempty{\sa@keywords}{}{%
         \vspace{12pt}%
         {\fontsize{9.0}{12}\selectfont
-          {\bfseries\textcolor{mutedfg}{Keywords:}}\hspace{0.45em}%
+          {\bfseries\textcolor{inkfg}{Keywords:}}\hspace{0.45em}%
           {\textcolor{inkfg}{\sa@keywords}}\par}%
       }%
     }{%
-      \vspace{14pt}%
+      \vspace{13pt}%
       \begingroup
         \setlength{\fboxsep}{\if@twocolumn 9.5pt\else 11pt\fi}%
         \setlength{\fboxrule}{0pt}%
@@ -891,7 +926,7 @@
             \ifdefempty{\sa@keywords}{}{%
               \vspace{0.1\baselineskip}%
               {\fontsize{8.8}{11.8}\selectfont
-                {\bfseries\textcolor{mutedfg}{Keywords:}}\hspace{0.45em}%
+                {\bfseries\textcolor{inkfg}{Keywords:}}\hspace{0.45em}%
                 {\textcolor{inkfg}{\sa@keywords}}\par}%
             }%
           \end{minipage}%
@@ -938,42 +973,205 @@
     enhanced,
     breakable,
     colback=surfacebg,
-    colframe=surfacebg,
+    colframe=rulemid,
     boxrule=0pt,
+    toprule=0.6pt,
+    bottomrule=0.6pt,
     arc=0pt,
     outer arc=0pt,
-    borderline west={2pt}{0pt}{accentcolor},
-    left=9pt,
-    right=9pt,
-    top=6.5pt,
-    bottom=6.5pt,
-    before skip=8pt,
-    after skip=8pt,
+    left=10pt,
+    right=10pt,
+    top=7.5pt,
+    bottom=7.5pt,
+    before skip=9pt,
+    after skip=9pt,
     fontupper=\small\color{inkfg},
     before upper={%
       \setlength{\parskip}{0.4\baselineskip}%
-      \ifblank{#1}{}{{\bfseries\textcolor{inkfg}{#1}\par\nobreak\vspace{2pt}}}%
+      \ifblank{#1}{}{{\bfseries\textcolor{inkfg}{#1}\par\nobreak\vspace{2.5pt}}}%
     }%
   }
   \newtcolorbox{promptbox}[1][]{%
     enhanced,
     breakable,
-    colback=surfacebg,
-    colframe=rulelight,
-    boxrule=0.45pt,
-    arc=1.5pt,
-    left=8.5pt,
-    right=8.5pt,
-    top=6.5pt,
-    bottom=6.5pt,
-    before skip=8pt,
-    after skip=8pt,
-    fontupper=\footnotesize\ttfamily\raggedright\color{inkfg},
-    before upper={%
-      \setlength{\parskip}{0.35\baselineskip}%
-      \ifblank{#1}{}{{\normalfont\footnotesize\bfseries\textcolor{mutedfg}{#1}\par\nobreak\vspace{3pt}}}%
-    }%
+    boxsep=0pt,
+    colback=white,
+    colframe=rulemid,
+    colbacktitle=surfacebg,
+    coltitle=headerfg,
+    boxrule=0pt,
+    toprule=0.6pt,
+    bottomrule=0.6pt,
+    titlerule=0.4pt,
+    titlerule style={rulelight},
+    arc=0pt,
+    outer arc=0pt,
+    left=\if@twocolumn 8.5pt\else 10pt\fi,
+    right=\if@twocolumn 8.5pt\else 10pt\fi,
+    top=\if@twocolumn 6.5pt\else 7.5pt\fi,
+    bottom=\if@twocolumn 6.5pt\else 7.5pt\fi,
+    lefttitle=\if@twocolumn 8.5pt\else 10pt\fi,
+    righttitle=\if@twocolumn 8.5pt\else 10pt\fi,
+    toptitle=\if@twocolumn 4.2pt\else 4.6pt\fi,
+    bottomtitle=\if@twocolumn 4.0pt\else 4.4pt\fi,
+    before skip=9pt,
+    after skip=9pt,
+    fonttitle=\sffamily\footnotesize\bfseries,
+    fontupper=\linespread{1.06}\footnotesize\ttfamily\raggedright\color{inkfg},
+    before upper={\setlength{\parskip}{0.46\baselineskip}},
+    title={#1}%
   }
+
+  %% Seamless editorial code block for standard lstlisting / \lstinputlisting
+  %% (called immediately by stage.sty after its portable \lstset so preamble
+  %% user \lstset overrides still take precedence; also hooked at BeginDocument
+  %% when listings is loaded without stage.sty).
+  \newif\ifsa@lst@enhanced
+  \sa@lst@enhancedfalse
+  \newif\ifsa@lst@boxed
+  \sa@lst@boxedfalse
+  \newif\ifsa@lst@leftnum
+  \sa@lst@leftnumfalse
+  \newlength{\sa@lst@gutter}
+  \newcommand{\sa@lst@lang}{}
+  \newcommand{\sa@lst@extractlang}[2][]{%
+    \ifblank{#1}{\def\sa@lst@lang{#2}}{\def\sa@lst@lang{#1}}%
+  }
+  \def\sa@lst@checkleft#1#2\@nil{%
+    \ifx#1\llap\sa@lst@leftnumtrue\else\sa@lst@leftnumfalse\fi
+  }
+  \tcbset{
+    sa@codecard/base/.style={
+      enhanced,
+      boxsep=0pt,
+      colback=white,
+      colframe=rulemid,
+      colbacktitle=surfacebg,
+      coltitle=headerfg,
+      boxrule=0pt,
+      toprule=0.6pt,
+      bottomrule=0.6pt,
+      titlerule=0.4pt,
+      titlerule style={rulelight},
+      arc=0pt,
+      outer arc=0pt,
+      right=\if@twocolumn 8.5pt\else 10pt\fi,
+      top=4.5pt,
+      bottom=5pt,
+      lefttitle=\if@twocolumn 8.5pt\else 10pt\fi,
+      righttitle=\if@twocolumn 8.5pt\else 10pt\fi,
+      toptitle=\if@twocolumn 2.6pt\else 2.8pt\fi,
+      bottomtitle=\if@twocolumn 2.4pt\else 2.6pt\fi,
+      fonttitle=\sffamily\scriptsize\bfseries,
+      before upper={\setlength{\parskip}{0pt}\setlength{\parindent}{0pt}}
+    },
+    sa@codecard/gutter/.style={
+      left=\dimexpr\sa@lst@gutter+\if@twocolumn 7pt\else 8.5pt\fi\relax,
+      lefttitle=\if@twocolumn 8.5pt\else 10pt\fi,
+      underlay={%
+        \begin{tcbclipinterior}
+          \fill[surfacebg] (interior.south west) rectangle ([xshift=\sa@lst@gutter]interior.north west);
+          \draw[rulehair, line width=0.4pt] ([xshift=\sa@lst@gutter]interior.south west) -- ([xshift=\sa@lst@gutter]interior.north west);
+        \end{tcbclipinterior}
+      }
+    },
+    sa@codecard/nogutter/.style={
+      left=\if@twocolumn 8.5pt\else 10pt\fi,
+      lefttitle=\if@twocolumn 8.5pt\else 10pt\fi
+    }
+  }
+  \newcommand{\sa@enhance@listings}{%
+    \ifsa@lst@enhanced\else
+      \sa@lst@enhancedtrue
+      \let\sa@orig@kv@language\KV@lst@language
+      \def\KV@lst@language##1{%
+        \lstKV@OptArg[]{##1}{\sa@lst@extractlang[####1]{####2}}%
+        \sa@orig@kv@language{##1}%
+      }%
+      \lstset{%
+        basicstyle=\linespread{0.96}\footnotesize\ttfamily\color{inkfg},
+        keywordstyle=\bfseries\color{inkfg},
+        commentstyle=\color{rulemid},
+        stringstyle=\color{mutedfg},
+        numberstyle=\sffamily\fontsize{6.8}{8}\selectfont\color{dotfg},
+        numbers=left,
+        numbersep=\if@twocolumn 11.5pt\else 14pt\fi,
+        backgroundcolor={},
+        frame=none,
+        aboveskip=0pt,
+        belowskip=0pt,
+        xleftmargin=0pt,
+        xrightmargin=0pt,
+        framexleftmargin=0pt,
+        framexrightmargin=0pt,
+        framesep=0pt,
+        breaklines=true,
+        breakatwhitespace=true,
+        showstringspaces=false,
+        columns=fullflexible,
+        keepspaces=true,
+        upquote=true
+      }%
+      \lst@AddToHook{PreInit}{%
+        \sa@lst@boxedfalse
+        \lst@ifdisplaystyle
+          \lst@ifbox\else
+            \sa@lst@boxedtrue
+            \setlength{\sa@lst@gutter}{\if@twocolumn 18pt\else 20.5pt\fi}%
+            \ifx\lst@PlaceNumber\@empty
+              \sa@lst@leftnumfalse
+            \else
+              \expandafter\sa@lst@checkleft\lst@PlaceNumber\@nil
+            \fi
+            \ifsa@lst@leftnum
+              \def\sa@lst@gutteropt{sa@codecard/gutter}%
+            \else
+              \def\sa@lst@gutteropt{sa@codecard/nogutter}%
+            \fi
+            \ifx\lst@float\relax
+              \def\sa@lst@breakopt{breakable}%
+              \def\sa@lst@skipopt{before skip=7pt,after skip=7pt}%
+              \ifx\lst@caption\relax\else
+                \ifx\lst@caption\@empty\else
+                  \def\sa@lst@skipopt{before skip=0pt,after skip=7pt}%
+                \fi
+              \fi
+              \ifx\lst@title\relax\else
+                \ifx\lst@title\@empty\else
+                  \def\sa@lst@skipopt{before skip=0pt,after skip=7pt}%
+                \fi
+              \fi
+            \else
+              \def\sa@lst@breakopt{unbreakable}%
+              \def\sa@lst@skipopt{before skip=0pt,after skip=0pt}%
+            \fi
+            \let\sa@lst@savedenv\@currenvir
+            \edef\sa@lst@open{%
+              \noexpand\begin{tcolorbox}[%
+                sa@codecard/base,%
+                \sa@lst@breakopt,%
+                \sa@lst@skipopt,%
+                \sa@lst@gutteropt,%
+                title={\unexpanded\expandafter{\sa@lst@lang}}%
+              ]%
+            }%
+            \sa@lst@open
+            \let\@currenvir\sa@lst@savedenv
+          \fi
+        \fi
+      }%
+      \lst@AddToHook{DeInit}{%
+        \ifsa@lst@boxed
+          \let\sa@lst@savedenv\@currenvir
+          \def\@currenvir{tcolorbox}%
+          \end{tcolorbox}%
+          \let\@currenvir\sa@lst@savedenv
+          \sa@lst@boxedfalse
+        \fi
+      }%
+    \fi
+  }
+  \AtBeginDocument{\@ifpackageloaded{listings}{\sa@enhance@listings}{}}
 \fi
 
 %% Anonymity-aware backmatter environments: render as clean unnumbered sections
@@ -1242,7 +1440,7 @@
     \setlength{\parskip}{0pt}%
     {\fontsize{14.5}{18}\selectfont\bfseries\textcolor{inkfg}{Appendix}\par}%
     \vspace{5pt}%
-    {\color{rulelight}\hrule height 0.4pt}%
+    {\color{rulemid}\hrule height 0.6pt}%
     \vspace{10pt}%
   \endgroup
 }
