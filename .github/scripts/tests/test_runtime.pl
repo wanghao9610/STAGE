@@ -2211,6 +2211,7 @@ BIB
     my $re_blue      = qr/0\.117\d*\s+0\.294\d*\s+0\.478\d*\s+rg/;
     my $re_ink       = qr/0\.066\d*\s+0\.066\d*\s+0\.066\d*\s+rg/;
     my $re_dot       = qr/0\.631\d*\s+0\.631\d*\s+0\.666\d*\s+rg/;
+    my $re_rulemid   = qr/0\.443\d*\s+0\.443\d*\s+0\.478\d*\s+rg/;
     my $re_rulelight = qr/0\.831\d*\s+0\.831\d*\s+0\.847\d*\s+rg/;
 
     my $page_text = sub {
@@ -2314,19 +2315,31 @@ TEX
         my $streams = $pdf_page_streams->("$fx->{paper}/wkdrs/builds/main.pdf");
         assert_num_eq(scalar(@$streams), 5, "$cname expected 5 pages");
 
-        # Page 2 standalone Contents: pure ink, muted dot leaders, zero stageblue, zero TOC border rules (headrule only)
+        # Page 1 cover/abstract with empty \paperlogo/\paperdate/\paperfooter: zero rulemid and zero rulelight draws (no dangling head/foot rules)
+        my $p1_framing = () = ($streams->[0] =~ /$re_rulemid/g);
+        my $p1_light   = () = ($streams->[0] =~ /$re_rulelight/g);
+        assert_num_eq($p1_framing, 0, "$cname page 1 with empty logo/date/footer must draw zero rulemid framing rules");
+        assert_num_eq($p1_light,   0, "$cname page 1 with empty logo/date/footer must draw zero rulelight rules");
+
+        # Page 2 standalone Contents: pure ink, muted dot leaders, zero stageblue, symmetric rulemid framing rules, zero rulelight TOC border rules
         assert_true(scalar($streams->[1] =~ $re_ink),   "$cname page 2 must draw inkfg text");
         assert_true(scalar($streams->[1] =~ $re_dot),   "$cname page 2 must draw muted dotfg leaders");
         assert_false(scalar($streams->[1] =~ $re_blue), "$cname page 2 TOC links must be pure ink under \\papercolor{blue}");
-        my $p2_rules = () = ($streams->[1] =~ /$re_rulelight/g);
-        assert_num_eq($p2_rules, 1, "$cname page 2 must have zero TOC border rules (headrule only)");
+        my $p2_framing = () = ($streams->[1] =~ /$re_rulemid/g);
+        my $p2_light   = () = ($streams->[1] =~ /$re_rulelight/g);
+        assert_num_eq($p2_framing, 2, "$cname page 2 must draw symmetric rulemid headrule + footrule");
+        assert_num_eq($p2_light,   0, "$cname page 2 must have zero rulelight TOC border rules");
 
-        # Page 3 §1: \papercolor{blue} preserved immediately after standalone TOC
+        # Page 3 §1: \papercolor{blue} preserved immediately after standalone TOC, symmetric rulemid body headrule + footrule
         assert_true(scalar($streams->[2] =~ $re_blue),  "$cname page 3 links must preserve stageblue after TOC");
+        my $p3_framing = () = ($streams->[2] =~ /$re_rulemid/g);
+        assert_num_eq($p3_framing, 2, "$cname page 3 body must draw symmetric rulemid headrule + footrule");
 
-        # Page 5 Appendix: borderless \appendixtoc (headrule + banner rule only = 2), dot leaders, preserved stageblue prose ref
-        my $p5_rules = () = ($streams->[4] =~ /$re_rulelight/g);
-        assert_num_eq($p5_rules, 2, "$cname page 5 borderless \\appendixtoc must have headrule + banner rule only");
+        # Page 5 Appendix: symmetric rulemid headrule + footrule (2) and borderless \appendixtoc (appendix banner rulelight only = 1)
+        my $p5_framing = () = ($streams->[4] =~ /$re_rulemid/g);
+        my $p5_light   = () = ($streams->[4] =~ /$re_rulelight/g);
+        assert_num_eq($p5_framing, 2, "$cname page 5 appendix must draw symmetric rulemid headrule + footrule");
+        assert_num_eq($p5_light,   1, "$cname page 5 borderless \\appendixtoc must draw only the rulelight appendix banner rule");
         assert_true(scalar($streams->[4] =~ $re_dot),   "$cname page 5 \\appendixtoc must draw dotfg leaders");
         assert_true(scalar($streams->[4] =~ $re_blue),  "$cname page 5 prose ref must preserve stageblue after \\appendixtoc");
     }
@@ -2430,10 +2443,57 @@ TEX
     assert_false(scalar($m_streams->[8] =~ $re_blue), 'explicit mode page 9 \\appendixtoc links must be pure ink under \\papercolor{blue}');
     assert_true(scalar($m_streams->[8]  =~ $re_ink),  'explicit mode page 9 \\appendixtoc must draw inkfg');
     assert_true(scalar($m_streams->[8]  =~ $re_dot),  'explicit mode page 9 \\appendixtoc must draw dot leaders');
-    my $mp9_rules = () = ($m_streams->[8] =~ /$re_rulelight/g);
-    assert_num_eq($mp9_rules, 2, 'explicit mode page 9 borderless \\appendixtoc must have headrule + banner rule only');
+    my $mp9_framing = () = ($m_streams->[8] =~ /$re_rulemid/g);
+    my $mp9_light   = () = ($m_streams->[8] =~ /$re_rulelight/g);
+    assert_num_eq($mp9_framing, 2, 'explicit mode page 9 appendix must draw symmetric rulemid headrule + footrule');
+    assert_num_eq($mp9_light,   1, 'explicit mode page 9 borderless \\appendixtoc must draw only the rulelight appendix banner rule');
 
-    # 4. Unknown \papertoc mode raises \ClassError{stys/stage}
+    # 4. Conditional Page-1 footer rule (\paperfooter vs [anon]), symmetric body rules, and rule-free plain pagestyle
+    for my $fcase (
+        ['footer',      '',     1, 1],
+        ['anon-footer', 'anon', 0, 0],
+    ) {
+        my ($fname, $fopts, $want_p1_rules, $want_footer_text) = @$fcase;
+        my $opt_str = length($fopts) ? "[$fopts]" : '';
+        fx_write($fx, 'manus/main.tex', <<"TEX");
+\\documentclass$opt_str\{stys/stage\}
+\\title{Footer Rule Regression}
+\\author{Jane Doe}
+\\paperfooter{Preprint footer note.}
+\\abstract{Short summary.}
+\\begin{document}
+\\maketitle
+\\clearpage
+\\section{Body Page}
+Body text on page two.
+\\clearpage
+\\thispagestyle{plain}
+Plain style page.
+\\end{document}
+TEX
+        my $fbuilt = fx_run($fx, ['bash', 'execs/run.sh', '--engine=pdflatex', '-gg'], timeout => 120);
+        assert_num_eq($fbuilt->{rc}, 0, "$fname build failed:\n$fbuilt->{stdout}\n$fbuilt->{stderr}");
+        my $flog = read_text("$fx->{paper}/wkdrs/builds/main.log");
+        assert_not_in('Underfull \vbox', $flog, $fname);
+
+        my $fstreams = $pdf_page_streams->("$fx->{paper}/wkdrs/builds/main.pdf");
+        assert_num_eq(scalar(@$fstreams), 3, "$fname expected 3 pages");
+        my $fp1_rules = () = ($fstreams->[0] =~ /$re_rulemid/g);
+        my $fp2_rules = () = ($fstreams->[1] =~ /$re_rulemid/g);
+        my $fp3_rules = () = ($fstreams->[2] =~ /$re_rulemid/g);
+        assert_num_eq($fp1_rules, $want_p1_rules, "$fname page 1 rulemid count");
+        assert_num_eq($fp2_rules, 2,              "$fname page 2 body must draw symmetric rulemid headrule + footrule");
+        assert_num_eq($fp3_rules, 0,              "$fname page 3 plain pagestyle must stay rule-free");
+
+        my $fp1_txt = $page_text->(1);
+        if ($want_footer_text) {
+            assert_in('Preprint footer note.', $fp1_txt, "$fname page 1 must render \\paperfooter");
+        } else {
+            assert_not_in('Preprint footer note.', $fp1_txt, "$fname [anon] page 1 must suppress \\paperfooter");
+        }
+    }
+
+    # 5. Unknown \papertoc mode raises \ClassError{stys/stage}
     fx_write($fx, 'manus/main.tex', <<'TEX');
 \documentclass{stys/stage}
 \begin{document}

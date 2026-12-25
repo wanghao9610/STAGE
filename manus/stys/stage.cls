@@ -97,7 +97,7 @@
     columnsep=0.68cm,
     headheight=15pt,
     headsep=15.5pt,
-    footskip=28pt
+    footskip=29.1pt
   ]{geometry}
   \setlength{\parindent}{1em}
   \setlength{\parskip}{0pt}
@@ -109,7 +109,7 @@
     right=2.90cm,
     headheight=15pt,
     headsep=16pt,
-    footskip=28pt
+    footskip=30.6pt
   ]{geometry}
   \RequirePackage[skip=0.52\baselineskip,indent=0pt]{parskip}
 \fi
@@ -218,6 +218,7 @@
 \definecolor{mutedfg}{HTML}{52525B}
 \definecolor{headerfg}{HTML}{3F3F46}
 \definecolor{rulefg}{HTML}{52525B}
+\definecolor{rulemid}{HTML}{71717A}
 \definecolor{iconfg}{HTML}{71717A}
 \definecolor{dotfg}{HTML}{A1A1AA}
 \definecolor{rulelight}{HTML}{D4D4D8}
@@ -433,7 +434,8 @@
 }
 
 %% ---------------------------------------------------------------------------
-%% Light editorial running header & footer (body drops footrule; plain styled)
+%% Light editorial running header & footer (symmetric body head/foot rules,
+%% conditional page-1 rules, rule-free plain)
 %% ---------------------------------------------------------------------------
 \RequirePackage{fancyhdr}
 
@@ -465,13 +467,13 @@
   }%
 }
 \newcommand{\sa@setheadrule}{%
-  \renewcommand{\headrulewidth}{0.4pt}%
+  \renewcommand{\headrulewidth}{0.75pt}%
   \renewcommand{\headrule}{%
-    {\color{rulelight}\hrule\@height\headrulewidth\@width\headwidth\vskip-\headrulewidth}%
+    {\color{rulemid}\hrule\@height\headrulewidth\@width\headwidth\vskip-\headrulewidth}%
   }%
 }
 \newcommand{\sa@setfootrule}{%
-  \renewcommand{\footrulewidth}{0.4pt}%
+  \renewcommand{\footrulewidth}{0.75pt}%
   \if@twocolumn
     \renewcommand{\footruleskip}{2.6pt}%
   \else
@@ -479,12 +481,12 @@
   \fi
   \@ifpackagelater{fancyhdr}{2021/01/01}{%
     \renewcommand{\footrule}{%
-      {\color{rulelight}\hrule\@width\headwidth\@height\footrulewidth}%
+      {\color{rulemid}\hrule\@width\headwidth\@height\footrulewidth}%
     }%
   }{%
     \renewcommand{\footrule}{%
       \vskip-\footruleskip\vskip-\footrulewidth
-      {\color{rulelight}\hrule\@width\headwidth\@height\footrulewidth}%
+      {\color{rulemid}\hrule\@width\headwidth\@height\footrulewidth}%
       \vskip\footruleskip
     }%
   }%
@@ -495,8 +497,7 @@
   \fancyhead[C]{\sa@printrunningtitle}%
   \fancyfoot[R]{\footnotesize\textcolor{headerfg}{\thepage}}%
   \sa@setheadrule
-  \renewcommand{\footrulewidth}{0pt}%
-  \renewcommand{\footrule}{}%
+  \sa@setfootrule
 }
 \fancypagestyle{stage@first}{%
   \fancyhf{}%
