@@ -66,6 +66,11 @@ cat > "${PROSE_TEST_DIR}/manus/secs/04_safe.tex" <<'EOF'
 However, the samples were normalized before training, and the same term is used throughout.
 % I hope this helps. This section delves into an evolving landscape.
 EOF
+cat > "${PROSE_TEST_DIR}/manus/secs/05_prompt.tex" <<'EOF'
+\begin{promptbox}[System Prompt]
+I hope this helps. This section delves into an evolving landscape and stands as a testament to simplicity.
+\end{promptbox}
+EOF
 cat > "${PROSE_TEST_DIR}/manus/tabs/04_results.tex" <<'EOF'
 I hope this helps. This section delves into the evolving landscape.
 \caption{This table stands as a testament to the result. It is important to note that all rows use the same split.}
@@ -94,6 +99,7 @@ if PROSE_TEST_OUT="$(cd "${PROSE_TEST_DIR}" && bash execs/scpts/lint.sh 2>&1)"; 
     for ignored in \
         'manus/secs/03_single-signal.tex:1: prose review' \
         'manus/secs/04_safe.tex:1: prose review' \
+        'manus/secs/05_prompt.tex:2: prose review' \
         'manus/tabs/04_results.tex:1: prose review' \
         'manus/figs/04_plot.tex:1: prose review' \
         'manus/figs/srcs/04_plot.tex:1: prose review'; do
@@ -224,6 +230,47 @@ if ANON_PRE_OUT="$(cd "${ANON_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2
     printf '%s\n' "${ANON_PRE_OUT}" | sed 's/^/      /'
     anon_lint_errors=1
 fi
+cat > "${ANON_TEST_DIR}/manus/main.tex" <<'EOF'
+\documentclass[onecolumn,anon]{stys/stage}
+\begin{document}
+\end{document}
+EOF
+cat > "${ANON_TEST_DIR}/manus/secs/01_anon.tex" <<'EOF'
+\section{Our Contributions}
+\subsection{Summary of Contributions}
+\parahead{Contributions} We summarize our contributions below.
+\paragraph{Key Contributions} Three findings follow.
+\begin{contributions}
+Alice led the experiments.
+\end{contributions}
+\section*{Author Contributions}
+\paragraph*{Author Contributions}
+\parahead{Author Contributions}
+\section*{Contributions}
+EOF
+if ANON_CONTRIB_OUT="$(cd "${ANON_TEST_DIR}" && ANON=true bash execs/scpts/lint.sh 2>&1)"; then
+    fail "identity-leak lint exited zero on contributions environment/headings"
+    anon_lint_errors=1
+fi
+for marker in \
+    'FAIL: ANON=true and 5 possible identity leak(s):' \
+    'manus/secs/01_anon.tex:5:' 'manus/secs/01_anon.tex:8:' \
+    'manus/secs/01_anon.tex:9:' 'manus/secs/01_anon.tex:10:' \
+    'manus/secs/01_anon.tex:11:'; do
+    grep -qF -- "${marker}" <<< "${ANON_CONTRIB_OUT}" || {
+        fail "identity-leak lint missed expected contributions leak: ${marker}"
+        printf '%s\n' "${ANON_CONTRIB_OUT}" | sed 's/^/      /'
+        anon_lint_errors=1
+    }
+done
+for ignored in 1 2 3 4; do
+    if grep -qF -- "manus/secs/01_anon.tex:${ignored}:" <<< "${ANON_CONTRIB_OUT}"; then
+        fail "identity-leak lint false-positived on ordinary contributions heading: manus/secs/01_anon.tex:${ignored}"
+        printf '%s\n' "${ANON_CONTRIB_OUT}" | sed 's/^/      /'
+        anon_lint_errors=1
+    fi
+done
+: > "${ANON_TEST_DIR}/manus/secs/01_anon.tex"
 printf '%s\n' 'ANON=true  # double-blind cycle' > "${ANON_TEST_DIR}/.env"
 ANON_VALUE_OUT="$(cd "${ANON_TEST_DIR}" && env -u ANON bash execs/scpts/lint.sh 2>&1)" && anon_value_rc=0 || anon_value_rc=$?
 if [[ "${anon_value_rc}" != 1 ]] ||

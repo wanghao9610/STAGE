@@ -10,6 +10,7 @@ use strict;
 use warnings;
 use utf8;
 
+use Compress::Zlib ();
 use Cwd qw(abs_path getcwd);
 use Digest::SHA qw(sha256_hex);
 use Encode qw(decode encode FB_DEFAULT);
@@ -1428,6 +1429,40 @@ TEX
     }
 }
 
+sub lint_test_promptbox_skip_and_contributions_anon {
+    my $fx = setup_lint_fx();
+    fx_write($fx, 'manus/secs/01_prompt.tex', <<'TEX');
+\begin{promptbox}[System Prompt]
+I hope this helps. This section delves into the evolving landscape and stands as a testament to simplicity.
+\end{promptbox}
+TEX
+    my $r_prose = fx_run($fx, ['bash', 'execs/scpts/lint.sh', '--no-build']);
+    assert_num_eq($r_prose->{rc}, 0, $r_prose->{stdout} . $r_prose->{stderr});
+    assert_not_in('prose review (', $r_prose->{stdout});
+
+    fx_write($fx, '.env', "ANON=true\n");
+    fx_write($fx, 'manus/secs/01_prompt.tex', <<'TEX');
+\section{Our Contributions}
+\subsection{Summary of Contributions}
+\parahead{Contributions} Key technical contributions follow.
+\begin{contributions}
+Author A designed the study.
+\end{contributions}
+\section*{Author Contributions}
+\subsection*{Authors' Contributions}
+\section*{Contributions.}
+TEX
+    my $r_anon = fx_run($fx, ['bash', 'execs/scpts/lint.sh', '--no-build']);
+    assert_num_eq($r_anon->{rc}, 1, $r_anon->{stdout} . $r_anon->{stderr});
+    assert_in('FAIL: ANON=true and 4 possible identity leak(s):', $r_anon->{stdout});
+    for my $ln (4, 7, 8, 9) {
+        assert_in("manus/secs/01_prompt.tex:$ln:", $r_anon->{stdout});
+    }
+    for my $cln (1, 2, 3) {
+        assert_not_in("manus/secs/01_prompt.tex:$cln:", $r_anon->{stdout});
+    }
+}
+
 sub lint_test_fls_freshness_blg_log_checks_verbatim_todo_and_utf8_prose {
     my $fx = setup_lint_fx();
     fx_write($fx, 'manus/secs/01_intro.tex', "Clean intro.\n");
@@ -1983,6 +2018,434 @@ TEX
     assert_in('HAL:hal-01234', $bbl);
 }
 
+sub build_test_stage_sty_standalone_venue_portability {
+    return 'SKIP: latexmk unavailable' unless defined which_exe('latexmk');
+    my $fx = new_fixture();
+    fx_copy($fx, 'manus/stys/stage.sty');
+    for my $rel ('execs/run.sh', 'execs/scpts/inputs.sh', 'latexmkrc') {
+        fx_copy($fx, $rel);
+    }
+    fx_write($fx, 'manus/main.tex', <<'TEX');
+\documentclass{article}
+\usepackage{stys/stage}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\begin{document}
+\papertoc
+\papertoc[all]
+\section{Introduction}
+\parahead{Venue fallback check}
+See \figref{fig:demo}, \tabref{tab:demo}, \eqnref{eq:demo}, \algref{alg:demo}, and \algref{alg:demo}{ln:step}.
+\begin{equation}\label{eq:demo}
+x = 1 + 1.
+\end{equation}
+\begin{theorem}\label{thm:demo}
+Every bounded monotone sequence converges.
+\end{theorem}
+\begin{lemma}\label{lem:demo}
+Auxiliary bound holds under venue swap.
+\end{lemma}
+\begin{takeaway}[Key Finding]
+Portable fallback renders cleanly without tcolorbox.
+\end{takeaway}
+\begin{promptbox}[System Prompt]
+\textbf{Role:} Summarize verified metrics strictly from evidence.
+\end{promptbox}
+\begin{lstlisting}[language=Python]
+def score(x):
+    return x * 2
+\end{lstlisting}
+\begin{figure}[ht]
+\centering
+\fbox{Demo Figure}
+\caption{Standalone figure.}
+\label{fig:demo}
+\end{figure}
+\begin{table}[ht]
+\tablestyle{4.5pt}{1.1}
+\bandedtable
+\caption{Standalone banded table.}
+\label{tab:demo}
+\begin{tabular}{lc}
+\toprule
+\rowcolor{LightBlue}
+\topstrut\textbf{Method} & \textbf{Check}\botstrut \\
+\midrule
+\rowcolor{LightGray}
+\topstrut STAGE & \cmark\botstrut \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{algorithm}[ht]
+\caption{Demo routine.}
+\label{alg:demo}
+\begin{algorithmic}[1]
+\State $y \gets x$ \label{ln:step}
+\end{algorithmic}
+\end{algorithm}
+\begin{acknowledgments}
+We thank colleagues for feedback.
+\end{acknowledgments}
+\begin{contributions}
+All authors contributed equally.
+\end{contributions}
+\appendix
+\appendixtoc
+\section{Details}
+Appendix content.
+\end{document}
+TEX
+    my $built = fx_run($fx, ['bash', 'execs/run.sh', '--engine=pdflatex', '-gg']);
+    assert_num_eq($built->{rc}, 0, $built->{stdout} . $built->{stderr});
+    assert_true(-f "$fx->{paper}/wkdrs/builds/main.pdf");
+    my $fls = read_text("$fx->{paper}/wkdrs/builds/main.fls");
+    my $log = read_text("$fx->{paper}/wkdrs/builds/main.log");
+    assert_not_in('tcolorbox.sty', $fls);
+    assert_not_in('tcolorbox.sty', $log);
+    assert_not_in('tikz.sty',      $fls);
+    assert_not_in('tikz.sty',      $log);
+    assert_not_in('There were undefined references', $log);
+    assert_not_in('LaTeX Warning: Reference',        $log);
+    if (defined which_exe('pdftotext')) {
+        my $txt = fx_run($fx, ['pdftotext', 'wkdrs/builds/main.pdf', '-']);
+        assert_num_eq($txt->{rc}, 0, $txt->{stderr});
+        for my $want (
+            'Theorem 1', 'Lemma 1', 'Key Finding', 'System Prompt',
+            'Figure 1', 'Table 1', 'Algorithm 1', 'Algorithm 1.1',
+            'Acknowledgments', 'Author Contributions',
+        ) {
+            assert_in($want, $txt->{stdout});
+        }
+        assert_not_in('Contents', $txt->{stdout});
+        assert_not_in('[all]',    $txt->{stdout});
+    }
+}
+
+sub build_test_stage_cls_main_toc_modes {
+    return 'SKIP: latexmk unavailable'   unless defined which_exe('latexmk');
+    return 'SKIP: pdftotext unavailable' unless defined which_exe('pdftotext');
+    if (defined which_exe('kpsewhich')) {
+        my $etoc_chk = run_proc(cmd => ['kpsewhich', 'etoc.sty'], timeout => 15);
+        return 'SKIP: etoc.sty unavailable' unless $etoc_chk->{rc} == 0 && $etoc_chk->{stdout} =~ /\S/;
+    }
+
+    my $fx = new_fixture();
+    copy_tree("$ROOT/manus/stys", "$fx->{paper}/manus/stys");
+    for my $rel ('execs/run.sh', 'execs/scpts/inputs.sh', 'latexmkrc') {
+        fx_copy($fx, $rel);
+    }
+    fx_write($fx, 'manus/bibs/reference.bib', <<'BIB');
+@article{demo2026,
+  author  = {Ada Lovelace},
+  title   = {Analytical Engine Notes},
+  journal = {Journal of Computing},
+  year    = {2026}
+}
+BIB
+
+    my $pdf_page_streams = sub {
+        my ($pdf_path) = @_;
+        my $pdf = read_bytes($pdf_path);
+        my %objs;
+        while ($pdf =~ /(?:^|\r?\n)(\d+)\s+0\s+obj\b(.*?)\bendobj/gs) {
+            $objs{$1} = $2;
+        }
+        for my $id (keys %objs) {
+            my $b = $objs{$id};
+            next unless $b =~ m{/Type\s*/ObjStm\b};
+            my ($n)     = ($b =~ m{/N\s+(\d+)});
+            my ($first) = ($b =~ m{/First\s+(\d+)});
+            next unless defined $n && defined $first && $b =~ /stream\r?\n(.*?)\r?\nendstream/s;
+            my $dec = Compress::Zlib::uncompress($1);
+            next unless defined $dec;
+            my $hdr  = substr($dec, 0, $first);
+            my $data = substr($dec, $first);
+            my @nums = ($hdr =~ /(\d+)/g);
+            for (my $i = 0; $i < 2 * $n; $i += 2) {
+                my ($oid, $off) = ($nums[$i], $nums[$i + 1]);
+                my $end = ($i + 3 < 2 * $n) ? $nums[$i + 3] : length($data);
+                $objs{$oid} = substr($data, $off, $end - $off);
+            }
+        }
+        my ($catalog)    = grep { $objs{$_} =~ m{/Type\s*/Catalog\b} } keys %objs;
+        my ($root_pages) = defined($catalog) ? ($objs{$catalog} =~ m{/Pages\s+(\d+)\s+0\s+R}) : ();
+        assert_true(defined($root_pages), "could not locate PDF /Pages root in $pdf_path");
+        my @page_ids;
+        my $collect;
+        $collect = sub {
+            my ($id) = @_;
+            my $body = $objs{$id} // '';
+            if ($body =~ m{/Type\s*/Pages\b}) {
+                my ($kids) = ($body =~ m{/Kids\s*\[([^\]]*)\]}s);
+                while (defined($kids) && $kids =~ /(\d+)\s+0\s+R/g) {
+                    $collect->($1);
+                }
+            } elsif ($body =~ m{/Type\s*/Page\b}) {
+                push @page_ids, $id;
+            }
+        };
+        $collect->($root_pages);
+        my @streams;
+        for my $pid (@page_ids) {
+            my $pbody = $objs{$pid} // '';
+            my @cids;
+            if ($pbody =~ m{/Contents\s+(\d+)\s+0\s+R}) {
+                @cids = ($1);
+            } elsif ($pbody =~ m{/Contents\s*\[([^\]]*)\]}s) {
+                my $list = $1;
+                push @cids, $1 while $list =~ /(\d+)\s+0\s+R/g;
+            }
+            my $s = '';
+            for my $cid (@cids) {
+                if (($objs{$cid} // '') =~ /stream\r?\n(.*?)\r?\nendstream/s) {
+                    my $raw = $1;
+                    my $dec = Compress::Zlib::uncompress($raw);
+                    $s .= defined($dec) ? $dec : $raw;
+                }
+            }
+            push @streams, $s;
+        }
+        return \@streams;
+    };
+
+    my $re_blue      = qr/0\.117\d*\s+0\.294\d*\s+0\.478\d*\s+rg/;
+    my $re_ink       = qr/0\.066\d*\s+0\.066\d*\s+0\.066\d*\s+rg/;
+    my $re_dot       = qr/0\.631\d*\s+0\.631\d*\s+0\.666\d*\s+rg/;
+    my $re_rulelight = qr/0\.831\d*\s+0\.831\d*\s+0\.847\d*\s+rg/;
+
+    my $page_text = sub {
+        my ($page_num) = @_;
+        my $r = fx_run($fx, ['pdftotext', '-f', "$page_num", '-l', "$page_num", 'wkdrs/builds/main.pdf', '-']);
+        assert_num_eq($r->{rc}, 0, $r->{stderr});
+        return $r->{stdout};
+    };
+
+    my $extract_span = sub {
+        my ($text, $start_marker, $end_marker, $label) = @_;
+        my ($span) = ($text =~ /\Q$start_marker\E(.*?)\Q$end_marker\E/s);
+        assert_true(defined($span), "missing span $start_marker..$end_marker ($label)\n--- TEXT ---\n$text");
+        return $span;
+    };
+
+    my $assert_compact_toc = sub {
+        my ($block, $label) = @_;
+        for my $want ('Contents', 'Main Intro', 'Main Sub', 'References', 'Appendix') {
+            assert_in($want, $block, "$label must include $want");
+        }
+        for my $forbid ('Appendix Alpha', 'Appendix Sub', 'A.1', 'Main Subsub') {
+            assert_not_in($forbid, $block, "$label must omit $forbid");
+        }
+    };
+
+    my $assert_appx_toc = sub {
+        my ($block, $label) = @_;
+        for my $want ('Appendix Contents', 'Appendix Alpha', 'Appendix Sub', 'A.1') {
+            assert_in($want, $block, "$label must include $want");
+        }
+        for my $forbid ('Main Intro', 'Main Sub', 'References') {
+            assert_not_in($forbid, $block, "$label must omit $forbid");
+        }
+    };
+
+    # 1 & 2. Class option [toc] in both 1-col and 2-col layouts with \papercolor{blue}:
+    # Page 1 cover/abstract, Page 2 standalone pure-ink borderless Contents,
+    # Page 3 §1 with preserved stageblue links, inline borderless \appendixtoc on Page 5.
+    for my $case (['onecol', 'toc'], ['twocol', 'twocolumn,toc']) {
+        my ($cname, $opts) = @$case;
+        fx_write($fx, 'manus/main.tex', <<"TEX");
+\\documentclass[$opts]{stys/stage}
+\\usepackage{stys/stage}
+\\papercolor{blue}
+\\title{TOC Mode Regression}
+\\author{Anonymous Authors}
+\\abstract{Minimal summary.}
+\\begin{document}
+\\maketitle
+\\section{Main Intro}\\label{sec:intro}
+Body paragraph citing \\citep{demo2026} and referencing \\cref{sec:sub}.
+\\subsection{Main Sub}\\label{sec:sub}
+Secondary paragraph.
+\\subsubsection{Main Subsub}
+Detail paragraph.
+\\clearpage
+\\bibliographystyle{stage}
+\\bibliography{bibs/reference}
+\\beginappendix
+APPXTOCBEGIN
+
+\\appendixtoc
+
+APPXTOCEND
+\\section{Appendix Alpha}
+Appendix prose referencing \\cref{sec:intro}.
+\\subsection{Appendix Sub}
+Appendix subsection prose.
+\\end{document}
+TEX
+        my $built = fx_run($fx, ['bash', 'execs/run.sh', '--engine=pdflatex', '-gg'], timeout => 120);
+        assert_num_eq($built->{rc}, 0, "$cname build failed:\n$built->{stdout}\n$built->{stderr}");
+        my $log = read_text("$fx->{paper}/wkdrs/builds/main.log");
+        assert_not_in('There were undefined references', $log, $cname);
+        assert_not_in('LaTeX Warning: Reference',        $log, $cname);
+        assert_not_in('Underfull \vbox',                 $log, $cname);
+
+        my $p1 = $page_text->(1);
+        assert_in('TOC Mode Regression', $p1, "$cname page 1 title");
+        assert_in('Minimal summary.',    $p1, "$cname page 1 abstract");
+        assert_not_in('Contents',        $p1, "$cname page 1 must not embed Contents");
+        assert_not_in('Main Intro',      $p1, "$cname page 1 must not start section 1");
+
+        my $p2 = $page_text->(2);
+        $assert_compact_toc->($p2, "$cname page 2 standalone [toc]");
+        assert_not_in('Minimal summary.', $p2, "$cname page 2 must be standalone Contents");
+        assert_not_in('Body paragraph',   $p2, "$cname page 2 must not contain section 1 prose");
+
+        my $p3 = $page_text->(3);
+        assert_in('Main Intro',     $p3, "$cname page 3 must start section 1");
+        assert_in('Body paragraph', $p3, "$cname page 3 body text");
+        assert_in('Main Sub',       $p3, "$cname page 3 subsection");
+        assert_in('Main Subsub',    $p3, "$cname page 3 subsubsection");
+
+        my $p5 = $page_text->(5);
+        my $appx_block = $extract_span->($p5, 'APPXTOCBEGIN', 'APPXTOCEND', "$cname \\appendixtoc");
+        $assert_appx_toc->($appx_block, "$cname \\appendixtoc");
+        assert_in('Appendix prose', $p5, "$cname \\appendixtoc must stay inline on appendix page");
+
+        my $streams = $pdf_page_streams->("$fx->{paper}/wkdrs/builds/main.pdf");
+        assert_num_eq(scalar(@$streams), 5, "$cname expected 5 pages");
+
+        # Page 2 standalone Contents: pure ink, muted dot leaders, zero stageblue, zero TOC border rules (headrule only)
+        assert_true(scalar($streams->[1] =~ $re_ink),   "$cname page 2 must draw inkfg text");
+        assert_true(scalar($streams->[1] =~ $re_dot),   "$cname page 2 must draw muted dotfg leaders");
+        assert_false(scalar($streams->[1] =~ $re_blue), "$cname page 2 TOC links must be pure ink under \\papercolor{blue}");
+        my $p2_rules = () = ($streams->[1] =~ /$re_rulelight/g);
+        assert_num_eq($p2_rules, 1, "$cname page 2 must have zero TOC border rules (headrule only)");
+
+        # Page 3 §1: \papercolor{blue} preserved immediately after standalone TOC
+        assert_true(scalar($streams->[2] =~ $re_blue),  "$cname page 3 links must preserve stageblue after TOC");
+
+        # Page 5 Appendix: borderless \appendixtoc (headrule + banner rule only = 2), dot leaders, preserved stageblue prose ref
+        my $p5_rules = () = ($streams->[4] =~ /$re_rulelight/g);
+        assert_num_eq($p5_rules, 2, "$cname page 5 borderless \\appendixtoc must have headrule + banner rule only");
+        assert_true(scalar($streams->[4] =~ $re_dot),   "$cname page 5 \\appendixtoc must draw dotfg leaders");
+        assert_true(scalar($streams->[4] =~ $re_blue),  "$cname page 5 prose ref must preserve stageblue after \\appendixtoc");
+    }
+
+    # 3. Default without [toc] (Page-1 teaser slot) + explicit standalone modes
+    # (\papertoc[main], \papertoc[all], unified \tableofcontents) + pure-ink \appendixtoc
+    fx_write($fx, 'manus/main.tex', <<'TEX');
+\documentclass{stys/stage}
+\usepackage{stys/stage}
+\papercolor{blue}
+\title{TOC Mode Regression}
+\author{Anonymous Authors}
+\abstract{Minimal summary.}
+\begin{document}
+\maketitle
+PAGEONETEASER
+
+\papertoc[main]
+
+AFTERMAINTOC
+
+\papertoc[all]
+
+AFTERALLTOC
+
+\tableofcontents
+
+AFTERSTDTOC
+\section{Main Intro}
+Body paragraph citing \citep{demo2026}.
+\subsection{Main Sub}
+Secondary paragraph.
+\clearpage
+\bibliographystyle{stage}
+\bibliography{bibs/reference}
+\beginappendix
+MODEAPPXBEGIN
+
+\appendixtoc
+
+MODEAPPXEND
+\section{Appendix Alpha}
+Appendix prose without hyperlinks.
+\subsection{Appendix Sub}
+Appendix subsection prose.
+\end{document}
+TEX
+    my $built_modes = fx_run($fx, ['bash', 'execs/run.sh', '--engine=pdflatex', '-gg'], timeout => 120);
+    assert_num_eq($built_modes->{rc}, 0, "modes build failed:\n$built_modes->{stdout}\n$built_modes->{stderr}");
+    my $log_modes = read_text("$fx->{paper}/wkdrs/builds/main.log");
+    assert_not_in('There were undefined references', $log_modes, 'explicit modes');
+    assert_not_in('LaTeX Warning: Reference',        $log_modes, 'explicit modes');
+    assert_not_in('Underfull \vbox',                 $log_modes, 'explicit modes');
+
+    my $m_streams = $pdf_page_streams->("$fx->{paper}/wkdrs/builds/main.pdf");
+    assert_num_eq(scalar(@$m_streams), 9, 'explicit modes expected 9 pages');
+
+    my $mp1 = $page_text->(1);
+    assert_in('Minimal summary.', $mp1, 'default page 1 abstract');
+    assert_in('PAGEONETEASER',    $mp1, 'default page 1 keeps space for teaser before manual \\papertoc');
+    assert_not_in('Contents',     $mp1, 'default class without [toc] must not auto-emit TOC');
+
+    my $mp2 = $page_text->(2);
+    for my $want ('Contents', 'Main Intro', 'Main Sub', 'References') {
+        assert_in($want, $mp2, '\papertoc[main] standalone page 2 must include ' . $want);
+    }
+    for my $forbid ('Appendix', 'Appendix Alpha', 'Appendix Sub', 'A.1', 'PAGEONETEASER', 'AFTERMAINTOC') {
+        assert_not_in($forbid, $mp2, '\papertoc[main] standalone page 2 must omit ' . $forbid);
+    }
+
+    my $mp4 = $page_text->(4);
+    for my $want ('Contents', 'Main Intro', 'Main Sub', 'References', 'Appendix', 'Appendix Alpha', 'Appendix Sub', 'A.1') {
+        assert_in($want, $mp4, '\papertoc[all] standalone page 4 must include ' . $want);
+    }
+    for my $forbid ('AFTERMAINTOC', 'AFTERALLTOC') {
+        assert_not_in($forbid, $mp4, '\papertoc[all] standalone page 4 must omit ' . $forbid);
+    }
+
+    my $mp6 = $page_text->(6);
+    $assert_compact_toc->($mp6, 'unified \tableofcontents standalone page 6');
+    for my $forbid ('AFTERALLTOC', 'AFTERSTDTOC') {
+        assert_not_in($forbid, $mp6, 'unified \tableofcontents standalone page 6 must omit ' . $forbid);
+    }
+
+    my $mp7 = $page_text->(7);
+    assert_in('AFTERSTDTOC', $mp7, 'page 7 resumes body after unified \\tableofcontents');
+    assert_in('Main Intro',  $mp7, 'page 7 starts section 1');
+
+    my $mp9 = $page_text->(9);
+    my $appx_block = $extract_span->($mp9, 'MODEAPPXBEGIN', 'MODEAPPXEND', '\appendixtoc');
+    $assert_appx_toc->($appx_block, '\appendixtoc');
+    assert_in('Appendix prose without hyperlinks.', $mp9, '\appendixtoc must stay inline on page 9');
+
+    # Pure-ink link enforcement on all standalone TOC pages (2, 4, 6) and \appendixtoc page (9),
+    # while body page 7 keeps stageblue citations.
+    for my $pidx (2, 4, 6) {
+        assert_false(scalar($m_streams->[$pidx - 1] =~ $re_blue), "explicit mode page $pidx TOC links must be pure ink");
+        assert_true(scalar($m_streams->[$pidx - 1]  =~ $re_dot),  "explicit mode page $pidx must draw dot leaders");
+    }
+    assert_true(scalar($m_streams->[6]  =~ $re_blue), 'explicit mode page 7 citation must stay stageblue');
+    assert_false(scalar($m_streams->[8] =~ $re_blue), 'explicit mode page 9 \\appendixtoc links must be pure ink under \\papercolor{blue}');
+    assert_true(scalar($m_streams->[8]  =~ $re_ink),  'explicit mode page 9 \\appendixtoc must draw inkfg');
+    assert_true(scalar($m_streams->[8]  =~ $re_dot),  'explicit mode page 9 \\appendixtoc must draw dot leaders');
+    my $mp9_rules = () = ($m_streams->[8] =~ /$re_rulelight/g);
+    assert_num_eq($mp9_rules, 2, 'explicit mode page 9 borderless \\appendixtoc must have headrule + banner rule only');
+
+    # 4. Unknown \papertoc mode raises \ClassError{stys/stage}
+    fx_write($fx, 'manus/main.tex', <<'TEX');
+\documentclass{stys/stage}
+\begin{document}
+\papertoc[bogus]
+\end{document}
+TEX
+    my $bad = fx_run($fx, ['bash', 'execs/run.sh', '--engine=pdflatex', '-gg'], timeout => 60);
+    assert_true($bad->{rc} != 0, 'unknown \\papertoc mode must fail build');
+    my $bad_log = read_text("$fx->{paper}/wkdrs/builds/main.log");
+    assert_in("Class stys/stage Error: Unknown \\papertoc mode `bogus'", $bad_log, 'unknown mode error message');
+}
+
 # =====================================================================
 # Suite Registry & Runner
 # =====================================================================
@@ -2045,6 +2508,7 @@ my @SUITES = (
         ['test_stage_refs_and_appx_page_boundaries', \&lint_test_stage_refs_and_appx_page_boundaries],
         ['test_prose_worth_noting_and_parahead_flush', \&lint_test_prose_worth_noting_and_parahead_flush],
         ['test_anon_hardened_parahead_ack_email_and_multiline_author', \&lint_test_anon_hardened_parahead_ack_email_and_multiline_author],
+        ['test_promptbox_skip_and_contributions_anon', \&lint_test_promptbox_skip_and_contributions_anon],
         ['test_fls_freshness_blg_log_checks_verbatim_todo_and_utf8_prose', \&lint_test_fls_freshness_blg_log_checks_verbatim_todo_and_utf8_prose],
     ]],
     ['InputsTests', [
@@ -2065,6 +2529,8 @@ my @SUITES = (
         ['test_run_sh_preserves_texinputs_trailing_colon_and_xelatex_lualatex_clean', \&build_test_run_sh_preserves_texinputs_trailing_colon_and_xelatex_lualatex_clean],
         ['test_real_build_clearpage_refs_and_appx_page_limit', \&build_test_real_build_clearpage_refs_and_appx_page_limit],
         ['test_run_sh_engine_flags_magic_comment_clean_and_stage_bst', \&build_test_run_sh_engine_flags_magic_comment_clean_and_stage_bst],
+        ['test_stage_sty_standalone_venue_portability', \&build_test_stage_sty_standalone_venue_portability],
+        ['test_stage_cls_main_toc_modes', \&build_test_stage_cls_main_toc_modes],
     ]],
 );
 

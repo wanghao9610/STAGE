@@ -808,6 +808,30 @@ sub style_test_missing_pdf_degrades_cleanly_and_missing_explicit_style_errors {
     assert_num_eq($bad->{rc}, 1, $bad->{stdout} . $bad->{stderr});
 }
 
+sub style_test_promptbox_and_structural_macros_skipped {
+    my $fx = new_fx();
+    my $sec = fx_write($fx, 'manus/secs/01_intro.tex', <<'TEX');
+\bandedtable
+\topstrut
+\botstrut
+\papertoc
+\papertoc[main]
+\papertoc[all]
+\tableofcontents
+\appendixtoc
+\begin{promptbox}[System Prompt]
+However, it seems we believe our prompt works well.
+\end{promptbox}
+Direct empirical sentence.
+TEX
+    my $r = fx_run_pl($fx, $STYLE_METRICS, [$sec]);
+    assert_num_eq($r->{rc}, 0, $r->{stdout} . $r->{stderr});
+    assert_in('Prose lines measured: 1', $r->{stdout});
+    assert_in('0.0 per 100 sentences (0/1 we/our/us)', $r->{stdout});
+    assert_in('0.0 per 100 sentences (0/1 hedged sentences)', $r->{stdout});
+    assert_in('0.0 per 100 sentences (0/1 explicit connectives', $r->{stdout});
+}
+
 sub style_test_skeleton_zero_prose_display_math_and_fifo {
     my $fx = new_fx();
     my $skel = fx_write($fx, 'manus/secs/01_skel.tex', <<'TEX');
@@ -1405,6 +1429,79 @@ TEX
     mkfifo("$pkg/fifo.tex", 0600) or die "mkfifo: $!\n";
     my $res_fifo = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg]);
     assert_num_eq($res_fifo->{rc}, 1, $res_fifo->{stdout} . $res_fifo->{stderr});
+}
+
+sub preflight_test_convert_scan_listings_amsthm_appendixtoc_and_contrib_anon {
+    my $fx = new_fx();
+    fx_write($fx, 'manus/main.tex', <<'TEX');
+\documentclass[anon]{stys/stage}
+\papercolor{slate}
+\begin{document}
+\papertoc[all]
+\beginappendix
+\appendixtoc
+\end{document}
+TEX
+    fx_write($fx, 'manus/secs/00_toc.tex', "\\papertoc[main]\n");
+    fx_write($fx, 'manus/secs/01_theory.tex', <<'TEX');
+% \papertoc commented out should not trigger
+\begin{theorem}
+Every bounded sequence has a convergent subsequence.
+\end{theorem}
+\begin{proof}
+Standard argument.
+\end{proof}
+Inline \lstinline|x = 1| and block:
+\begin{lstlisting}[language=Python]
+def f(x):
+    return x + 1
+\end{lstlisting}
+TEX
+    fx_write($fx, 'manus/secs/10_appendix.tex', "\\appendixtoc\n");
+
+    my $scan = fx_run_pl($fx, $PREFLIGHT, ['convert-scan']);
+    assert_num_eq($scan->{rc}, 0, $scan->{stdout} . $scan->{stderr});
+    assert_in('- amsthm:', $scan->{stdout});
+    assert_in('- listings:', $scan->{stdout});
+    assert_in('- \papertoc: lines 4', $scan->{stdout});
+    assert_in('- \appendixtoc: lines 6', $scan->{stdout});
+    assert_in('- \papertoc (body): manus/secs/00_toc.tex:1', $scan->{stdout});
+    assert_in('- \appendixtoc (body): manus/secs/10_appendix.tex:1', $scan->{stdout});
+    assert_not_in('manus/secs/01_theory.tex:1', $scan->{stdout});
+
+    my $pkg = "$fx->{base}/pkg_contrib_anon";
+    make_path($pkg);
+    write_text("$pkg/main.tex", <<'TEX');
+\documentclass[anon]{stys/stage}
+\begin{document}
+\section{Our Contributions}
+\subsection{Summary of Contributions}
+\parahead{Contributions} We present three findings.
+\paragraph{Key Contributions} Detailed below.
+\end{document}
+TEX
+    my $ok = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
+    assert_num_eq($ok->{rc}, 0, $ok->{stdout} . $ok->{stderr});
+    assert_not_in('[anon-leak]', $ok->{stdout});
+
+    write_text("$pkg/secs/04_back.tex", <<'TEX');
+\begin{contributions}
+Alice ran experiments.
+\end{contributions}
+\section*{Author Contributions}
+\parahead{Author Contributions}
+\section*{Contributions}
+% \begin{contributions}
+% \section*{Author Contributions}
+TEX
+    my $bad = fx_run_pl($fx, $PREFLIGHT, ['verify-pkg', $pkg, '--anon']);
+    assert_num_eq($bad->{rc}, 2, $bad->{stdout} . $bad->{stderr});
+    assert_in('[anon-leak] secs/04_back.tex:1: typeset author-contributions environment (\begin{contributions})', $bad->{stdout});
+    assert_in('[anon-leak] secs/04_back.tex:4: typeset author-contributions heading (\section)', $bad->{stdout});
+    assert_in('[anon-leak] secs/04_back.tex:5: typeset author-contributions heading (\parahead)', $bad->{stdout});
+    assert_in('[anon-leak] secs/04_back.tex:6: typeset author-contributions heading (\section)', $bad->{stdout});
+    assert_in('WARN [anon-comment] secs/04_back.tex:7:', $bad->{stdout});
+    assert_in('WARN [anon-comment] secs/04_back.tex:8:', $bad->{stdout});
 }
 
 sub preflight_test_verify_pkg_compile_catches_stys_texinputs_bug {
@@ -2082,6 +2179,7 @@ my @SUITES = (
     ['StyleMetricsTests', [
         ['test_all_six_bugs_fixed', \&style_test_all_six_bugs_fixed],
         ['test_missing_pdf_degrades_cleanly_and_missing_explicit_style_errors', \&style_test_missing_pdf_degrades_cleanly_and_missing_explicit_style_errors],
+        ['test_promptbox_and_structural_macros_skipped', \&style_test_promptbox_and_structural_macros_skipped],
         ['test_skeleton_zero_prose_display_math_and_fifo', \&style_test_skeleton_zero_prose_display_math_and_fifo],
     ]],
     ['AuditFigsTests', [
@@ -2104,6 +2202,7 @@ my @SUITES = (
         ['test_verify_pkg_forbidden_leaks_and_anon', \&preflight_test_verify_pkg_forbidden_leaks_and_anon],
         ['test_gate_camera_placeholders_manifest_tamper_and_template', \&preflight_test_gate_camera_placeholders_manifest_tamper_and_template],
         ['test_verify_pkg_anon_no_false_positives_and_fifo', \&preflight_test_verify_pkg_anon_no_false_positives_and_fifo],
+        ['test_convert_scan_listings_amsthm_appendixtoc_and_contrib_anon', \&preflight_test_convert_scan_listings_amsthm_appendixtoc_and_contrib_anon],
         ['test_verify_pkg_compile_catches_stys_texinputs_bug', \&preflight_test_verify_pkg_compile_catches_stys_texinputs_bug],
     ]],
     ['FigCheckTests', [
