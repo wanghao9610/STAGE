@@ -1167,8 +1167,8 @@ sub run_audit {
         ? join_path(dirname(dec_utf8($self_rp)), $CFG{fig_check_script})
         : undef;
 
-    my (@findings, @unchecked_notes, @row_reports, @pdf_warnings, @pdf_degraded);
-    my %audited_src_files;
+    my (@findings, @unchecked_notes, @info_notes, @row_reports, @pdf_warnings, @pdf_degraded);
+    my (%audited_src_files, %superseded_src_files);
     my (%planned_files, %planned_stems, %mates_origin_stems);
 
     my $slide_ext      = $CFG{slide_source_ext};
@@ -1288,40 +1288,90 @@ sub run_audit {
             }
 
             # PPTX pipeline checks
-            if (endswith_any($source_rel, [$slide_ext]) && ($status ne 'planned' || $src_exists)) {
-                my $sources_md = join_path($srcs_dir, $stem . $slide_src_suf);
-                my $render_yml = join_path($srcs_dir, $stem . $render_yml_suf);
-                my $pdf_path   = join_path($srcs_dir, $stem . $render_def_ext);
-                if (!path_exists_or_symlink($sources_md)) {
-                    push @row_issues,
-                        "[missing-pptx-companion] $fid: $CFG{srcs_dir}/$stem$slide_src_suf is missing";
-                } else {
-                    my $s_rel = rel_to_root($sources_md, $root);
-                    my ($s_issues, $s_unchk, $s_mates) = audit_src_anchors($root, $s_rel, $manifest, \%disk_sha_cache, 1);
-                    push @row_issues,      @$s_issues;
-                    push @unchecked_notes, @$s_unchk;
-                    push @row_cited_mates, @$s_mates;
-                    $audited_src_files{$s_rel} = 1;
+            if (endswith_any($source_rel, [$slide_ext])) {
+                for my $ext (@$legacy_exts) {
+                    $superseded_src_files{ lc("$CFG{srcs_dir}/$stem$ext") } = 1;
                 }
-                if (!path_exists_or_symlink($render_yml)) {
-                    push @row_issues,
-                        "[missing-pptx-companion] $fid: $CFG{srcs_dir}/$stem$render_yml_suf is missing";
-                } else {
-                    my $ym = parse_flat_yml(safe_read_text($render_yml, $root));
-                    if (defined $ym->{target_width_pt} && $ym->{target_width_pt} =~ /\A[0-9]+(?:\.[0-9]+)?\z/) {
-                        $render_target_w = $ym->{target_width_pt} + 0.0;
+                if ($status ne 'planned' || $src_exists) {
+                    my $sources_md = join_path($srcs_dir, $stem . $slide_src_suf);
+                    my $render_yml = join_path($srcs_dir, $stem . $render_yml_suf);
+                    my $pdf_path   = join_path($srcs_dir, $stem . $render_def_ext);
+                    if (!path_exists_or_symlink($sources_md)) {
+                        push @row_issues,
+                            "[missing-pptx-companion] $fid: $CFG{srcs_dir}/$stem$slide_src_suf is missing";
+                    } else {
+                        my $s_rel = rel_to_root($sources_md, $root);
+                        my ($s_issues, $s_unchk, $s_mates) = audit_src_anchors($root, $s_rel, $manifest, \%disk_sha_cache, 1);
+                        push @row_issues,      @$s_issues;
+                        push @unchecked_notes, @$s_unchk;
+                        push @row_cited_mates, @$s_mates;
+                        $audited_src_files{$s_rel} = 1;
                     }
-                    push @row_issues, check_render_yml($root, $render_yml, $src_path, $pdf_path);
+                    if (!path_exists_or_symlink($render_yml)) {
+                        push @row_issues,
+                            "[missing-pptx-companion] $fid: $CFG{srcs_dir}/$stem$render_yml_suf is missing";
+                    } else {
+                        my $ym = parse_flat_yml(safe_read_text($render_yml, $root));
+                        if (defined $ym->{target_width_pt} && $ym->{target_width_pt} =~ /\A[0-9]+(?:\.[0-9]+)?\z/) {
+                            $render_target_w = $ym->{target_width_pt} + 0.0;
+                        }
+                        push @row_issues, check_render_yml($root, $render_yml, $src_path, $pdf_path);
+                        my $sup_raw = $ym->{superseded_source} // '';
+                        my $sup_sha = lc($ym->{superseded_source_sha256} // '');
+                        if ($sup_raw ne '' && $sup_sha ne '') {
+                            my $sup_norm = $sup_raw;
+                            $sup_norm =~ s{\A(?:\./)+}{};
+                            if ($sup_norm ne '' && substr($sup_norm, 0, 1) ne '/' && !has_dotdot_part($sup_norm) && index($sup_norm, '\\') < 0) {
+                                my $sup_path = (index($sup_norm, '/') >= 0)
+                                    ? join_path($root, $sup_norm)
+                                    : join_path(posix_parent($render_yml), $sup_norm);
+                                if (path_exists_or_symlink($sup_path)) {
+                                    my $sup_resolved = ensure_regular_file($sup_path, $root);
+                                    $superseded_src_files{ lc(rel_to_root($sup_resolved, $root)) } = 1;
+                                    $superseded_src_files{ lc(rel_to_root($sup_path, $root)) } = 1;
+                                    my $actual_sup_sha = sha256_file($sup_path, $root);
+                                    if ($actual_sup_sha ne $sup_sha) {
+                                        push @info_notes,
+                                            "superseded reference $sup_raw was modified while outline Source is $source_rel";
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             # Local editable .html / .py / .tex / .drawio source checks
             elsif (endswith_any($source_rel, $legacy_exts)) {
-                my $leftover_pptx = join_path($srcs_dir, $stem . $slide_ext);
-                my $sources_md    = join_path($srcs_dir, $stem . $slide_src_suf);
-                my $render_yml    = join_path($srcs_dir, $stem . $render_yml_suf);
-                my $pdf_path      = join_path($srcs_dir, $stem . $render_def_ext);
-                my $has_leftover  = path_exists_or_symlink($leftover_pptx);
-                if ($has_leftover) {
+                my $leftover_pptx  = join_path($srcs_dir, $stem . $slide_ext);
+                my $sources_md     = join_path($srcs_dir, $stem . $slide_src_suf);
+                my $render_yml     = join_path($srcs_dir, $stem . $render_yml_suf);
+                my $pdf_path       = join_path($srcs_dir, $stem . $render_def_ext);
+                my $has_leftover   = path_exists_or_symlink($leftover_pptx);
+                my $has_render_yml = path_exists_or_symlink($render_yml);
+                my $ym;
+                if ($has_render_yml && ($has_leftover || endswith_any($source_rel, $render_exts))) {
+                    $ym = parse_flat_yml(safe_read_text($render_yml, $root));
+                }
+                my $rec_pptx_sha           = defined($ym) ? lc($ym->{pptx_sha256} // '') : '';
+                my $rec_pptx_src           = defined($ym) ? lc($ym->{pptx_source_sha256} // '') : '';
+                my $is_managed_companion   = ($has_leftover && $rec_pptx_sha ne '') ? 1 : 0;
+                my $has_unmanaged_leftover = ($has_leftover && !$is_managed_companion) ? 1 : 0;
+
+                if ($is_managed_companion) {
+                    my $actual_pptx_sha = sha256_file($leftover_pptx, $root);
+                    if ($actual_pptx_sha ne $rec_pptx_sha) {
+                        push @row_issues,
+                            "[pptx-edited-pending-adopt] $fid: $CFG{srcs_dir}/$stem$slide_ext was edited since export "
+                            . "(run stage-figs-designer adopt-pptx $fid to promote, or stage-figs-designer pptx $fid to overwrite)";
+                    } elsif ($src_exists && $rec_pptx_src ne '') {
+                        my $actual_src_sha = sha256_file($src_path, $root);
+                        if ($actual_src_sha ne $rec_pptx_src) {
+                            push @row_issues,
+                                "[pptx-export-stale] $fid: $CFG{srcs_dir}/$stem$slide_ext is stale after $source_rel changed "
+                                . "(run stage-figs-designer pptx $fid to refresh)";
+                        }
+                    }
+                } elsif ($has_unmanaged_leftover) {
                     push @row_issues,
                         "[leftover-pptx] $fid: legacy source $source_rel has leftover $CFG{srcs_dir}/$stem$slide_ext";
                 }
@@ -1342,9 +1392,8 @@ sub run_audit {
                         $audited_src_files{$s_rel} = 1;
                     }
                 }
-                if (endswith_any($source_rel, $render_exts) && !$has_leftover) {
-                    if (path_exists_or_symlink($render_yml)) {
-                        my $ym = parse_flat_yml(safe_read_text($render_yml, $root));
+                if (endswith_any($source_rel, $render_exts) && !$has_unmanaged_leftover) {
+                    if ($has_render_yml) {
                         if (defined $ym->{target_width_pt} && $ym->{target_width_pt} =~ /\A[0-9]+(?:\.[0-9]+)?\z/) {
                             $render_target_w = $ym->{target_width_pt} + 0.0;
                         }
@@ -1508,7 +1557,8 @@ sub run_audit {
             my ($stem) = split /\./, $name, 2;
 
             if ((endswith_any($low, [$slide_src_suf]) || endswith_any($low, $legacy_exts))
-                && !$audited_src_files{$rel})
+                && !$audited_src_files{$rel}
+                && !$superseded_src_files{ lc($rel) })
             {
                 my ($s_issues, $s_unchk) = audit_src_anchors($root, $rel, $manifest, \%disk_sha_cache, 1);
                 push @findings,        @$s_issues;
@@ -1601,6 +1651,8 @@ sub run_audit {
     @findings = sort grep { !$f_seen{$_}++ } @findings;
     my %u_seen;
     @unchecked_notes = sort grep { !$u_seen{$_}++ } @unchecked_notes;
+    my %n_seen;
+    @info_notes = sort grep { !$n_seen{$_}++ } @info_notes;
     my %w_seen;
     @pdf_warnings = sort grep { !$w_seen{$_}++ } @pdf_warnings;
     my %d_seen;
@@ -1650,6 +1702,13 @@ sub run_audit {
         print "\n## Unchecked src entries (no sha256 recorded)\n";
         for my $item (@unchecked_notes) {
             print "- $item\n";
+        }
+    }
+
+    if (@info_notes) {
+        print "\n## Notes\n";
+        for my $item (@info_notes) {
+            print "- note: $item\n";
         }
     }
 

@@ -14,12 +14,16 @@
 #           [--chapter FILE] [--width <pt>] [--end <text>] [--dpi 144]
 #           [--caption FILE] [--engine ENGINE]
 #   grid    <out.png> LABEL=IMG ... [--per-row 2] [--width 1500]
-#   pages   <doc.pdf> <out.png> [--pages 1 2 ...] [--range 1-8]
-#           [--per-row 4] [--dpi 110]
-#   measure [--main manus/main.tex] [--template cycls/<cycle>/template]
-#           [--engine ENGINE]
+#   pages    <doc.pdf> <out.png> [--pages 1 2 ...] [--range 1-8]
+#            [--per-row 4] [--dpi 110]
+#   measure  [--main manus/main.tex] [--template cycls/<cycle>/template]
+#            [--engine ENGINE]
+#   pptx     <src.html|src.svg> <out.pptx> [--slide-size paper|16x9]
+#            [--render-yml PATH] [...] (forwards to sibling fig_pptx.pl export)
+#   pptx-pdf <src.pptx> [out.pdf] [--soffice PATH] [--external-pdf PATH]
+#            [--render-yml PATH] [...] (forwards to sibling fig_pptx.pl to-pdf)
 #
-# Exit codes: 0 = ok, 1 = error.
+# Exit codes: 0 = ok, 1 = error (pptx-pdf forwards exit code 2 when degraded).
 
 use strict;
 use warnings;
@@ -59,6 +63,7 @@ my %CFG = (
     default_pages_d => 110,
     measure_marker  => 'STAGE_MEASURE',
     manus_dir       => 'manus',
+    fig_pptx_script => 'fig_pptx.pl',
 );
 
 my @CLEANUP_FILES;
@@ -216,6 +221,57 @@ sub html_escape {
     $s =~ s/>/&gt;/g;
     $s =~ s/"/&quot;/g;
     return $s;
+}
+
+sub strip_yaml_value {
+    my ($raw) = @_;
+    my $s = trim($raw);
+    return '' if $s eq '';
+    my $first = substr($s, 0, 1);
+    if ($first eq "'" || $first eq '"') {
+        my @ch = split //, $s;
+        my $n  = scalar @ch;
+        my @out;
+        my $i = 1;
+        while ($i < $n) {
+            if ($first eq '"' && $ch[$i] eq '\\' && $i + 1 < $n) {
+                push @out, $ch[$i + 1];
+                $i += 2;
+                next;
+            }
+            if ($ch[$i] eq $first) {
+                return join('', @out);
+            }
+            push @out, $ch[$i];
+            $i++;
+        }
+        $s =~ s/\A["']+//;
+        $s =~ s/["']+\z//;
+        return $s;
+    }
+    my @ch = split //, $s;
+    for my $idx (0 .. $#ch) {
+        if ($ch[$idx] eq '#' && ($idx == 0 || $ch[$idx - 1] =~ /\s/)) {
+            $s = join('', @ch[0 .. $idx - 1]);
+            last;
+        }
+    }
+    return trim($s);
+}
+
+sub parse_flat_yml {
+    my ($text) = @_;
+    my %data;
+    for my $raw (split_lines($text)) {
+        my $line = $raw;
+        $line =~ s/\r\z//;
+        $line = trim($line);
+        next if $line eq '' || substr($line, 0, 1) eq '#' || $line eq '---';
+        if ($line =~ /\A([A-Za-z0-9_-]+):\s*(.*)\z/) {
+            $data{ lc($1) } = strip_yaml_value($2);
+        }
+    }
+    return \%data;
 }
 
 sub find_repo_root {
@@ -976,6 +1032,38 @@ sub cmd_html {
     }
 
     if (defined $render_yml && $render_yml ne '') {
+        my $render_yml_abs = abs_path_maybe($render_yml);
+        my $out_pdf_dir    = dirname($out_pdf_abs);
+        (my $out_pdf_stem  = basename($out_pdf_abs)) =~ s/\.pdf\z//i;
+        my $yml_dir        = dirname($render_yml_abs);
+        my $yml_base       = basename($render_yml_abs);
+        (my $yml_stem      = $yml_base) =~ s/\.render\.yml\z//i;
+        my $has_companion_pptx = (
+            -f fs_path(join_path($src_dir, "$src_stem.pptx"))
+            || -f fs_path(join_path($out_pdf_dir, "$out_pdf_stem.pptx"))
+            || -f fs_path(join_path($out_pdf_dir, "$src_stem.pptx"))
+            || ($yml_stem ne $yml_base && -f fs_path(join_path($yml_dir, "$yml_stem.pptx")))
+        ) ? 1 : 0;
+
+        my @preserved_pptx_lines;
+        if (-f fs_path($render_yml_abs) && $has_companion_pptx) {
+            my $old_text = eval { safe_read_text($render_yml_abs) };
+            if (!$@ && defined $old_text) {
+                my $old_meta = parse_flat_yml($old_text);
+                for my $k (qw(pptx_source_sha256 pptx_sha256 pptx_renderer pptx_exported)) {
+                    if (defined $old_meta->{$k} && $old_meta->{$k} ne '') {
+                        my $v = $old_meta->{$k};
+                        if ($v =~ /[\s#'"]/) {
+                            $v =~ s/\\/\\\\/g;
+                            $v =~ s/"/\\"/g;
+                            $v = qq{"$v"};
+                        }
+                        push @preserved_pptx_lines, "$k: $v\n";
+                    }
+                }
+            }
+        }
+
         my $src_sha = sha256_file($src_abs);
         my $out_sha = sha256_file($out_pdf_abs);
         my $today   = strftime('%Y-%m-%d', localtime());
@@ -986,7 +1074,8 @@ sub cmd_html {
         if (defined $target_w) {
             $yml .= sprintf("target_width_pt: %.2f\n", $target_w);
         }
-        write_text(abs_path_maybe($render_yml), $yml);
+        $yml .= join('', @preserved_pptx_lines);
+        write_text($render_yml_abs, $yml);
     }
 
     my $info = query_pdfinfo_summary($out_pdf_abs);
@@ -1799,6 +1888,36 @@ END_PROBE
 }
 
 # ==============================================================================
+# Subcommand 6: pptx & pptx-pdf (thin forwarders to sibling fig_pptx.pl)
+# ==============================================================================
+sub forward_to_fig_pptx {
+    my ($target_subcmd, @argv) = @_;
+    my $self_rp = realpath(fs_path($0));
+    die "cannot resolve path to $CFG{prog_name}\n" unless defined $self_rp;
+    my $fig_pptx_path = join_path(dirname(dec_utf8($self_rp)), $CFG{fig_pptx_script});
+    ensure_regular_file($fig_pptx_path);
+    my @cmd = ($^X, fs_path($fig_pptx_path), $target_subcmd, map { fs_path($_) } @argv);
+    my $status = system(@cmd);
+    if ($status == -1) {
+        die "failed to execute $fig_pptx_path: $!\n";
+    }
+    if ($status & 127) {
+        return 128 + ($status & 127);
+    }
+    return $status >> 8;
+}
+
+sub cmd_pptx {
+    my (@argv) = @_;
+    return forward_to_fig_pptx('export', @argv);
+}
+
+sub cmd_pptx_pdf {
+    my (@argv) = @_;
+    return forward_to_fig_pptx('to-pdf', @argv);
+}
+
+# ==============================================================================
 # CLI dispatcher
 # ==============================================================================
 sub print_main_usage {
@@ -1807,12 +1926,14 @@ sub print_main_usage {
 usage: $CFG{prog_name} <subcommand> [options]
 
 Subcommands:
-  html    <src.html> [out.pdf] [--fonts DIR ...] [--scale 3] [--no-png] [--render-yml PATH]
-  table   <src.tex> <out.pdf> --width <pt> [--main manus/main.tex] [--scale 3]
-  onpage  <asset> <out.png> --label <lbl> [--main manus/main.tex] [--width <pt>] [--end <text>] [--dpi 144]
-  grid    <out.png> LABEL=IMG ... [--per-row 2] [--width 1500]
-  pages   <doc.pdf> <out.png> [--pages 1 2 ...] [--range 1-8] [--per-row 4] [--dpi 110]
-  measure [--main manus/main.tex] [--template cycls/<cycle>/template]
+  html     <src.html> [out.pdf] [--fonts DIR ...] [--scale 3] [--no-png] [--render-yml PATH]
+  table    <src.tex> <out.pdf> --width <pt> [--main manus/main.tex] [--scale 3]
+  onpage   <asset> <out.png> --label <lbl> [--main manus/main.tex] [--width <pt>] [--end <text>] [--dpi 144]
+  grid     <out.png> LABEL=IMG ... [--per-row 2] [--width 1500]
+  pages    <doc.pdf> <out.png> [--pages 1 2 ...] [--range 1-8] [--per-row 4] [--dpi 110]
+  measure  [--main manus/main.tex] [--template cycls/<cycle>/template]
+  pptx     <src.html|src.svg> <out.pptx> [--slide-size paper|16x9] [--render-yml PATH] [...]
+  pptx-pdf <src.pptx> [out.pdf] [--soffice PATH] [--external-pdf PATH] [--render-yml PATH] [...]
 END_USAGE
 }
 
@@ -1825,12 +1946,14 @@ sub main {
 
     my $subcmd = shift @argv;
     my %dispatch = (
-        html    => \&cmd_html,
-        table   => \&cmd_table,
-        onpage  => \&cmd_onpage,
-        grid    => \&cmd_grid,
-        pages   => \&cmd_pages,
-        measure => \&cmd_measure,
+        html       => \&cmd_html,
+        table      => \&cmd_table,
+        onpage     => \&cmd_onpage,
+        grid       => \&cmd_grid,
+        pages      => \&cmd_pages,
+        measure    => \&cmd_measure,
+        pptx       => \&cmd_pptx,
+        'pptx-pdf' => \&cmd_pptx_pdf,
     );
     if (!exists $dispatch{$subcmd}) {
         print STDERR "$CFG{prog_name}: error: unknown subcommand '$subcmd'\n";

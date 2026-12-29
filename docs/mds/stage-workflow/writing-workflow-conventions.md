@@ -17,17 +17,17 @@ Skills load only the sections their manifest names (by line range) rather than r
 | `§0` | `L45–67` | Vocabulary and term cross-references |
 | `§1` | `L69–104` | Git: one commit per run, non-committing skills, stages table, universal rules, commit guard |
 | `§2` | `L106–126` | The STOP line (hard refusals no approval unlocks) |
-| `§3` | `L128–161` | `.env` (`RESEARCH_HOME`, `LATEX_ENGINE`, `ANON`, `STAGE_LANG`, `INVOLVE`, `CHROME`, `FIG_FONTS_DIR`) and build toolchain |
-| `§4` | `L163–168` | Real dates from the system clock |
-| `§5` | `L170–177` | Manuscript, section (`<nn>_<slug>`), and active cycle resolution |
-| `§6` | `L179–199` | Delegation, fan-out, single-writer boundary, per-host rate division, collaborative multi-agent sessions |
-| `§7` | `L201–242` | Dialogue: prior authorization (`§7.2`), exact next command (`§7.5`), `STAGE_LANG` (`§7.6`), `INVOLVE` (`§7.7`), human-writing contract |
-| `§8` | `L244–446` | Output table, artifact provenance (`model_id`/`model_trail`), `MANIFEST.md`, `notes/style.md`, `venue.yml` |
-| `§9` | `L448–502` | Fabrication boundary: fingerprinted evidence, `\todo{...}`, citable facts (`§9b`), venue rules (`§9c`), no approval override (`§9e`) |
-| `§10` | `L504–594` | Project layout, `manus/` preprint vs `cycls/*/template/`, `<nn>_<slug>` naming (`§10.6`) |
-| `§11` | `L596–623` | Skill roster, explicit-only (`†`) guard, and `stage-auto` explicit goal-run grant (`§11.5`) |
-| `§12` | `L625–639` | Project memory (`.stage/memory/`), frontmatter, 180-day `env` aging, retirement |
-| `§13` | `L641–689` | Harness hooks, model provenance (`--resolve` / `--check`), and multi-agent adapters |
+| `§3` | `L128–163` | `.env` (`RESEARCH_HOME`, `LATEX_ENGINE`, `ANON`, `STAGE_LANG`, `INVOLVE`, `CHROME`, `FIG_FONTS_DIR`, `SOFFICE`) and build toolchain |
+| `§4` | `L165–170` | Real dates from the system clock |
+| `§5` | `L172–179` | Manuscript, section (`<nn>_<slug>`), and active cycle resolution |
+| `§6` | `L181–201` | Delegation, fan-out, single-writer boundary, per-host rate division, collaborative multi-agent sessions |
+| `§7` | `L203–244` | Dialogue: prior authorization (`§7.2`), exact next command (`§7.5`), `STAGE_LANG` (`§7.6`), `INVOLVE` (`§7.7`), human-writing contract |
+| `§8` | `L246–448` | Output table, artifact provenance (`model_id`/`model_trail`), `MANIFEST.md`, `notes/style.md`, `venue.yml` |
+| `§9` | `L450–504` | Fabrication boundary: fingerprinted evidence, `\todo{...}`, citable facts (`§9b`), venue rules (`§9c`), no approval override (`§9e`) |
+| `§10` | `L506–596` | Project layout, `manus/` preprint vs `cycls/*/template/`, `<nn>_<slug>` naming (`§10.6`) |
+| `§11` | `L598–625` | Skill roster, explicit-only (`†`) guard, and `stage-auto` explicit goal-run grant (`§11.5`) |
+| `§12` | `L627–641` | Project memory (`.stage/memory/`), frontmatter, 180-day `env` aging, retirement |
+| `§13` | `L643–691` | Harness hooks, model provenance (`--resolve` / `--check`), and multi-agent adapters |
 
 | Group | Skills | Sections to load |
 | --- | --- | --- |
@@ -127,7 +127,7 @@ Skills may edit text, run builds, and run **light validation**. Anything **heavy
 
 ## 3. `.env` and the build toolchain
 
-The nine variables, as `.env.example` ships them:
+The ten variables, as `.env.example` ships them:
 
 ```bash
 # Default research/evidence repo (optional — leave empty when writing without one)
@@ -144,13 +144,15 @@ STAGE_HARNESSES=
 INVOLVE=medium
 # Optional. Reply and document language: en | zh; empty = follow the conversation
 STAGE_LANG=
-# Optional. Explicit Chrome/Chromium binary path for fig_render.pl html/grid/pages
+# Optional. Explicit Chrome/Chromium binary path for fig_render.pl html/grid/pages and fig_pptx.pl
 CHROME=
-# Optional. Directory of custom .ttf/.otf figure fonts for fig_render.pl (never manus/figs/srcs/fonts/)
+# Optional. Directory of custom .ttf/.otf figure fonts for fig_render.pl / fig_pptx.pl (never manus/figs/srcs/fonts/)
 FIG_FONTS_DIR=
+# Optional. Explicit LibreOffice soffice binary path for fig_pptx.pl to-pdf (empty = auto-detect)
+SOFFICE=
 ```
 
-Five of them are read by the scripts under `execs/`, two optional visual-toolchain overrides (`CHROME`, `FIG_FONTS_DIR`) are read by `fig_render.pl` (environment, then `.env`, then auto-detection), and the remaining two no `execs/` script reads; the skills do — `STAGE_LANG` and `INVOLVE` (§7.6, §7.7) — and `INVOLVE` is read once more by the harness hooks that answer a permission prompt at `low` (§7.7).
+Five of them are read by the scripts under `execs/`, three optional visual-toolchain overrides (`CHROME`, `FIG_FONTS_DIR`, `SOFFICE`) are read by `fig_render.pl` and `fig_pptx.pl` (environment, then `.env`, then auto-detection), and the remaining two no `execs/` script reads; the skills do — `STAGE_LANG` and `INVOLVE` (§7.6, §7.7) — and `INVOLVE` is read once more by the harness hooks that answer a permission prompt at `low` (§7.7).
 
 1. **`.env` at the repository root is where these values live.** For the five the scripts read, the precedence is **environment, then `.env`, then the documented default**; the other two are read from `.env` alone (§7.6, §7.7), so a shell variable of the same name changes nothing. Each of those scripts reads the keys it needs out of the file rather than sourcing it, so `RESEARCH_HOME=… bash execs/scpts/import.sh` and `LATEX_ENGINE=xelatex bash execs/run.sh` mean what they say instead of being silently overridden by the file — the same order in `run.sh`, `update.sh`, `import.sh`, and `lint.sh`. A one-off override is a command-line variable or `--harnesses`; a lasting one is an edit to `.env`. Never guess a local path, never hardcode one, never read them from memory of another project. `.env` itself is git-ignored and machine-specific.
 2. **Every variable has a working default**, so a missing `.env` never blocks a build: `LATEX_ENGINE` falls back to pdflatex, `ANON` to false, `STAGE_LANG` to the conversation's own language. Empty `RESEARCH_HOME` is a supported state — writing without a paired repository — in which `import.sh` requires `--source` and evidence arrives as manual drops. A skill that needs `RESEARCH_HOME` and finds none asks (§7); it never invents a path.
@@ -517,7 +519,7 @@ Where a skill puts what it writes. Each destination is exclusive — a file belo
 | Writing metadata | `notes/` fixed files: `story.md`, `claims.md`, `outline.md`, `notation.md`, `style.md`, `adopt.md`; reading notes in `notes/refs/` |
 | Submission cycles | `cycls/<venue>_<year>/`: `venue.yml`, `template/` (the official venue kit, unpacked whole, byte-for-byte, never edited), `reviews/`, `response/`, `SUBMISSION_<date>.md`, `poster/` (the poster plan and its source, with an official poster kit under `poster/template/`) |
 | Revision scratch, promise lists | `tasks/` |
-| Builds, ephemeral reports, figure studio, fetch caches | `wkdrs/builds/`, `wkdrs/reports/`, `wkdrs/figs_studio/`, `wkdrs/refs_<date>/raw/` (gitignored, regenerable) |
+| Builds, ephemeral reports, figure studio, talk PPTX, fetch caches | `wkdrs/builds/`, `wkdrs/reports/`, `wkdrs/figs_studio/`, `wkdrs/figs_pptx/`, `wkdrs/refs_<date>/raw/` (gitignored, regenerable) |
 | What earlier sessions learned, owned by no other file | `.stage/memory/`; the git-ignored `.stage/memory/local/` for `machine:` scoped facts and anything kept off the repository (§12) |
 | Entrypoints | `execs/run.sh`, `execs/update.sh` — **execs/ root is closed**; utilities go in `execs/scpts/` (`inputs.sh`, `import.sh`, `lint.sh`, `fmt.sh`). Every script under `execs/` is upstream-managed and `execs/update.sh` overwrites all six; per-project settings live in `.env`, never in an edited copy of one |
 | Workflow docs (upstream-managed) | `docs/mds/stage-workflow/` |
@@ -551,7 +553,7 @@ Rules the table alone does not carry:
    with harness-only behavior held in explicit adapters. Every byte-identical file in a named harness tree
    links there. Harness-specific manifests remain real files and name that harness's invocation and
    tools. Load your harness's native copy when one exists; otherwise the neutral copy is safe because it
-   names roles rather than another harness's tools, apart from `stage-figs-designer`'s optional local figure pipeline in `.agents/skills/stage-figs-designer/references/pptx-pipeline.md`, which its Step 0 loads only where those tools exist. Codex's per-skill UI manifests live under
+   names roles rather than another harness's tools, apart from `stage-figs-designer`'s optional local figure pipeline in `.agents/skills/stage-figs-designer/references/pptx-pipeline.md`, which its Step 0 loads only where those tools exist (cross-harness zero-Python editable PPTX export and optional takeover live neutrally in `.agents/skills/stage-figs-designer/references/pptx-bridge.md` across all nine harnesses). Codex's per-skill UI manifests live under
    `.codex/skills/` and are linked into the `.agents/skills/` paths Codex scans. The complete `/stage`
    request router lives once at `.agents/commands/stage.md`, and the
    `/stage-auto` goal-run procedure (§11.5) beside it at `.agents/commands/stage-auto.md`; Claude, Cursor, Pi, and Qwen keep only thin

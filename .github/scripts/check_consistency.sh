@@ -1692,6 +1692,7 @@ for ref_pair in \
     ".agents/skills/stage-figs-designer/SKILL.md|references/html-svg-pipeline.md" \
     ".agents/skills/stage-figs-designer/SKILL.md|references/plot-kit.md" \
     ".agents/skills/stage-figs-designer/SKILL.md|references/studio-workflow.md" \
+    ".agents/skills/stage-figs-designer/SKILL.md|references/pptx-bridge.md" \
     ".agents/skills/stage-tabs-builder/SKILL.md|references/table-design.md"; do
     skill_md="${ref_pair%%|*}"
     rel_ref="${ref_pair#*|}"
@@ -1707,7 +1708,8 @@ for ref_pair in \
 done
 for vscript in \
     .agents/skills/stage-figs-designer/scripts/fig_render.pl \
-    .agents/skills/stage-figs-designer/scripts/fig_check.pl; do
+    .agents/skills/stage-figs-designer/scripts/fig_check.pl \
+    .agents/skills/stage-figs-designer/scripts/fig_pptx.pl; do
     if [[ ! -x "${vscript}" ]]; then
         fail "${vscript} is missing or not executable"
         visual_ref_errors=1
@@ -1721,7 +1723,7 @@ for coowner in \
         visual_ref_errors=1
     fi
 done
-(( visual_ref_errors == 0 )) && note "portable visual/table references, fig_render.pl/fig_check.pl, and notes/style.md ## Visual co-ownership verified"
+(( visual_ref_errors == 0 )) && note "portable visual/table references, fig_render.pl/fig_check.pl/fig_pptx.pl, and notes/style.md ## Visual co-ownership verified"
 
 
 # 21. The versioned memory store ships as its template. STAGE is the template

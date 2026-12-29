@@ -12,11 +12,14 @@ use utf8;
 
 use Cwd qw(abs_path getcwd);
 use Digest::SHA qw(sha256_hex);
-use Encode qw(decode encode FB_DEFAULT);
+use Encode qw(decode encode FB_DEFAULT FB_CROAK);
 use File::Basename qw(dirname);
 use File::Path qw(make_path remove_tree);
 use File::Spec;
 use File::Temp qw(tempdir);
+use IO::Uncompress::Unzip qw($UnzipError);
+use JSON::PP qw(encode_json);
+use MIME::Base64 qw(encode_base64);
 use POSIX qw(mkfifo strftime);
 use Time::HiRes qw(stat utime);
 
@@ -29,6 +32,7 @@ my $CONSERVATION  = "$ROOT/.agents/skills/stage-copy-editor/scripts/check_conser
 my $STYLE_METRICS = "$ROOT/.agents/skills/stage-copy-editor/scripts/style_metrics.pl";
 my $AUDIT_FIGS    = "$ROOT/.agents/skills/stage-figs-designer/scripts/audit_figs.pl";
 my $FIG_CHECK     = "$ROOT/.agents/skills/stage-figs-designer/scripts/fig_check.pl";
+my $FIG_PPTX      = "$ROOT/.agents/skills/stage-figs-designer/scripts/fig_pptx.pl";
 my $FIG_RENDER    = "$ROOT/.agents/skills/stage-figs-designer/scripts/fig_render.pl";
 my $POSTER_CHECK  = "$ROOT/.agents/skills/stage-pstr-builder/scripts/poster_check.pl";
 my $PREFLIGHT     = "$ROOT/.agents/skills/stage-subm-packer/scripts/preflight.pl";
@@ -188,6 +192,99 @@ sub list_dir_names {
     return join(',', @names);
 }
 
+sub read_zip_entries {
+    my ($path) = @_;
+    my $z = IO::Uncompress::Unzip->new($path)
+        or die "IO::Uncompress::Unzip failed on $path: $UnzipError\n";
+    my %entries;
+    my $status = 1;
+    while ($status > 0) {
+        my $hdr = $z->getHeaderInfo()
+            or die "getHeaderInfo failed on $path: $UnzipError\n";
+        my $name = $hdr->{Name};
+        my $buf  = '';
+        while ((my $n = $z->read(my $chunk, 65536)) > 0) {
+            $buf .= $chunk;
+        }
+        $entries{$name} = $buf if defined($name) && $name ne '';
+        $status = $z->nextStream();
+        die "nextStream failed on $path: $UnzipError\n" if $status < 0;
+    }
+    assert_true(scalar(keys %entries) > 0, "ZIP archive $path is empty");
+    return \%entries;
+}
+
+sub assert_valid_xml {
+    my ($raw, $label) = @_;
+    $label //= 'xml';
+    assert_true(defined($raw) && length($raw) > 0, "$label: empty XML");
+    my $xml = utf8::is_utf8($raw) ? $raw : decode('UTF-8', $raw, FB_CROAK);
+    $xml =~ s/\A\x{FEFF}//;
+    $xml =~ s/\A\s+//;
+    $xml =~ s/\A<\?xml\b[^?]*\?>\s*//;
+    $xml =~ s/<!--.*?-->//gs;
+    assert_true(index($xml, '<!--') < 0 && index($xml, '-->') < 0, "$label: malformed XML comment");
+
+    my @stack;
+    my $roots = 0;
+    my $pos   = 0;
+    my $len   = length($xml);
+    while ($pos < $len) {
+        my $lt = index($xml, '<', $pos);
+        if ($lt < 0) {
+            my $tail = substr($xml, $pos);
+            assert_true($tail =~ /\A\s*\z/, "$label: unexpected trailing text after root element");
+            last;
+        }
+        if ($lt > $pos) {
+            my $text = substr($xml, $pos, $lt - $pos);
+            if (!@stack) {
+                assert_true($text =~ /\A\s*\z/, "$label: unexpected text outside root element");
+            } else {
+                assert_true(index($text, ']]>') < 0, "$label: forbidden ']]>' in text");
+                assert_true($text !~ /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/,
+                    "$label: unescaped '&' in text");
+            }
+        }
+        pos($xml) = $lt;
+        if ($xml =~ /\G<!\[CDATA\[(.*?)\]\]>/gcs) {
+            assert_true(@stack > 0, "$label: CDATA outside root element");
+            $pos = pos($xml);
+            next;
+        }
+        if ($xml =~ /\G<\?[A-Za-z_][\w:.-]*[^?]*\?>/gc) {
+            $pos = pos($xml);
+            next;
+        }
+        if ($xml =~ /\G<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[A-Za-z_][\w:.-]*\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/gc) {
+            my ($is_close, $tag, $attrs, $is_self) = ($1, $2, $3, $4);
+            $pos = pos($xml);
+            assert_true(!($is_close && $is_self), "$label: tag <$tag> cannot be both closing and self-closing");
+            assert_true(!($is_close && $attrs ne ''), "$label: closing tag </$tag> cannot have attributes");
+            if ($attrs ne '') {
+                assert_true($attrs !~ /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/,
+                    "$label: unescaped '&' in attributes of <$tag>");
+            }
+            if ($is_close) {
+                assert_true(@stack > 0, "$label: unexpected closing tag </$tag>");
+                my $top = pop @stack;
+                assert_eq($top, $tag, "$label: mismatched closing tag </$tag>, expected </$top>");
+            } else {
+                if (@stack == 0) {
+                    $roots++;
+                    assert_true($roots == 1, "$label: multiple root elements (<$tag>)");
+                }
+                push @stack, $tag unless $is_self;
+            }
+            next;
+        }
+        my $snippet = substr($xml, $lt, 80);
+        die "Assertion failed: $label: malformed XML tag near: $snippet\n";
+    }
+    assert_true($roots == 1, "$label: missing root element");
+    assert_true(@stack == 0, "$label: unclosed XML tags: " . join(', ', @stack));
+}
+
 # --- HelperFixture ---
 sub new_fx {
     my $base  = tempdir('stage-helpers-XXXXXX', TMPDIR => 1, CLEANUP => 0);
@@ -195,7 +292,7 @@ sub new_fx {
     my $paper = "$base/paper";
     make_path("$paper/manus");
     my %env = %ENV;
-    delete $env{$_} for qw(RESEARCH_HOME STAGE_REPOSITORY STAGE_HARNESSES LATEX_ENGINE ANON TEXINPUTS BSTINPUTS);
+    delete $env{$_} for qw(RESEARCH_HOME STAGE_REPOSITORY STAGE_HARNESSES LATEX_ENGINE ANON TEXINPUTS BSTINPUTS CHROME SOFFICE FIG_FONTS_DIR);
     $env{GIT_CONFIG_GLOBAL}   = '/dev/null';
     $env{GIT_CONFIG_NOSYSTEM} = '1';
     return { base => $base, paper => $paper, env => \%env };
@@ -2024,6 +2121,796 @@ sub audit_html_test_conceptual_diagram_skips_strays_but_catches_type3 {
     assert_not_in('[stray-number]', $r_t3->{stdout});
 }
 
+sub audit_html_test_pptx_companion_state_machine {
+    my $fx     = new_fx();
+    my $ev_sha = seed_html_fig_repo($fx);
+    my $env    = fx_stub_clean_poppler($fx);
+
+    my $html_path = "$fx->{paper}/manus/figs/srcs/03_arch.html";
+    my $pdf_path  = "$fx->{paper}/manus/figs/srcs/03_arch.pdf";
+    my $yml_path  = "$fx->{paper}/manus/figs/srcs/03_arch.render.yml";
+    my $pptx_orig = "PK\x03\x04companion-pptx-v1";
+    my $pptx_path = fx_write_bytes($fx, 'manus/figs/srcs/03_arch.pptx', $pptx_orig);
+
+    my $html_sha_v1 = sha256_hex(read_bytes($html_path));
+    my $pptx_sha_v1 = sha256_hex(read_bytes($pptx_path));
+    my $pdf_sha_v1  = sha256_hex(read_bytes($pdf_path));
+
+    # 1. Companion .pptx with matching pptx_sha256 & pptx_source_sha256 -> exit 0, NO [leftover-pptx]
+    fx_write($fx, 'manus/figs/srcs/03_arch.render.yml',
+        "source_sha256: $html_sha_v1\n"
+      . "output_sha256: $pdf_sha_v1\n"
+      . "renderer: chrome-headless\n"
+      . "rendered: 2026-08-01\n"
+      . "pptx_source_sha256: $html_sha_v1\n"
+      . "pptx_sha256: $pptx_sha_v1\n"
+      . "pptx_renderer: stage-ooxml-chrome\n"
+      . "pptx_exported: 2026-08-01\n");
+    my $r_clean = fx_run_pl($fx, $AUDIT_FIGS, [], env => $env);
+    assert_num_eq($r_clean->{rc}, 0, $r_clean->{stdout} . $r_clean->{stderr});
+    assert_in('0 finding(s)', $r_clean->{stdout});
+    assert_not_in('[leftover-pptx]', $r_clean->{stdout});
+
+    # 2. Mutated companion .pptx -> exit 2 with [pptx-edited-pending-adopt]
+    fx_write_bytes($fx, 'manus/figs/srcs/03_arch.pptx', "PK\x03\x04companion-pptx-edited-by-user");
+    my $r_edited = fx_run_pl($fx, $AUDIT_FIGS, [], env => $env);
+    assert_num_eq($r_edited->{rc}, 2, $r_edited->{stdout} . $r_edited->{stderr});
+    assert_in('[pptx-edited-pending-adopt]', $r_edited->{stdout});
+    assert_not_in('[leftover-pptx]', $r_edited->{stdout});
+
+    # 3. Restore .pptx, mutate .html, re-render via fig_render.pl html --render-yml
+    #    Verify fig_render.pl preserves pptx_* keys and audit_figs.pl reports [pptx-export-stale]
+    fx_write_bytes($fx, 'manus/figs/srcs/03_arch.pptx', $pptx_orig);
+    my $html_v2 = fx_write($fx, 'manus/figs/srcs/03_arch.html',
+        "<!-- src: mates/exp/results.md#arch sha256: $ev_sha -->\n<html><head></head><body>54.6 updated</body></html>\n");
+    my $bindir = fx_make_stub_bin($fx, 'fake-chrome', <<'SH');
+out_pdf=""
+for arg in "$@"; do
+  case "$arg" in
+    --print-to-pdf=*) out_pdf="${arg#--print-to-pdf=}" ;;
+  esac
+done
+printf '%%PDF-1.4 html-fig-v2\n' > "$out_pdf"
+SH
+    my %env_chrome = (%$env, CHROME => "$bindir/fake-chrome");
+    my $r_ren = fx_run_pl(
+        $fx, $FIG_RENDER,
+        ['html', 'manus/figs/srcs/03_arch.html', 'manus/figs/srcs/03_arch.pdf', '--no-png', '--render-yml', 'manus/figs/srcs/03_arch.render.yml'],
+        env => \%env_chrome
+    );
+    assert_num_eq($r_ren->{rc}, 0, $r_ren->{stdout} . $r_ren->{stderr});
+
+    my $yml_after = read_text($yml_path);
+    assert_in('source_sha256: ' . sha256_hex(read_bytes($html_v2)), $yml_after);
+    assert_in("pptx_source_sha256: $html_sha_v1", $yml_after);
+    assert_in("pptx_sha256: $pptx_sha_v1", $yml_after);
+    assert_in('pptx_renderer: stage-ooxml-chrome', $yml_after);
+    assert_in('pptx_exported: 2026-08-01', $yml_after);
+
+    my $r_stale = fx_run_pl($fx, $AUDIT_FIGS, [], env => $env);
+    assert_num_eq($r_stale->{rc}, 2, $r_stale->{stdout} . $r_stale->{stderr});
+    assert_in('[pptx-export-stale]', $r_stale->{stdout});
+    assert_not_in('[leftover-pptx]', $r_stale->{stdout});
+    assert_not_in('[render-source-hash-mismatch]', $r_stale->{stdout});
+
+    # 4. Untracked .pptx (no pptx_sha256 in .render.yml) -> still exit 2 with [leftover-pptx]
+    fx_write($fx, 'manus/figs/srcs/03_arch.render.yml',
+        "source_sha256: " . sha256_hex(read_bytes($html_v2)) . "\n"
+      . "output_sha256: " . sha256_hex(read_bytes($pdf_path)) . "\n"
+      . "renderer: chrome-headless\n"
+      . "rendered: 2026-08-02\n");
+    my $r_untracked = fx_run_pl($fx, $AUDIT_FIGS, [], env => $env);
+    assert_num_eq($r_untracked->{rc}, 2, $r_untracked->{stdout} . $r_untracked->{stderr});
+    assert_in('[leftover-pptx]', $r_untracked->{stdout});
+}
+
+sub audit_html_test_pptx_takeover_retained_superseded_html {
+    my $fx     = new_fx();
+    my $ev_sha = seed_html_fig_repo($fx, with_sources_md => 1);
+    my $env    = fx_stub_clean_poppler($fx);
+
+    # Retained old .html intentionally carries a stale/mismatched sha256: anchor
+    my $stale_sha = '0' x 64;
+    my $old_html  = fx_write($fx, 'manus/figs/srcs/03_arch.html',
+        "<!-- src: mates/exp/results.md#arch sha256: $stale_sha -->\n<html><body>archived html</body></html>\n");
+    my $pptx_f = fx_write_bytes($fx, 'manus/figs/srcs/03_arch.pptx', "PK\x03\x04adopted-pptx");
+    my $pdf_f  = fx_write_bytes($fx, 'manus/figs/srcs/03_arch.pdf', "%PDF-1.4 adopted-pdf\n");
+
+    fx_write($fx, 'manus/figs/srcs/03_arch.render.yml',
+        "source_sha256: " . sha256_hex(read_bytes($pptx_f)) . "\n"
+      . "output_sha256: " . sha256_hex(read_bytes($pdf_f)) . "\n"
+      . "renderer: soffice-headless\n"
+      . "rendered: 2026-08-02\n"
+      . "superseded_source: manus/figs/srcs/03_arch.html\n"
+      . "superseded_source_sha256: " . sha256_hex(read_bytes($old_html)) . "\n");
+
+    fx_write($fx, 'notes/outline.md', <<'MD');
+---
+finalized: 2026-08-01
+---
+## Sections
+| # | File | Title | Budget (pages) | Claims | Status |
+|---|---|---|---|---|---|
+| 03 | 03_method.tex | Method | 2 | C1 | drafted |
+
+## Figures
+| ID | File | Purpose | Section | Source | Status |
+|---|---|---|---|---|---|
+| F1 | manus/figs/03_arch.tex | Arch | 03_method | manus/figs/srcs/03_arch.pptx | final |
+MD
+
+    # Taken-over .pptx with retained old .html (even with stale sha256:) -> exit 0, no false [evidence-sha-mismatch]
+    my $r_ok = fx_run_pl($fx, $AUDIT_FIGS, [], env => $env);
+    assert_num_eq($r_ok->{rc}, 0, $r_ok->{stdout} . $r_ok->{stderr});
+    assert_in('0 finding(s)', $r_ok->{stdout});
+    assert_not_in('[evidence-sha-mismatch]', $r_ok->{stdout});
+    assert_not_in('[leftover-pptx]', $r_ok->{stdout});
+
+    # Mutating archived .html still exits 0 with a non-blocking superseded-reference note
+    fx_write($fx, 'manus/figs/srcs/03_arch.html',
+        "<!-- src: mates/exp/results.md#arch sha256: $stale_sha -->\n<html><body>archived html modified</body></html>\n");
+    my $r_mod = fx_run_pl($fx, $AUDIT_FIGS, [], env => $env);
+    assert_num_eq($r_mod->{rc}, 0, $r_mod->{stdout} . $r_mod->{stderr});
+    assert_in('0 finding(s)', $r_mod->{stdout});
+    assert_regex($r_mod->{stdout}, qr/superseded\s+reference.*manus\/figs\/srcs\/03_arch\.html/i,
+        'non-blocking superseded-reference note expected');
+}
+
+# =====================================================================
+# 9b. FigPptxTests
+# =====================================================================
+sub figpptx_test_scene_json_ooxml_structure_and_emu_fidelity {
+    my $fx     = new_fx();
+    my $ev_sha = 'a' x 64;
+
+    my $src_html = fx_write($fx, 'manus/figs/srcs/01_scene.html',
+        "<!-- src: mates/exp/results.md#arch sha256: $ev_sha -->\n"
+      . "<!DOCTYPE html><html><body>Scene</body></html>\n");
+
+    # Pre-populated .render.yml with existing PDF metadata
+    my $orig_pdf_src_sha = '1' x 64;
+    my $orig_pdf_out_sha = '2' x 64;
+    fx_write($fx, 'manus/figs/srcs/01_scene.render.yml',
+        "source_sha256: $orig_pdf_src_sha\n"
+      . "output_sha256: $orig_pdf_out_sha\n"
+      . "renderer: chrome-headless\n"
+      . "rendered: 2026-08-01\n"
+      . "target_width_pt: 240.00\n");
+
+    my $img_b64 = encode_base64(make_minimal_png(120, 60), '');
+    my $fb_b64  = encode_base64(make_minimal_png(80, 40), '');
+
+    my $scene = {
+        width_pt   => 240,
+        height_pt  => 160,
+        background => '#ffffff',
+        fonts      => ['Roboto Serif', 'Lexend'],
+        elements   => [
+            {
+                type       => 'fallback',
+                x          => 6,
+                y          => 6,
+                w          => 80,
+                h          => 40,
+                reason     => 'filter:blur',
+                desc       => 'glow-backdrop',
+                png_base64 => $fb_b64,
+            },
+            {
+                type           => 'rect',
+                x              => 10,
+                y              => 10,
+                w              => 90,
+                h              => 42,
+                rx             => 0,
+                ry             => 0,
+                fill           => '#eef4f6',
+                fill_opacity   => 1,
+                stroke         => '#1f5561',
+                stroke_width   => 1.2,
+                stroke_opacity => 1,
+                dash           => [],
+                rotation       => 0,
+            },
+            {
+                type           => 'line',
+                x1             => 100,
+                y1             => 31,
+                x2             => 145,
+                y2             => 31,
+                stroke         => '#1f5561',
+                stroke_width   => 1.5,
+                stroke_opacity => 1,
+                dash           => [4, 2],
+                head_end       => undef,
+                tail_end       => { type => 'stealth', w => 'med', len => 'med' },
+            },
+            {
+                type           => 'path',
+                d              => 'M 150 15 C 168 5 186 25 204 15 M 150 38 C 168 28 186 48 204 38',
+                fill           => 'none',
+                fill_opacity   => 0,
+                stroke         => '#c0392b',
+                stroke_width   => 1.1,
+                stroke_opacity => 1,
+                dash           => [],
+                head_end       => undef,
+                tail_end       => undef,
+            },
+            {
+                type    => 'image',
+                x       => 150,
+                y       => 56,
+                w       => 60,
+                h       => 30,
+                src     => "data:image/png;base64,$img_b64",
+                opacity => 1,
+            },
+            {
+                type     => 'group',
+                x        => 10,
+                y        => 62,
+                w        => 130,
+                h        => 88,
+                children => [
+                    {
+                        type           => 'rect',
+                        x              => 10,
+                        y              => 62,
+                        w              => 120,
+                        h              => 44,
+                        rx             => 8,
+                        ry             => 8,
+                        fill           => '#f9fafb',
+                        fill_opacity   => 1,
+                        stroke         => '#334155',
+                        stroke_width   => 1.0,
+                        stroke_opacity => 1,
+                        dash           => [],
+                        rotation       => 0,
+                    },
+                    {
+                        type           => 'ellipse',
+                        x              => 14,
+                        y              => 112,
+                        w              => 36,
+                        h              => 24,
+                        fill           => '#dbeafe',
+                        fill_opacity   => 1,
+                        stroke         => '#1d4ed8',
+                        stroke_width   => 1.0,
+                        stroke_opacity => 1,
+                        dash           => [],
+                        rotation       => 0,
+                    },
+                    {
+                        type     => 'text',
+                        x        => 16,
+                        y        => 68,
+                        w        => 108,
+                        h        => 28,
+                        align    => 'left',
+                        valign   => 'middle',
+                        rotation => 0,
+                        runs     => [
+                            {
+                                text              => 'Venue class ',
+                                font              => 'Roboto Serif',
+                                size_pt           => 10,
+                                bold              => JSON::PP::true,
+                                italic            => JSON::PP::false,
+                                color             => '#1f5561',
+                                opacity           => 1,
+                                letter_spacing_pt => 0,
+                            },
+                            {
+                                text              => '+ .bst',
+                                font              => 'Lexend',
+                                size_pt           => 9,
+                                bold              => JSON::PP::false,
+                                italic            => JSON::PP::true,
+                                color             => '#475569',
+                                opacity           => 1,
+                                letter_spacing_pt => 0.2,
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    };
+    my $scene_path = fx_write($fx, 'wkdrs/scene.json', encode_json($scene));
+
+    # 1. Paper 1:1 (grouped) + lossless --render-yml merge
+    my $out_paper = "$fx->{paper}/manus/figs/srcs/01_scene.pptx";
+    my $r_paper = fx_run_pl(
+        $fx, $FIG_PPTX,
+        [
+            'export', 'manus/figs/srcs/01_scene.html', 'manus/figs/srcs/01_scene.pptx',
+            '--from-scene-json', $scene_path,
+            '--render-yml', 'manus/figs/srcs/01_scene.render.yml',
+        ]
+    );
+    assert_num_eq($r_paper->{rc}, 0, $r_paper->{stdout} . $r_paper->{stderr});
+    assert_true(-f $out_paper, 'paper pptx created');
+
+    my $z_paper = read_zip_entries($out_paper);
+    for my $req (
+        '[Content_Types].xml',
+        'docProps/core.xml',
+        'ppt/presentation.xml',
+        'ppt/slides/slide1.xml',
+        'ppt/notesSlides/notesSlide1.xml',
+    ) {
+        assert_true(exists $z_paper->{$req}, "missing ZIP entry $req");
+    }
+    for my $name (sort keys %$z_paper) {
+        if ($name =~ /\.(?:xml|rels)\z/i) {
+            assert_valid_xml($z_paper->{$name}, "paper:$name");
+        }
+    }
+
+    my $core_xml  = decode('UTF-8', $z_paper->{'docProps/core.xml'}, FB_CROAK);
+    my $pres_xml  = decode('UTF-8', $z_paper->{'ppt/presentation.xml'}, FB_CROAK);
+    my $slide_xml = decode('UTF-8', $z_paper->{'ppt/slides/slide1.xml'}, FB_CROAK);
+    my $notes_xml = decode('UTF-8', $z_paper->{'ppt/notesSlides/notesSlide1.xml'}, FB_CROAK);
+
+    # Anonymous metadata hygiene
+    assert_true($core_xml !~ m{<dc:creator\b[^>]*>[^<\s]+</dc:creator>}i, 'dc:creator must be empty');
+    assert_true($core_xml !~ m{<cp:lastModifiedBy\b[^>]*>[^<\s]+</cp:lastModifiedBy>}i, 'cp:lastModifiedBy must be empty');
+
+    # Exact EMU for 240pt x 160pt (1 pt = 12700 EMU -> 3048000 x 2032000)
+    assert_regex($pres_xml,
+        qr/<p:sldSz\b[^>]*(?:\bcx="3048000"[^>]*\bcy="2032000"|\bcy="2032000"[^>]*\bcx="3048000")/,
+        'paper slide size EMU mismatch');
+
+    # Slide primitives
+    assert_regex($slide_xml, qr/<p:grpSp(?:\s|>)/, 'expected <p:grpSp> in grouped mode');
+    assert_in('prst="rect"', $slide_xml);
+    assert_in('prst="roundRect"', $slide_xml);
+    assert_in('prst="ellipse"', $slide_xml);
+    assert_regex($slide_xml, qr/<p:cxnSp(?:\s|>)/, 'expected <p:cxnSp> connector');
+    assert_regex($slide_xml, qr/<a:tailEnd\b[^>]*type="stealth"/, 'expected stealth <a:tailEnd>');
+    assert_regex($slide_xml, qr/<a:(?:prstDash|custDash)\b/, 'expected dashed stroke');
+    assert_in('<a:custGeom>', $slide_xml);
+    assert_in('<a:cubicBezTo>', $slide_xml);
+    my $move_cnt = () = $slide_xml =~ /<a:moveTo\b/g;
+    assert_true($move_cnt >= 2, "expected >=2 subpaths (<a:moveTo>), got $move_cnt");
+    assert_in('txBox="1"', $slide_xml);
+    assert_in('Venue class', $slide_xml);
+    assert_in('+ .bst', $slide_xml);
+    my $run_cnt = () = $slide_xml =~ /<a:r(?:\s|>)/g;
+    assert_true($run_cnt >= 2, "expected >=2 rich <a:r> runs, got $run_cnt");
+    my $pic_cnt = () = $slide_xml =~ /<p:pic(?:\s|>)/g;
+    assert_true($pic_cnt >= 2, "expected >=2 <p:pic> nodes (image + fallback), got $pic_cnt");
+
+    # Embedded PNG media
+    my @media_pngs = sort grep { m{\Appt/media/image\d+\.png\z} } keys %$z_paper;
+    assert_true(scalar(@media_pngs) >= 2, 'expected >=2 ppt/media/image*.png entries');
+    for my $mp (@media_pngs) {
+        assert_eq(substr($z_paper->{$mp}, 0, 8), "\x89PNG\r\n\x1a\n", "$mp must have PNG signature");
+    }
+
+    # Speaker notes carry [Sources] + mates/ anchor
+    assert_in('[Sources]', $notes_xml);
+    assert_in('mates/exp/results.md#arch', $notes_xml);
+
+    # .render.yml preserved all existing PDF keys AND appended pptx_* keys
+    my $yml = read_text("$fx->{paper}/manus/figs/srcs/01_scene.render.yml");
+    assert_in("source_sha256: $orig_pdf_src_sha", $yml);
+    assert_in("output_sha256: $orig_pdf_out_sha", $yml);
+    assert_in('renderer: chrome-headless', $yml);
+    assert_in('rendered: 2026-08-01', $yml);
+    assert_in('target_width_pt: 240.00', $yml);
+    assert_in('pptx_source_sha256: ' . sha256_hex(read_bytes($src_html)), $yml);
+    assert_in('pptx_sha256: ' . sha256_hex(read_bytes($out_paper)), $yml);
+    assert_in('pptx_renderer: stage-ooxml-chrome', $yml);
+    assert_in('pptx_exported: ' . today_iso(), $yml);
+
+    # 2. --flat removes <p:grpSp> while keeping flattened child shapes
+    my $out_flat = "$fx->{paper}/wkdrs/01_scene_flat.pptx";
+    my $r_flat = fx_run_pl(
+        $fx, $FIG_PPTX,
+        ['export', 'manus/figs/srcs/01_scene.html', 'wkdrs/01_scene_flat.pptx', '--from-scene-json', $scene_path, '--flat']
+    );
+    assert_num_eq($r_flat->{rc}, 0, $r_flat->{stdout} . $r_flat->{stderr});
+    my $z_flat     = read_zip_entries($out_flat);
+    my $flat_slide = decode('UTF-8', $z_flat->{'ppt/slides/slide1.xml'}, FB_CROAK);
+    assert_valid_xml($flat_slide, 'flat:slide1.xml');
+    assert_true($flat_slide !~ /<p:grpSp(?:\s|>)/, '--flat must not emit <p:grpSp>');
+    assert_in('prst="roundRect"', $flat_slide);
+    assert_in('prst="ellipse"', $flat_slide);
+    assert_in('Venue class', $flat_slide);
+
+    # 3. --slide-size 16x9 produces exact 12192000 x 6858000 EMU
+    my $out_16x9 = "$fx->{paper}/wkdrs/figs_pptx/01_scene_16x9.pptx";
+    my $r_16x9 = fx_run_pl(
+        $fx, $FIG_PPTX,
+        ['export', 'manus/figs/srcs/01_scene.html', 'wkdrs/figs_pptx/01_scene_16x9.pptx', '--from-scene-json', $scene_path, '--slide-size', '16x9']
+    );
+    assert_num_eq($r_16x9->{rc}, 0, $r_16x9->{stdout} . $r_16x9->{stderr});
+    my $z_16x9    = read_zip_entries($out_16x9);
+    my $pres_16x9 = decode('UTF-8', $z_16x9->{'ppt/presentation.xml'}, FB_CROAK);
+    assert_valid_xml($pres_16x9, '16x9:presentation.xml');
+    assert_regex($pres_16x9,
+        qr/<p:sldSz\b[^>]*(?:\bcx="12192000"[^>]*\bcy="6858000"|\bcy="6858000"[^>]*\bcx="12192000")/,
+        '16x9 slide size EMU mismatch');
+
+    # 4. --slide-size 16x9 with --render-yml under manus/figs/srcs/ must fail cleanly
+    my $r_forbid = fx_run_pl(
+        $fx, $FIG_PPTX,
+        [
+            'export', 'manus/figs/srcs/01_scene.html', 'wkdrs/figs_pptx/01_scene_bad.pptx',
+            '--from-scene-json', $scene_path,
+            '--slide-size', '16x9',
+            '--render-yml', 'manus/figs/srcs/01_scene.render.yml',
+        ]
+    );
+    assert_true($r_forbid->{rc} != 0, '16x9 + manus/figs/srcs/*.render.yml must fail');
+}
+
+sub figpptx_test_stub_chrome_html_svg_fallback_and_missing_chrome {
+    my $fx     = new_fx();
+    my $ev_sha = 'b' x 64;
+
+    # SFNT font for @font-face injection verification
+    fx_write_bytes($fx, 'cli_fonts/TestSans-Regular.ttf', make_minimal_sfnt_ttf(
+        weight => 400, fs_selection => 0, italic_angle => 0,
+        name_records => [ { plat => 3, enc => 1, lang => 0x0409, id => 1, text => 'TestSans' } ],
+    ));
+
+    my $html_src = fx_write($fx, 'manus/figs/srcs/02_diag.html',
+        "<!-- src: mates/exp/results.md#diag sha256: $ev_sha -->\n"
+      . "<!DOCTYPE html><html><head><style>\@page{size:234.88pt 150pt;margin:0}</style></head><body>Diag</body></html>\n");
+    fx_write($fx, 'wkdrs/builds/figs/04_plot.svg',
+        qq{<svg xmlns="http://www.w3.org/2000/svg" width="234.88pt" height="140pt" viewBox="0 0 234.88 140"><rect width="234.88" height="140" fill="#ffffff"/></svg>\n});
+    my $py_src = fx_write($fx, 'manus/figs/srcs/04_plot.py',
+        "# src: mates/exp/results.md#plot sha256: $ev_sha\nprint('plot')\n");
+
+    # Scene JSON returned by stub Chrome --dump-dom (fallback without png_base64 triggers --screenshot)
+    my $stub_scene = {
+        width_pt   => 234.88,
+        height_pt  => 150,
+        background => '#ffffff',
+        fonts      => ['TestSans'],
+        elements   => [
+            {
+                type   => 'fallback',
+                x      => 12,
+                y      => 12,
+                w      => 90,
+                h      => 40,
+                reason => 'css-filter',
+                desc   => 'soft-shadow-box',
+                html   => '<div style="width:90pt;height:40pt;filter:blur(4px)"></div>',
+            },
+            {
+                type   => 'text',
+                x      => 16,
+                y      => 20,
+                w      => 80,
+                h      => 16,
+                align  => 'left',
+                valign => 'top',
+                runs   => [
+                    {
+                        text    => 'Live Label',
+                        font    => 'TestSans',
+                        size_pt => 9,
+                        bold    => JSON::PP::false,
+                        italic  => JSON::PP::false,
+                        color   => '#111111',
+                        opacity => 1,
+                    },
+                ],
+            },
+        ],
+    };
+    my $scene_json_file = write_text("$fx->{base}/stub_scene.json", encode_json($stub_scene));
+    my $stub_png_file   = write_bytes("$fx->{base}/stub_fallback.png", make_minimal_png(270, 120));
+    my $captured_html   = "$fx->{base}/captured_dump_dom.html";
+    my $shot_log        = "$fx->{base}/screenshot_calls.log";
+
+    my $bindir = fx_make_stub_bin($fx, 'fake-chrome', <<"SH");
+mode=""
+shot_out=""
+uri=""
+for arg in "\$@"; do
+  case "\$arg" in
+    --dump-dom) mode="dump" ;;
+    --screenshot=*) mode="shot"; shot_out="\${arg#--screenshot=}" ;;
+    file://*) uri="\$arg" ;;
+  esac
+done
+if [ "\$mode" = "dump" ]; then
+  html_path="\${uri#file://}"
+  cp "\$html_path" "$captured_html"
+  printf '<!DOCTYPE html><html><body><script id="stage-pptx-scene" type="application/json">'
+  cat "$scene_json_file"
+  printf '</script></body></html>\\n'
+elif [ "\$mode" = "shot" ]; then
+  echo "\$shot_out" >> "$shot_log"
+  cp "$stub_png_file" "\$shot_out"
+else
+  echo "unexpected fake-chrome invocation: \$*" >&2
+  exit 1
+fi
+SH
+
+    my %env = (%{ $fx->{env} }, PATH => "$bindir:" . ($fx->{env}{PATH} // ''), CHROME => "$bindir/fake-chrome");
+
+    # 1. HTML input with SFNT --fonts, fallback --screenshot, and temp-file cleanup
+    my $r_html = fx_run_pl(
+        $fx, $FIG_PPTX,
+        [
+            'export', 'manus/figs/srcs/02_diag.html', 'manus/figs/srcs/02_diag.pptx',
+            '--fonts', 'cli_fonts',
+            '--render-yml', 'manus/figs/srcs/02_diag.render.yml',
+        ],
+        env => \%env
+    );
+    assert_num_eq($r_html->{rc}, 0, $r_html->{stdout} . $r_html->{stderr});
+    assert_in('fallback:', $r_html->{stdout});
+    assert_true(-f $shot_log && length(read_text($shot_log)) > 0, 'Chrome --screenshot was invoked for fallback');
+    my $cap_html = read_text($captured_html);
+    assert_in('@font-face{font-family:"TestSans";font-weight:400;font-style:normal;', $cap_html);
+
+    my $srcs_names = list_dir_names("$fx->{paper}/manus/figs/srcs");
+    assert_not_in('.02_diag.tmp', $srcs_names);
+    assert_not_in('.tmp.', $srcs_names);
+
+    my $z_html = read_zip_entries("$fx->{paper}/manus/figs/srcs/02_diag.pptx");
+    my $s_html = decode('UTF-8', $z_html->{'ppt/slides/slide1.xml'}, FB_CROAK);
+    my $n_html = decode('UTF-8', $z_html->{'ppt/notesSlides/notesSlide1.xml'}, FB_CROAK);
+    assert_valid_xml($s_html, 'stub-html:slide1.xml');
+    assert_in('<p:pic', $s_html);
+    assert_in('Live Label', $s_html);
+    assert_in('mates/exp/results.md#diag', $n_html);
+    my @html_pngs = grep { m{\Appt/media/image\d+\.png\z} } keys %$z_html;
+    assert_true(scalar(@html_pngs) >= 1, 'fallback screenshot PNG embedded in ppt/media/');
+
+    my $yml_html = read_text("$fx->{paper}/manus/figs/srcs/02_diag.render.yml");
+    assert_in('pptx_source_sha256: ' . sha256_hex(read_bytes($html_src)), $yml_html);
+    assert_in('pptx_sha256: ' . sha256_hex(read_bytes("$fx->{paper}/manus/figs/srcs/02_diag.pptx")), $yml_html);
+
+    # 2. SVG input with --source-for-hash pointing to Matplotlib .py script
+    my $r_svg = fx_run_pl(
+        $fx, $FIG_PPTX,
+        [
+            'export', 'wkdrs/builds/figs/04_plot.svg', 'manus/figs/srcs/04_plot.pptx',
+            '--source-for-hash', 'manus/figs/srcs/04_plot.py',
+            '--render-yml', 'manus/figs/srcs/04_plot.render.yml',
+        ],
+        env => \%env
+    );
+    assert_num_eq($r_svg->{rc}, 0, $r_svg->{stdout} . $r_svg->{stderr});
+    assert_in('fallback:', $r_svg->{stdout});
+    my $svg_dir_names = list_dir_names("$fx->{paper}/wkdrs/builds/figs");
+    assert_not_in('.tmp.', $svg_dir_names);
+
+    my $yml_svg = read_text("$fx->{paper}/manus/figs/srcs/04_plot.render.yml");
+    assert_in('pptx_source_sha256: ' . sha256_hex(read_bytes($py_src)), $yml_svg);
+    assert_in('pptx_sha256: ' . sha256_hex(read_bytes("$fx->{paper}/manus/figs/srcs/04_plot.pptx")), $yml_svg);
+
+    my $z_svg = read_zip_entries("$fx->{paper}/manus/figs/srcs/04_plot.pptx");
+    my $n_svg = decode('UTF-8', $z_svg->{'ppt/notesSlides/notesSlide1.xml'}, FB_CROAK);
+    assert_in('mates/exp/results.md#plot', $n_svg);
+
+    # 3. Missing Chrome exits 1 cleanly
+    my %env_no_chrome = (%{ $fx->{env} }, PATH => '/nonexistent-bin-only', CHROME => '/nonexistent/chrome');
+    my $r_miss = fx_run_pl(
+        $fx, $FIG_PPTX,
+        ['export', 'manus/figs/srcs/02_diag.html', 'wkdrs/missing_chrome.pptx'],
+        env => \%env_no_chrome
+    );
+    assert_num_eq($r_miss->{rc}, 1, $r_miss->{stdout} . $r_miss->{stderr});
+    assert_regex($r_miss->{stderr}, qr/CHROME|Chrome|Chromium/i, 'missing Chrome error message expected');
+}
+
+sub figpptx_test_to_pdf_soffice_external_degraded_and_fig_render_forwarding {
+    my $fx = new_fx();
+
+    my $html_f = fx_write($fx, 'manus/figs/srcs/03_arch.html', "<html><body>Old HTML</body></html>\n");
+    my $pptx_f = fx_write_bytes($fx, 'manus/figs/srcs/03_arch.pptx', "PK\x03\x04dummy-pptx");
+    fx_write($fx, 'manus/figs/srcs/03_arch.render.yml',
+        "source_sha256: " . ('1' x 64) . "\n"
+      . "output_sha256: " . ('2' x 64) . "\n"
+      . "renderer: chrome-headless\n"
+      . "rendered: 2026-08-01\n"
+      . "pptx_source_sha256: " . ('3' x 64) . "\n"
+      . "pptx_sha256: " . ('4' x 64) . "\n"
+      . "pptx_renderer: stage-ooxml-chrome\n"
+      . "pptx_exported: 2026-08-01\n");
+
+    # Poppler stubs in stubbin (no soffice here)
+    my $pop_bin = fx_make_stub_bin($fx, 'pdfinfo',
+        "echo \"Pages:           1\"\necho \"Page size:       234.88 x 150.00 pts\"\n");
+    fx_make_stub_bin($fx, 'pdftoppm', <<'SH');
+prefix="${@: -1}"
+printf '\x89PNG\r\n\x1a\nfake' > "${prefix}.png"
+SH
+
+    # Separate directory for soffice stub so we can toggle presence cleanly
+    my $soffice_dir = "$fx->{base}/soffice_bin";
+    make_path($soffice_dir);
+    my $soffice_bin = "$soffice_dir/soffice";
+    write_text($soffice_bin, <<'SH');
+#!/usr/bin/env bash
+outdir=""
+prev=""
+input=""
+for arg in "$@"; do
+  if [ "$prev" = "--outdir" ]; then
+    outdir="$arg"
+  fi
+  prev="$arg"
+  case "$arg" in
+    *.pptx) input="$arg" ;;
+  esac
+done
+base="$(basename "$input" .pptx)"
+printf '%%PDF-1.4 soffice-headless-pdf\n' > "${outdir}/${base}.pdf"
+SH
+    chmod 0755, $soffice_bin;
+
+    my %env_soffice = (
+        %{ $fx->{env} },
+        PATH    => "$soffice_dir:$pop_bin:" . ($fx->{env}{PATH} // ''),
+        SOFFICE => $soffice_bin,
+    );
+
+    # 1. Stub soffice + pdfinfo (1-page) + --render-yml + --superseded-source
+    my $r_sof = fx_run_pl(
+        $fx, $FIG_PPTX,
+        [
+            'to-pdf', 'manus/figs/srcs/03_arch.pptx', 'manus/figs/srcs/03_arch.pdf',
+            '--render-yml', 'manus/figs/srcs/03_arch.render.yml',
+            '--superseded-source', 'manus/figs/srcs/03_arch.html',
+            '--width', '234.88',
+        ],
+        env => \%env_soffice
+    );
+    assert_num_eq($r_sof->{rc}, 0, $r_sof->{stdout} . $r_sof->{stderr});
+    assert_true(-f "$fx->{paper}/manus/figs/srcs/03_arch.pdf", 'soffice PDF created');
+    assert_true(-f "$fx->{paper}/manus/figs/srcs/03_arch.png", '3x preview PNG created');
+
+    my $yml_sof = read_text("$fx->{paper}/manus/figs/srcs/03_arch.render.yml");
+    assert_in('source_sha256: ' . sha256_hex(read_bytes($pptx_f)), $yml_sof);
+    assert_in('output_sha256: ' . sha256_hex(read_bytes("$fx->{paper}/manus/figs/srcs/03_arch.pdf")), $yml_sof);
+    assert_in('renderer: soffice-headless', $yml_sof);
+    assert_in('rendered: ' . today_iso(), $yml_sof);
+    assert_in('superseded_source: manus/figs/srcs/03_arch.html', $yml_sof);
+    assert_in('superseded_source_sha256: ' . sha256_hex(read_bytes($html_f)), $yml_sof);
+    assert_not_in('pptx_source_sha256:', $yml_sof);
+    assert_not_in('pptx_sha256:', $yml_sof);
+    assert_not_in('pptx_renderer:', $yml_sof);
+    assert_not_in('pptx_exported:', $yml_sof);
+
+    # 2. Without soffice: --external-pdf succeeds with renderer: external-pptx-export
+    my %env_no_soffice = (%{ $fx->{env} }, PATH => "$pop_bin");
+    delete $env_no_soffice{SOFFICE};
+    my $ext_pdf = fx_write_bytes($fx, 'wkdrs/keynote_export.pdf', "%PDF-1.4 keynote-1page\n");
+    my $r_ext = fx_run_pl(
+        $fx, $FIG_PPTX,
+        [
+            'to-pdf', 'manus/figs/srcs/03_arch.pptx', 'manus/figs/srcs/03_arch_ext.pdf',
+            '--external-pdf', 'wkdrs/keynote_export.pdf',
+            '--no-png',
+            '--render-yml', 'manus/figs/srcs/03_arch_ext.render.yml',
+            '--superseded-source', 'manus/figs/srcs/03_arch.html',
+        ],
+        env => \%env_no_soffice
+    );
+    assert_num_eq($r_ext->{rc}, 0, $r_ext->{stdout} . $r_ext->{stderr});
+    assert_eq(read_bytes("$fx->{paper}/manus/figs/srcs/03_arch_ext.pdf"), read_bytes($ext_pdf));
+    my $yml_ext = read_text("$fx->{paper}/manus/figs/srcs/03_arch_ext.render.yml");
+    assert_in('source_sha256: ' . sha256_hex(read_bytes($pptx_f)), $yml_ext);
+    assert_in('output_sha256: ' . sha256_hex(read_bytes($ext_pdf)), $yml_ext);
+    assert_in('renderer: external-pptx-export', $yml_ext);
+    assert_in('superseded_source: manus/figs/srcs/03_arch.html', $yml_ext);
+    assert_in('superseded_source_sha256: ' . sha256_hex(read_bytes($html_f)), $yml_ext);
+
+    # 3. Neither soffice nor --external-pdf -> exits 2 with DEGRADED: guidance
+    my $have_sys_soffice = (-x '/Applications/LibreOffice.app/Contents/MacOS/soffice') ? 1 : 0;
+    if (!$have_sys_soffice) {
+        my $r_deg = fx_run_pl(
+            $fx, $FIG_PPTX,
+            ['to-pdf', 'manus/figs/srcs/03_arch.pptx', 'wkdrs/degraded.pdf', '--no-png'],
+            env => \%env_no_soffice
+        );
+        assert_num_eq($r_deg->{rc}, 2, $r_deg->{stdout} . $r_deg->{stderr});
+        assert_in('DEGRADED:', $r_deg->{stdout} . $r_deg->{stderr});
+    }
+
+    # 4. fig_render.pl pptx & pptx-pdf forwarding (preserving rc=0 and rc=2)
+    my $min_scene = fx_write($fx, 'wkdrs/min_scene.json', encode_json({
+        width_pt   => 200,
+        height_pt  => 100,
+        background => '#ffffff',
+        fonts      => [],
+        elements   => [
+            { type => 'rect', x => 5, y => 5, w => 50, h => 20, rx => 0, ry => 0, fill => '#eeeeee', stroke => '#111111', stroke_width => 1 },
+        ],
+    }));
+    my $r_fwd_exp = fx_run_pl(
+        $fx, $FIG_RENDER,
+        ['pptx', 'manus/figs/srcs/03_arch.html', 'wkdrs/fwd.pptx', '--from-scene-json', $min_scene]
+    );
+    assert_num_eq($r_fwd_exp->{rc}, 0, $r_fwd_exp->{stdout} . $r_fwd_exp->{stderr});
+    assert_true(-f "$fx->{paper}/wkdrs/fwd.pptx", 'fig_render.pl pptx forwarded output created');
+    my $z_fwd = read_zip_entries("$fx->{paper}/wkdrs/fwd.pptx");
+    assert_true(exists $z_fwd->{'ppt/slides/slide1.xml'}, 'forwarded pptx has slide1.xml');
+
+    my $r_fwd_pdf = fx_run_pl(
+        $fx, $FIG_RENDER,
+        ['pptx-pdf', 'manus/figs/srcs/03_arch.pptx', 'wkdrs/fwd.pdf', '--no-png'],
+        env => \%env_soffice
+    );
+    assert_num_eq($r_fwd_pdf->{rc}, 0, $r_fwd_pdf->{stdout} . $r_fwd_pdf->{stderr});
+    assert_true(-f "$fx->{paper}/wkdrs/fwd.pdf", 'fig_render.pl pptx-pdf forwarded PDF created');
+
+    if (!$have_sys_soffice) {
+        my $r_fwd_deg = fx_run_pl(
+            $fx, $FIG_RENDER,
+            ['pptx-pdf', 'manus/figs/srcs/03_arch.pptx', 'wkdrs/fwd_deg.pdf', '--no-png'],
+            env => \%env_no_soffice
+        );
+        assert_num_eq($r_fwd_deg->{rc}, 2, $r_fwd_deg->{stdout} . $r_fwd_deg->{stderr});
+        assert_in('DEGRADED:', $r_fwd_deg->{stdout} . $r_fwd_deg->{stderr});
+    }
+}
+
+sub figpptx_test_extract_sources_html_py_and_merge {
+    my $fx   = new_fx();
+    my $sha1 = 'a' x 64;
+    my $sha2 = 'b' x 64;
+    my $sha3 = 'c' x 64;
+
+    fx_write($fx, 'manus/figs/srcs/01_arch.html',
+        "<!-- src: mates/exp/results.md#arch sha256: $sha1 -->\n"
+      . "<!-- src: mates/exp/ablation.md#tab2 sha256: $sha2 -->\n"
+      . "<!-- src: mates/exp/results.md#arch sha256: $sha1 -->\n"
+      . "<html><body>Arch</body></html>\n");
+
+    my $r_html = fx_run_pl(
+        $fx, $FIG_PPTX,
+        ['extract-sources', 'manus/figs/srcs/01_arch.html', 'manus/figs/srcs/01_arch.sources.md']
+    );
+    assert_num_eq($r_html->{rc}, 0, $r_html->{stdout} . $r_html->{stderr});
+    my $out_html = read_text("$fx->{paper}/manus/figs/srcs/01_arch.sources.md");
+    assert_in("% src: mates/exp/results.md#arch sha256: $sha1", $out_html);
+    assert_in("% src: mates/exp/ablation.md#tab2 sha256: $sha2", $out_html);
+    assert_not_in('<!--', $out_html);
+    my $cnt_dup = () = $out_html =~ /mates\/exp\/results\.md#arch/g;
+    assert_num_eq($cnt_dup, 1, "duplicate HTML anchor should be deduplicated:\n$out_html");
+
+    fx_write($fx, 'manus/figs/srcs/04_plot.py',
+        "# src: mates/exp/results.md#curve sha256: $sha1\n"
+      . "# src: mates/exp/extra.md#p3 sha256: $sha3\n"
+      . "print('plot')\n");
+    fx_write($fx, 'manus/figs/srcs/04_plot.existing.sources.md',
+        "# Sources\n"
+      . "- Icon asset: role: illustrative-only, prompt: \"minimal wireframe robot icon on white background\"\n"
+      . "% src: mates/exp/results.md#curve sha256: $sha1\n");
+
+    my $r_py = fx_run_pl(
+        $fx, $FIG_PPTX,
+        [
+            'extract-sources', 'manus/figs/srcs/04_plot.py', 'manus/figs/srcs/04_plot.sources.md',
+            '--existing', 'manus/figs/srcs/04_plot.existing.sources.md',
+            '--merge',
+        ]
+    );
+    assert_num_eq($r_py->{rc}, 0, $r_py->{stdout} . $r_py->{stderr});
+    my $out_py = read_text("$fx->{paper}/manus/figs/srcs/04_plot.sources.md");
+    assert_in('role: illustrative-only', $out_py);
+    assert_in('minimal wireframe robot icon', $out_py);
+    assert_in("% src: mates/exp/results.md#curve sha256: $sha1", $out_py);
+    assert_in("% src: mates/exp/extra.md#p3 sha256: $sha3", $out_py);
+    my $cnt_curve = () = $out_py =~ /mates\/exp\/results\.md#curve/g;
+    assert_num_eq($cnt_curve, 1, "merged anchor should be deduplicated:\n$out_py");
+}
+
 # =====================================================================
 # 10. StyleMetricsVisualCoexistenceTests
 # =====================================================================
@@ -2222,6 +3109,14 @@ my @SUITES = (
         ['test_clean_hash_drift_and_missing_render_yml', \&audit_html_test_clean_hash_drift_and_missing_render_yml],
         ['test_pdf_check_propagation_no_pdf_check_and_style_visual', \&audit_html_test_pdf_check_propagation_no_pdf_check_and_style_visual],
         ['test_conceptual_diagram_skips_strays_but_catches_type3', \&audit_html_test_conceptual_diagram_skips_strays_but_catches_type3],
+        ['test_pptx_companion_state_machine', \&audit_html_test_pptx_companion_state_machine],
+        ['test_pptx_takeover_retained_superseded_html', \&audit_html_test_pptx_takeover_retained_superseded_html],
+    ]],
+    ['FigPptxTests', [
+        ['test_scene_json_ooxml_structure_and_emu_fidelity', \&figpptx_test_scene_json_ooxml_structure_and_emu_fidelity],
+        ['test_stub_chrome_html_svg_fallback_and_missing_chrome', \&figpptx_test_stub_chrome_html_svg_fallback_and_missing_chrome],
+        ['test_to_pdf_soffice_external_degraded_and_fig_render_forwarding', \&figpptx_test_to_pdf_soffice_external_degraded_and_fig_render_forwarding],
+        ['test_extract_sources_html_py_and_merge', \&figpptx_test_extract_sources_html_py_and_merge],
     ]],
     ['StyleMetricsVisualCoexistenceTests', [
         ['test_coexistence_zero_cross_contamination', \&style_visual_test_coexistence_zero_cross_contamination],

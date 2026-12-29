@@ -213,7 +213,7 @@ bash execs/run.sh --main docs/exmps/main.tex --outdir wkdrs/builds/exmps_twocol 
 
 - **LaTeX**：较完整的 TeX Live（2022+）与 `latexmk`（`stage.cls` 使用 `fancyhdr`、`titlesec`、`cleveref`、`natbib` 与 `XCharter`/`newtx`；`XCharter`、`zi4`、`fontawesome5`、`nicematrix`、`siunitx`、`tcolorbox`、`listings` 与 `etoc` 均为可选，缺失时自动优雅降级）。
 - **Shell 与确定性审计脚本**：Bash 3.2+、POSIX `awk`、`git` 2.25+、`tar` 与系统核心 Perl 5（零 Python、零 CPAN 模块、零 `jq`）。
-- **可选工具**：`latexindent`（供 `execs/scpts/fmt.sh` 使用）、Chrome/Chromium（供 `fig_render.pl` 渲染 HTML/SVG 矢量 PDF、拼图联系表与 4 拼页总览图）、Poppler `pdfinfo`/`pdffonts`/`pdftotext`/`pdftoppm`（供 `fig_check.pl`、`fig_render.pl`、海报与投稿预检 PDF 检查使用）、`zstd`（供 DSH 解析会话日志中的模型 ID）、`pnpm`（仅安装 DSH 路由命令包时需要）。
+- **可选工具**：`latexindent`（供 `execs/scpts/fmt.sh` 使用）、Chrome/Chromium（供 `fig_render.pl` 渲染 HTML/SVG 矢量 PDF、拼图联系表与 4 拼页总览图，以及 `fig_pptx.pl` 跨宿主可编辑 PPTX 导出）、LibreOffice `soffice`（供 `fig_pptx.pl to-pdf` 回流接管导出 PDF，缺失时可用 PowerPoint/Keynote `--external-pdf` 替代）、Poppler `pdfinfo`/`pdffonts`/`pdftotext`/`pdftoppm`（供 `fig_check.pl`、`fig_render.pl`、`fig_pptx.pl`、海报与投稿预检 PDF 检查使用）、`zstd`（供 DSH 解析会话日志中的模型 ID）、`pnpm`（仅安装 DSH 路由命令包时需要）。
 
 ## 快速开始
 
@@ -265,10 +265,12 @@ STAGE_HARNESSES=
 INVOLVE=medium
 # 可选。回复与文档语言：en | zh；留空 = 跟随对话
 STAGE_LANG=
-# 可选。供 fig_render.pl 使用的 Chrome/Chromium 路径（留空自动探测）
+# 可选。供 fig_render.pl / fig_pptx.pl 使用的 Chrome/Chromium 路径（留空自动探测）
 CHROME=
-# 可选。供 fig_render.pl 注入的自定义 .ttf/.otf 图字体目录（勿建 manus/figs/srcs/fonts/）
+# 可选。供 fig_render.pl / fig_pptx.pl 注入的自定义 .ttf/.otf 图字体目录（勿建 manus/figs/srcs/fonts/）
 FIG_FONTS_DIR=
+# 可选。供 fig_pptx.pl to-pdf 使用的 LibreOffice soffice 路径（留空自动探测）
+SOFFICE=
 ```
 
 `RESEARCH_HOME` 决定你走哪条快速开始路径。本地 `.env` 已被 Git 忽略。
@@ -405,7 +407,7 @@ dsh --profile YOUR_PROFILE --dump-config
 | `stage-outl-planner` † | 故事 → 骨架：页数预算合计不超 venue 上限的章节表、图和表的计划、论断→章节分配、骨架 `.tex` 文件、记号表种子 | `notes/outline.md`、`manus/secs/*.tex` 骨架、`notes/notation.md` |
 | `stage-sect-drafter` | 每次调用起草或修改一个章节，依据章节简报、映射的证据、论断和记号规范；没有指纹的数字一律写成 `\todo{}` | `manus/secs/<nn>_<slug>.tex` |
 | `stage-tabs-builder` | 只从 `mates/` 证据生成表格——正文 `0x_*` 带色带与附录 `1x_*` 开放 `booktabs` 风格，每个数据行一条 `% src:` 指纹注释，缺数据的格写 `\todo`，支持 `fig_render.pl table` 独立预览。手敲数字正是这个 skill 要杀死的失败模式 | `manus/tabs/<nn>_<slug>.tex` |
-| `stage-figs-designer` | 负责论文视觉系统（`notes/style.md` `## Visual`）、图清单与每张图的端到端：跨宿主 HTML/SVG（`.html` → 无头 Chrome 矢量 PDF）、精确磅值 Matplotlib（`.py`）、TikZ/Draw.io/可选 PPTX、`fig_check.pl` 印刷与 `strays` 分级门禁、可选 `wkdrs/figs_studio/` 的 `explore`/`refine`/`proof` 工作室，以及 `00_teaser` 检查单 | `manus/figs/<nn>_<slug>.tex` + `figs/srcs/` 下的成图与源文件、`notes/style.md`（`## Visual`） |
+| `stage-figs-designer` | 负责论文视觉系统（`notes/style.md` `## Visual`）、图清单与每张图的端到端：跨宿主 HTML/SVG（`.html` → 无头 Chrome 矢量 PDF）、精确磅值 Matplotlib（`.py`）、TikZ/Draw.io/可选 PPTX、跨宿主可编辑 PPTX 导出与可选回流接管（经 `fig_pptx.pl` 运行 `pptx` / `adopt-pptx`）、`fig_check.pl` 印刷与 `strays` 分级门禁、可选 `wkdrs/figs_studio/` 的 `explore`/`refine`/`proof` 工作室，以及 `00_teaser` 检查单 | `manus/figs/<nn>_<slug>.tex` + `figs/srcs/` 下的成图与源文件、`notes/style.md`（`## Visual`） |
 | `stage-refs-curator` | 文献库卫生、新读论文的笔记录入、相关工作定位；存在导入的 STAR 参考文献时以其为种子，没有时用 `discover` 按主题检索并提议候选 | `manus/bibs/reference.bib`、`notes/refs/<ABBREV>.md`、`notes/refs/refs_index.md` |
 | `stage-copy-editor` | 打磨一节或整篇手稿：清晰度、流畅度、自然的学术表达、记号一致性与篇幅收紧——段落级改写不改变技术含义、数字、引用、归属或论断强度；`style` 模式改为记录作者的散文档位 | `manus/` 中编辑后的散文、`wkdrs/reports/POLISH_<date>.md`、`tasks/` 条目、`notes/style.md` |
 | `stage-clms-auditor` | 机械化的心脏：提取稿件里的每一个数字，逐一追溯到带指纹的证据条目，逐数判定 matched / mismatched / unsourced，翻转记录表状态，检查证据过期 | `notes/claims.md` 的状态翻转、`wkdrs/reports/CLAIMS_<date>.md`、`tasks/` 条目 |

@@ -213,7 +213,7 @@ bash execs/run.sh --main docs/exmps/main.tex --outdir wkdrs/builds/exmps_twocol 
 
 - **LaTeX**: a reasonably complete TeX Live (2022+) with `latexmk` (`stage.cls` uses `fancyhdr`, `titlesec`, `cleveref`, `natbib`, and `XCharter`/`newtx`; `XCharter`, `zi4`, `fontawesome5`, `nicematrix`, `siunitx`, `tcolorbox`, `listings`, and `etoc` are optional and fall back gracefully when absent).
 - **Shell & deterministic auditors**: Bash 3.2+, POSIX `awk`, `git` 2.25+, `tar`, and system core Perl 5 (zero Python, zero CPAN modules, zero `jq`).
-- **Optional tools**: `latexindent` (for `execs/scpts/fmt.sh`), Chrome/Chromium (for `fig_render.pl` HTML/SVG vector PDF, contact sheets, and 4-up page-rhythm grids), Poppler `pdfinfo`/`pdffonts`/`pdftotext`/`pdftoppm` (for `fig_check.pl`, `fig_render.pl`, poster, and preflight PDF checks), `zstd` (for DSH session-log provenance resolution), and `pnpm` (only when installing the DSH router bundle).
+- **Optional tools**: `latexindent` (for `execs/scpts/fmt.sh`), Chrome/Chromium (for `fig_render.pl` HTML/SVG vector PDF, contact sheets, and 4-up page-rhythm grids, plus `fig_pptx.pl` cross-harness editable PPTX export), LibreOffice `soffice` (optional for `fig_pptx.pl to-pdf` takeover PDF export; PowerPoint/Keynote `--external-pdf` works when absent), Poppler `pdfinfo`/`pdffonts`/`pdftotext`/`pdftoppm` (for `fig_check.pl`, `fig_render.pl`, `fig_pptx.pl`, poster, and preflight PDF checks), `zstd` (for DSH session-log provenance resolution), and `pnpm` (only when installing the DSH router bundle).
 
 ## Quick start
 
@@ -265,10 +265,12 @@ STAGE_HARNESSES=
 INVOLVE=medium
 # Optional. Reply and document language: en | zh; empty = follow the conversation
 STAGE_LANG=
-# Optional. Chrome/Chromium binary path for fig_render.pl (empty = auto-detect)
+# Optional. Chrome/Chromium binary path for fig_render.pl / fig_pptx.pl (empty = auto-detect)
 CHROME=
-# Optional. Custom .ttf/.otf figure fonts dir for fig_render.pl (never manus/figs/srcs/fonts/)
+# Optional. Custom .ttf/.otf figure fonts dir for fig_render.pl / fig_pptx.pl (never manus/figs/srcs/fonts/)
 FIG_FONTS_DIR=
+# Optional. LibreOffice soffice binary path for fig_pptx.pl to-pdf (empty = auto-detect)
+SOFFICE=
 ```
 
 `RESEARCH_HOME` decides which quick-start path you are on. The local `.env` is ignored by Git.
@@ -405,7 +407,7 @@ Six skills (marked † below) are explicit-only (slash-only): adoption, story, o
 | `stage-outl-planner` † | Story → skeleton: section table with page budgets that sum within the venue limit, figure and table plans, claim→section assignment, skeleton `.tex` files, notation seed | `notes/outline.md`, `manus/secs/*.tex` skeletons, `notes/notation.md` |
 | `stage-sect-drafter` | Draft or revise one section per invocation from its brief, mapped evidence, claims, and the notation canon; numbers without a fingerprint become `\todo{}` | `manus/secs/<nn>_<slug>.tex` |
 | `stage-tabs-builder` | Generate tables from `mates/` evidence only — Banded main (`0x_*`) vs. Open appendix (`1x_*`) `booktabs` styling, one `% src:` fingerprint comment per data row, `\todo` cells for missing data, optional `fig_render.pl table` preview. Hand-typed numbers are the failure mode this skill exists to kill | `manus/tabs/<nn>_<slug>.tex` |
-| `stage-figs-designer` | Own the paper visual system (`notes/style.md` `## Visual`), figure inventory, and each figure end to end: portable HTML/SVG (`.html` → Chrome vector PDF), exact-pt Matplotlib (`.py`), TikZ/Draw.io/optional PPTX under `figs/srcs/`, graded `fig_check.pl` PDF + `strays` gate, optional `explore`/`refine`/`proof` studio under `wkdrs/figs_studio/`, and the `00_teaser` checklist | `manus/figs/<nn>_<slug>.tex` + `figs/srcs/` graphic and sources, `notes/style.md` (`## Visual`) |
+| `stage-figs-designer` | Own the paper visual system (`notes/style.md` `## Visual`), figure inventory, and each figure end to end: portable HTML/SVG (`.html` → Chrome vector PDF), exact-pt Matplotlib (`.py`), TikZ/Draw.io/optional PPTX under `figs/srcs/`, cross-harness editable PPTX export & optional takeover (`pptx` / `adopt-pptx` via `fig_pptx.pl`), graded `fig_check.pl` PDF + `strays` gate, optional `explore`/`refine`/`proof` studio under `wkdrs/figs_studio/`, and the `00_teaser` checklist | `manus/figs/<nn>_<slug>.tex` + `figs/srcs/` graphic and sources, `notes/style.md` (`## Visual`) |
 | `stage-refs-curator` | Bibliography hygiene, reading-note intake for newly read papers, and related-work positioning; seeds from imported STAR refs when present, and `discover` searches by topic and proposes candidates when there are none | `manus/bibs/reference.bib`, `notes/refs/<ABBREV>.md`, `notes/refs/refs_index.md` |
 | `stage-copy-editor` | Polish a section or the whole manuscript: clarity, flow, natural scholarly prose, notation consistency, length trim — paragraph-level rewrites preserve technical meaning, numbers, citations, attribution, and claim strength; `style` mode instead records the author's prose dials | edited prose in `manus/`, `wkdrs/reports/POLISH_<date>.md`, `tasks/` items, `notes/style.md` |
 | `stage-clms-auditor` | The mechanical heart: extract every number from the manuscript, trace each to a fingerprinted evidence entry, verdict matched / mismatched / unsourced, flip ledger statuses, check evidence staleness | `notes/claims.md` status flips, `wkdrs/reports/CLAIMS_<date>.md`, `tasks/` items |

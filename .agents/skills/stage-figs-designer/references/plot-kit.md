@@ -259,6 +259,16 @@ def stat(ax, s, x=1.0):
 def reference(ax, y, x0, x1):
     return ax.plot([x0, x1], [y, y], color=RULE, lw=LW["thin"], dashes=(3, 2),
                    zorder=1, solid_capstyle="butt")
+
+
+# Optional CLI hook for cross-harness editable PPTX export (references/pptx-bridge.md):
+# `Canvas.save()` already emits live vector SVG text via `svg.fonttype: "none"` in `load_fonts()`.
+# Example in `if __name__ == "__main__":`:
+#   import argparse
+#   ap = argparse.ArgumentParser()
+#   ap.add_argument("--svg", help="Write exact-pt vector SVG (e.g. wkdrs/builds/figs/<nn>_<slug>.svg)")
+#   args = ap.parse_args()
+#   c.save(args.svg or "manus/figs/srcs/<nn>_<slug>.pdf")
 ```
 
 ## 3. Known Pitfalls
@@ -287,3 +297,4 @@ Every `manus/figs/srcs/<nn>_<slug>.py` script must:
        --sources <cited_mates_files...> manus/figs/<nn>_<slug>.tex
      ```
    - Optional on-page preview via `fig_render.pl onpage`.
+   - **Optional editable PPTX export (`references/pptx-bridge.md`)**: to export a 1:1 companion `.pptx` or a 16:9 talk slide under `wkdrs/figs_pptx/`, run the script with `--svg wkdrs/builds/figs/<nn>_<slug>.svg` (keeping live vector text via `svg.fonttype: "none"`) and pass that SVG to `fig_pptx.pl export` with `--source-for-hash manus/figs/srcs/<nn>_<slug>.py`. Data plots stay `.py`-primary by default; promoting a `.py` plot's `.pptx` via `stage-figs-designer adopt-pptx` requires explicit secondary author confirmation at every involve level and a zero-tolerance `fig_check.pl --strays` numerical fidelity pass (`references/pptx-bridge.md`).

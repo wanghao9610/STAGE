@@ -10,6 +10,7 @@ Load this reference alongside `references/visual-standards.md` whenever building
 - **Python Matplotlib (`.py`, `references/plot-kit.md`)**: dense statistical data plots directly reading large CSV/JSON/TSV `mates/` files.
 - **TikZ (`.tex`) / Draw.io (`.drawio`)**: existing legacy sources or compact inline mathematical schematics.
 - **Optional local PPTX (`references/pptx-pipeline.md`)**: only when Step 0 detects the local PPTX composer and the author wants editable slide output (or when revising an existing `.pptx` on disk).
+- **Cross-harness PPTX export & takeover (`references/pptx-bridge.md`)**: export any `.html` figure to an editable 1:1 companion `.pptx` or 16:9 presentation slide (`stage-figs-designer pptx <FIGURE>`) via `fig_pptx.pl`, and optionally promote hand-edited slides back to primary `Source` (`stage-figs-designer adopt-pptx <FIGURE>`) while keeping the `.html` file as a read-only reference.
 
 ## 2. Authoring Contract (`manus/figs/srcs/<nn>_<slug>.html`)
 
@@ -113,5 +114,5 @@ Load this reference alongside `references/visual-standards.md` whenever building
 
 ## 5. Coexistence & Packaging Hygiene
 
-- **Coexistence with `references/pptx-pipeline.md`**: HTML/SVG is the portable default across all harnesses; `references/pptx-pipeline.md` remains intact for harnesses with the local PPTX composer and for revising existing `.pptx` files on disk.
-- **Submission isolation**: `stage-subm-packer`'s `preflight.pl verify-pkg` explicitly forbids `.html`, `.htm`, `.css`, `.js`, `.sources.md`, `.render.yml`, `.map.md`, and `.assets/` inside shipped source bundles — only the compiled `manus/figs/srcs/<nn>_<slug>.pdf` and `manus/figs/<nn>_<slug>.tex` enter arXiv or venue source packages.
+- **Coexistence with `references/pptx-pipeline.md` and `references/pptx-bridge.md`**: HTML/SVG is the portable default across all harnesses; `references/pptx-pipeline.md` remains intact for harnesses with the local PPTX composer, while `references/pptx-bridge.md` exports any `.html` figure to editable `.pptx` across all nine harnesses (and `fig_render.pl html --render-yml` preserves companion `pptx_*` keys whenever a managed sibling `.pptx` stays on disk so `audit_figs.pl` flags `[pptx-export-stale]` accurately).
+- **Submission isolation**: `stage-subm-packer`'s `preflight.pl verify-pkg` explicitly forbids `.html`, `.htm`, `.css`, `.js`, `.pptx`, `.sources.md`, `.render.yml`, `.map.md`, and `.assets/` inside shipped source bundles — only the compiled `manus/figs/srcs/<nn>_<slug>.pdf` and `manus/figs/<nn>_<slug>.tex` enter arXiv or venue source packages.
